@@ -11,6 +11,7 @@ using BepuPhysics.Constraints;
 using BepuUtilities;
 using BepuUtilities.Memory;
 using VRageMath;
+using BoundingBox = VRageMath.BoundingBox;
 using Matrix = VRageMath.Matrix;
 using Quaternion = VRageMath.Quaternion;
 using Vector3 = VRageMath.Vector3;
@@ -38,6 +39,15 @@ namespace SETestKit.Testing
             public Func<IntPtr, IntPtr, uint, IntPtr, int> BreakLogic;
             public Func<IntPtr, IntPtr, bool> BreakParts;
             public readonly Dictionary<IntPtr, float> Thresholds = new Dictionary<IntPtr, float>();
+        }
+
+        sealed class VoxelCellStatic
+        {
+            public StaticHandle Handle;
+            public TypedIndex ShapeIndex;
+            public IntPtr SyncedMesh;
+            public int SyncedVersion;
+            public Vector3 SyncedPosition;
         }
 
         sealed class SimBodyRecord
@@ -124,6 +134,8 @@ namespace SETestKit.Testing
             for (int i = 0; i < world.Bodies.Count; i++)
             {
                 Body body = world.Bodies[i];
+                if (body.VoxelStatics != null)
+                    body.VoxelStatics.Clear();
                 if (body.Sim != null)
                     body.Sim.InSim = false;
             }
@@ -134,9 +146,27 @@ namespace SETestKit.Testing
             world.Simulation = null;
         }
 
+        static void ClearVoxelStatics(SimulationState state, Body body)
+        {
+            if (body.VoxelStatics == null || body.VoxelStatics.Count == 0)
+                return;
+            if (state != null)
+            {
+                foreach (VoxelCellStatic cell in body.VoxelStatics.Values)
+                {
+                    state.ByStaticHandle.Remove(cell.Handle.Value);
+                    if (state.Sim.Statics.StaticExists(cell.Handle))
+                        state.Sim.Statics.Remove(cell.Handle);
+                    state.Sim.Shapes.RecursivelyRemoveAndDispose(cell.ShapeIndex, state.Pool);
+                }
+            }
+            body.VoxelStatics.Clear();
+        }
+
         static void RemoveFromSimulation(WorldState world, Body body)
         {
             SimulationState state = world.Simulation;
+            ClearVoxelStatics(state, body);
             SimBodyRecord sim = body.Sim;
             if (state == null || sim == null || !sim.InSim)
                 return;
@@ -188,6 +218,8 @@ namespace SETestKit.Testing
         static BodyInertia ComputeBepuInertia(Body body)
         {
             float mass = body.Mass > 1e-4f ? body.Mass : 1f;
+            if (body.Kind == Motion.Character)
+                return new BodyInertia { InverseMass = 1f / mass };
             Matrix inverse = Inverse(body.Inertia);
             // Guard against degenerate or negative diagonal inertia tensors.
             if (inverse.M11 <= 1e-12f || inverse.M22 <= 1e-12f || inverse.M33 <= 1e-12f || float.IsNaN(inverse.M11))
@@ -214,6 +246,39 @@ namespace SETestKit.Testing
             };
         }
 
+        static bool TryBuildBepuMesh(SimulationState state, MeshShape meshShape, out TypedIndex shapeIndex)
+        {
+            shapeIndex = default(TypedIndex);
+            if (meshShape == null || meshShape.Vertices == null || meshShape.Indices == null || meshShape.Indices.Length < 3)
+                return false;
+            Vector3[] verts = meshShape.Vertices;
+            int[] indices = meshShape.Indices;
+            int maxTris = indices.Length / 3;
+            var valid = new List<Triangle>(maxTris);
+            for (int t = 0; t < maxTris; t++)
+            {
+                int i0 = indices[t * 3];
+                int i1 = indices[t * 3 + 1];
+                int i2 = indices[t * 3 + 2];
+                if ((uint)i0 >= (uint)verts.Length || (uint)i1 >= (uint)verts.Length || (uint)i2 >= (uint)verts.Length)
+                    continue;
+                NumVector3 a = ToNum(verts[i0]);
+                NumVector3 b = ToNum(verts[i1]);
+                NumVector3 c = ToNum(verts[i2]);
+                if (NumVector3.Cross(b - a, c - a).LengthSquared() < 1e-10f)
+                    continue;
+                valid.Add(new Triangle(a, b, c));
+            }
+            if (valid.Count == 0)
+                return false;
+            state.Pool.Take<Triangle>(valid.Count, out var buffer);
+            for (int i = 0; i < valid.Count; i++)
+                buffer[i] = valid[i];
+            var mesh = new BepuPhysics.Collidables.Mesh(buffer, NumVector3.One, state.Pool);
+            shapeIndex = state.Sim.Shapes.Add(mesh);
+            return true;
+        }
+
         static TypedIndex BuildBepuShape(SimulationState state, Body body, bool shiftByCenterOfMass, out bool hasShape, out uint[] childKeys)
         {
             hasShape = false;
@@ -221,6 +286,15 @@ namespace SETestKit.Testing
             Shape shape;
             if (!Shapes.TryGetValue(body.Shape, out shape))
                 return default(TypedIndex);
+            if (shape is MeshShape meshShape && !shiftByCenterOfMass)
+            {
+                if (TryBuildBepuMesh(state, meshShape, out TypedIndex meshIndex))
+                {
+                    hasShape = true;
+                    return meshIndex;
+                }
+                return default(TypedIndex);
+            }
             Primitive[] primitives = shape.GetPrimitives();
             if (primitives.Length == 0)
                 return default(TypedIndex);
@@ -255,6 +329,8 @@ namespace SETestKit.Testing
             builder.BuildKinematicCompound(out var children);
             builder.Dispose();
             hasShape = true;
+            if (children.Length > 8)
+                return state.Sim.Shapes.Add(new BigCompound(children, state.Sim.Shapes, state.Pool));
             return state.Sim.Shapes.Add(new Compound(children));
         }
 
@@ -346,7 +422,50 @@ namespace SETestKit.Testing
                 body.Sim = sim = new SimBodyRecord();
 
             Shape shape;
-            int shapeVersion = Shapes.TryGetValue(body.Shape, out shape) ? shape.ComputeVersion() : 0;
+            bool hasRegisteredShape = Shapes.TryGetValue(body.Shape, out shape);
+            if (hasRegisteredShape && shape is UniformGridShape)
+            {
+                // Terrain triangles are added per cell by SyncUniformGridBodies; only add a shapeless kinematic anchor when constrained (e.g. landing gear).
+                bool wantAnchor = body.ConstraintCount > 0;
+                if (!wantAnchor)
+                {
+                    if (sim.InSim)
+                    {
+                        DetachConstraintsForBody(state.World, state, body);
+                        state.ByBodyHandle.Remove(sim.BodyHandle.Value);
+                        if (state.Sim.Bodies.BodyExists(sim.BodyHandle))
+                            state.Sim.Bodies.Remove(sim.BodyHandle);
+                        sim.InSim = false;
+                    }
+                    return;
+                }
+                RigidPose anchorPose = BodyPoseToBepu(body, true);
+                if (!sim.InSim || sim.IsStatic)
+                {
+                    if (sim.InSim)
+                    {
+                        state.ByStaticHandle.Remove(sim.StaticHandle.Value);
+                        if (state.Sim.Statics.StaticExists(sim.StaticHandle))
+                            state.Sim.Statics.Remove(sim.StaticHandle);
+                    }
+                    var desc = BodyDescription.CreateKinematic(anchorPose, default(BodyVelocity), new CollidableDescription(), new BodyActivityDescription(-1f));
+                    sim.BodyHandle = state.Sim.Bodies.Add(desc);
+                    state.ByBodyHandle[sim.BodyHandle.Value] = body;
+                    sim.IsStatic = false;
+                    sim.HasShape = false;
+                    sim.InSim = true;
+                }
+                else
+                {
+                    BodyReference anchorRef = state.Sim.Bodies.GetBodyReference(sim.BodyHandle);
+                    anchorRef.Pose = anchorPose;
+                    anchorRef.Velocity = default(BodyVelocity);
+                    if (!anchorRef.Awake)
+                        anchorRef.Awake = true;
+                }
+                return;
+            }
+            int shapeVersion = hasRegisteredShape ? shape.ComputeVersion() : 0;
             bool wantStatic = body.Kind == Motion.Fixed && body.ConstraintCount == 0;
             bool wantKinematic = body.Kind == Motion.Keyframed || (body.Kind == Motion.Fixed && body.ConstraintCount > 0);
             bool needRebuild = !sim.InSim
@@ -422,6 +541,175 @@ namespace SETestKit.Testing
                 bodyRef.Awake = true;
         }
 
+        static void SyncUniformGridBodies(SimulationState state, Body[] snapshot, float dt)
+        {
+            for (int v = 0; v < snapshot.Length; v++)
+            {
+                Body voxelBody = snapshot[v];
+                Shape voxelShape;
+                if (!Shapes.TryGetValue(voxelBody.Shape, out voxelShape) || !(voxelShape is UniformGridShape grid))
+                    continue;
+                if (voxelBody.Sim == null)
+                    voxelBody.Sim = new SimBodyRecord();
+
+                Matrix voxelMatrix = voxelBody.Matrix;
+                RigidPose voxelPose = BodyPoseToBepu(voxelBody, false);
+                bool versionChanged = voxelBody.Sim.SyncedShapeVersion != grid.Version;
+
+                if (voxelBody.VoxelStatics != null && voxelBody.VoxelStatics.Count > 0)
+                {
+                    if (versionChanged)
+                    {
+                        List<Vector3I> stale = null;
+                        lock (grid)
+                        {
+                            foreach (KeyValuePair<Vector3I, VoxelCellStatic> pair in voxelBody.VoxelStatics)
+                            {
+                                IntPtr currentMesh;
+                                int currentVer;
+                                grid.CellVersions.TryGetValue(pair.Key, out currentVer);
+                                if (!grid.Children.TryGetValue(pair.Key, out currentMesh) ||
+                                    currentMesh == IntPtr.Zero ||
+                                    currentMesh != pair.Value.SyncedMesh ||
+                                    currentVer != pair.Value.SyncedVersion)
+                                {
+                                    if (stale == null)
+                                        stale = new List<Vector3I>();
+                                    stale.Add(pair.Key);
+                                }
+                            }
+                        }
+                        if (stale != null)
+                        {
+                            for (int s = 0; s < stale.Count; s++)
+                            {
+                                Vector3I cell = stale[s];
+                                VoxelCellStatic entry = voxelBody.VoxelStatics[cell];
+                                state.ByStaticHandle.Remove(entry.Handle.Value);
+                                if (state.Sim.Statics.StaticExists(entry.Handle))
+                                    state.Sim.Statics.Remove(entry.Handle);
+                                state.Sim.Shapes.RecursivelyRemoveAndDispose(entry.ShapeIndex, state.Pool);
+                                voxelBody.VoxelStatics.Remove(cell);
+                            }
+                        }
+                    }
+
+                    foreach (VoxelCellStatic entry in voxelBody.VoxelStatics.Values)
+                    {
+                        if (Vector3.DistanceSquared(entry.SyncedPosition, voxelBody.Position) > 1e-8f)
+                        {
+                            StaticReference staticRef = state.Sim.Statics.GetStaticReference(entry.Handle);
+                            staticRef.Pose = voxelPose;
+                            staticRef.UpdateBounds();
+                            entry.SyncedPosition = voxelBody.Position;
+                        }
+                    }
+                }
+
+                BoundingBox voxelWorldBounds = WorldBoundsOf(grid, voxelMatrix);
+                Matrix invVoxel = Matrix.Invert(voxelMatrix);
+                CollisionFilter worldFilter = FilterOfWorld(state.World.At);
+
+                for (int m = 0; m < snapshot.Length; m++)
+                {
+                    Body mover = snapshot[m];
+                    if (!mover.Moves || IsPhantomBody(mover))
+                        continue;
+                    if (worldFilter != null && !worldFilter.CanCollide(voxelBody.Filter, mover.Filter))
+                        continue;
+                    Shape moverShape;
+                    if (!Shapes.TryGetValue(mover.Shape, out moverShape) || moverShape is UniformGridShape)
+                        continue;
+
+                    BoundingBox moverBounds = WorldBoundsOf(moverShape, mover.Matrix);
+                    Vector3 travel = mover.Velocity * dt;
+                    moverBounds.Min = Vector3.Min(moverBounds.Min, moverBounds.Min + travel) - new Vector3(0.5f);
+                    moverBounds.Max = Vector3.Max(moverBounds.Max, moverBounds.Max + travel) + new Vector3(0.5f);
+                    if (!voxelWorldBounds.Intersects(moverBounds))
+                        continue;
+
+                    BoundingBox localBounds = TransformBounds(moverBounds, invVoxel);
+                    Vector3I minCell, maxCell;
+                    if (!TryCellRangeForLocalBounds(grid, localBounds, out minCell, out maxCell))
+                        continue;
+
+                    int spanX = maxCell.X - minCell.X + 1;
+                    int spanY = maxCell.Y - minCell.Y + 1;
+                    int spanZ = maxCell.Z - minCell.Z + 1;
+                    if ((long)spanX * spanY * spanZ > 512)
+                    {
+                        Vector3I center = (minCell + maxCell) / 2;
+                        minCell = ClampCell(grid, center - new Vector3I(3));
+                        maxCell = ClampCell(grid, center + new Vector3I(3));
+                    }
+
+                    EnsureUniformGridRange(grid, minCell, maxCell);
+
+                    for (int z = minCell.Z; z <= maxCell.Z; z++)
+                    {
+                        for (int y = minCell.Y; y <= maxCell.Y; y++)
+                        {
+                            for (int x = minCell.X; x <= maxCell.X; x++)
+                            {
+                                Vector3I cell = new Vector3I(x, y, z);
+                                IntPtr meshPtr;
+                                int cellVer;
+                                lock (grid)
+                                {
+                                    if (!grid.Children.TryGetValue(cell, out meshPtr) || meshPtr == IntPtr.Zero)
+                                        continue;
+                                    grid.CellVersions.TryGetValue(cell, out cellVer);
+                                    grid.HitCount++;
+                                }
+                                if (voxelBody.VoxelStatics == null)
+                                    voxelBody.VoxelStatics = new Dictionary<Vector3I, VoxelCellStatic>();
+                                VoxelCellStatic existing;
+                                if (voxelBody.VoxelStatics.TryGetValue(cell, out existing) &&
+                                    existing.SyncedMesh == meshPtr && existing.SyncedVersion == cellVer)
+                                    continue;
+
+                                if (existing != null)
+                                {
+                                    state.ByStaticHandle.Remove(existing.Handle.Value);
+                                    if (state.Sim.Statics.StaticExists(existing.Handle))
+                                        state.Sim.Statics.Remove(existing.Handle);
+                                    state.Sim.Shapes.RecursivelyRemoveAndDispose(existing.ShapeIndex, state.Pool);
+                                    voxelBody.VoxelStatics.Remove(cell);
+                                }
+
+                                Shape childShape;
+                                if (!Shapes.TryGetValue(meshPtr, out childShape) || !(childShape is MeshShape meshShape))
+                                    continue;
+                                TypedIndex meshIndex;
+                                if (!TryBuildBepuMesh(state, meshShape, out meshIndex))
+                                    continue;
+                                StaticHandle handle = state.Sim.Statics.Add(new StaticDescription(voxelPose, meshIndex));
+                                state.ByStaticHandle[handle.Value] = voxelBody;
+                                voxelBody.VoxelStatics[cell] = new VoxelCellStatic
+                                {
+                                    Handle = handle,
+                                    ShapeIndex = meshIndex,
+                                    SyncedMesh = meshPtr,
+                                    SyncedVersion = cellVer,
+                                    SyncedPosition = voxelBody.Position,
+                                };
+                            }
+                        }
+                    }
+
+                    if (versionChanged && mover.Sim != null && mover.Sim.InSim && !mover.Sim.IsStatic && state.Sim.Bodies.BodyExists(mover.Sim.BodyHandle))
+                    {
+                        BodyReference moverRef = state.Sim.Bodies.GetBodyReference(mover.Sim.BodyHandle);
+                        if (!moverRef.Awake)
+                            moverRef.Awake = true;
+                        mover.Activate(true);
+                    }
+                }
+
+                voxelBody.Sim.SyncedShapeVersion = grid.Version;
+            }
+        }
+
         static void StepSimulation(WorldState world, float dt)
         {
             if (dt <= 0f)
@@ -446,6 +734,7 @@ namespace SETestKit.Testing
                 }
             }
 
+            SyncUniformGridBodies(state, snapshot, dt);
             SyncConstraintsToSimulation(world, state);
 
             state.Sim.Timestep(dt);
@@ -553,7 +842,7 @@ namespace SETestKit.Testing
 
             public bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
             {
-                if (a.Mobility == CollidableMobility.Static && b.Mobility == CollidableMobility.Static)
+                if (a.Mobility != CollidableMobility.Dynamic && b.Mobility != CollidableMobility.Dynamic)
                     return false;
                 Body bodyA = State.FindBody(a);
                 Body bodyB = State.FindBody(b);

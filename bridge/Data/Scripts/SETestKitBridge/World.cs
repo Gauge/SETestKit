@@ -1423,10 +1423,23 @@ namespace SETestKitBridge
 
 		// ---- voxel helpers -------------------------------------------------------------------------
 
+		static IMyVoxelBase VoxelAt(Vector3D pos, double radius)
+		{
+			var sphere = new BoundingSphereD(pos, radius);
+			var found = new List<IMyVoxelBase>();
+			MyAPIGateway.Session.VoxelMaps.GetInstances(found, v => v != null && !string.IsNullOrEmpty(v.StorageName) && v.WorldAABB.Intersects(sphere));
+			IMyVoxelBase best = null;
+			foreach (IMyVoxelBase v in found)
+			{
+				if (v is IMyVoxelMap) return v;
+				if (best == null) best = v;
+			}
+			return best ?? MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+		}
+
 		static void ReadVoxelAt(Vector3D pos, out byte content, out string material)
 		{
-			var sphere = new BoundingSphereD(pos, 4.0);
-			IMyVoxelBase vox = MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+			IMyVoxelBase vox = VoxelAt(pos, 4.0);
 			if (vox == null || vox.Storage == null)
 			{
 				content = 0;
@@ -1459,8 +1472,7 @@ namespace SETestKitBridge
 
 		static void VoxelModify(string op, Vector3D pos, float radius, string matName)
 		{
-			var sphere = new BoundingSphereD(pos, Math.Max(radius, 4f));
-			IMyVoxelBase vox = MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+			IMyVoxelBase vox = VoxelAt(pos, Math.Max(radius, 4f));
 			if (vox == null) throw new Exception("no planet or asteroid voxel at that place");
 			byte mat = 0;
 			if (!string.IsNullOrEmpty(matName))
