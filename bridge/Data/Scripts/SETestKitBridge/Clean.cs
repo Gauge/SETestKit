@@ -16,6 +16,9 @@ namespace SETestKitBridge
 		static readonly Dictionary<string, string> settingsWere = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
 		MatrixD startedAt;
 
+		// Places a script gave names to.
+		readonly Dictionary<string, MatrixD> marks = new Dictionary<string, MatrixD>(System.StringComparer.OrdinalIgnoreCase);
+
 		// What the world held when it became playable. A mod, a split or a drop can add things no command made.
 		readonly HashSet<long> original = new HashSet<long>();
 

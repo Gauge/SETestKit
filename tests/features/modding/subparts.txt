@@ -16,3 +16,14 @@ expect mg/Battery owner!=0
 set mg/Battery owner=0
 expect mg/Battery owner=0
 expect mg/Door gamelogic!=none
+
+# A turret turns its base. Where something went: mark a place, then measure from it.
+build gun LargeGatlingTurret/ LargeBlockBatteryBlock at=space
+until gun/Turret working=true within=5
+expect gun/Turret subpart.turn:GatlingTurretBase1=0,0,0
+set gun/Turret azimuth=0.5
+until gun/Turret subpart.turn:GatlingTurretBase1!=0,0,0 within=3
+mark start gun
+expect gun distance:start=0
+move gun start+0,0,-1000
+expect gun distance:start=1000 distance:start+0,0,-1000=0

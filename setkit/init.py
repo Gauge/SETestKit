@@ -3,6 +3,8 @@ repository: an MDK2 project (a .csproj using Mal.Mdk2, at the root or one folder
 (Data/ at the root), the Workshop id (modinfo.sbmi) and the test command. Review the
 result: the sections it could not guess are left commented. Also writes, when there is none yet, a first scenario
 that builds every block of the mod, and AGENTS.md and CLAUDE.md, which tell AI about the kit.
+
+setk init --tests    adds a unit test project (setk how unit tests) to a mod that has a setk.ini
 """
 import os
 import re
@@ -12,7 +14,7 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree
 
-from .common import KIT, Fail, mdk_project, read_text, write_text
+from .common import KIT, Context, Fail, mdk_project, read_text, write_text
 from .lint import definition_id
 
 SKIP = {'bin', 'obj', 'out', '.git'}
@@ -50,11 +52,59 @@ def first_scenario(name, content):
     return '\n'.join(lines + ['wait 3', ''])
 
 
+FIRST_TEST = """using System.Linq;
+using SETestKit.Testing;
+using VRage.Game.Components;
+
+// FakeGame swaps the game's static services: tests in this assembly must not run in parallel.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace %s.Tests
+{
+    public class FirstTests
+    {
+        [Fact]
+        public void The_mods_code_is_compiled_in()     // replace it with tests of the mod's calculations
+        {
+            Assert.Contains(typeof(FirstTests).Assembly.GetTypes(), t => typeof(MySessionComponentBase).IsAssignableFrom(t) || typeof(MyGameLogicComponent).IsAssignableFrom(t));
+        }
+    }
+}
+"""
+
+
+def add_tests():
+    ctx = Context().need_mod()
+    name = re.sub('[^A-Za-z0-9]', '', ctx.cfg('mod', 'name', ctx.root.name))
+    folder = next((p for p in ctx.root.iterdir() if p.is_dir() and p.name.lower() == 'tests'), ctx.root / 'tests')
+    there = list(folder.glob('*/*.csproj'))
+    if there:
+        raise Fail('it has unit tests: %s' % there[0])
+    template = KIT / 'templates/mod/tests'
+    kit = '$(MSBuildThisFileDirectory)' + Path(os.path.relpath(KIT, folder)).as_posix()
+    if not (folder / 'Directory.Build.props').is_file():
+        write_text(folder / 'Directory.Build.props', read_text(template / 'Directory.Build.props').replace('{{kit_import}}', kit))
+    scripts = '$(SetkModRoot)%s/**/*.cs' % Path(os.path.relpath(ctx.scripts_and_content()[0], ctx.root)).as_posix()
+    project = read_text(next(template.glob('*/*.csproj'))).replace('$(SetkModRoot)Source/**/*.cs"', scripts + '" Exclude="$(SetkModRoot)**/bin/**;$(SetkModRoot)**/obj/**;$(SetkModRoot)%s/**"' % folder.name)
+    tests = folder / (name + '.Tests')
+    write_text(tests / (name + '.Tests.csproj'), project)
+    write_text(tests / 'FirstTests.cs', FIRST_TEST % name)
+    command = 'command = dotnet test %s/%s.Tests' % (folder.name, name)
+    ini = re.sub(r'(?m)^;? *command = dotnet test.*$', command, read_text(ctx.config), count=1)
+    if command not in ini:
+        ini += '\n[tests]\n%s\n' % command
+    write_text(ctx.config, ini)
+    print('created %s\nnext: setk test' % (tests / 'FirstTests.cs'))
+    return 0
+
+
 def main(argv):
+    if argv == ['--tests']:
+        return add_tests()
     force = '--force' in argv
     argv = [a for a in argv if a != '--force']
     if len(argv) > 1 or (argv and argv[0].startswith('-')):
-        raise Fail('usage: setk init [dir] [--force]')
+        raise Fail('usage: setk init [dir] [--force], setk init --tests')
     root = Path(argv[0] if argv else '.').resolve()
     out = root / 'setk.ini'
     if not root.is_dir():

@@ -193,7 +193,7 @@ namespace SETestKitBridge
 			}
 			string xml = Xml(session.SessionSettings), text = Field(xml, name);
 			if (text == null)
-				throw new Exception("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(xml)));
+				throw new Mistake("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(xml)));
 			return text;
 		}
 
@@ -395,7 +395,7 @@ namespace SETestKitBridge
 			}
 			if (exact.Count == 1)
 				return exact[0];
-			throw new Exception((exact.Count == 0 ? "no item '" : "more than one item '") + name + "'; close to it: " + Close(name, exact.Count > 1 ? exact.ConvertAll(d => Short(d)) : similar));
+			throw new Mistake((exact.Count == 0 ? "no item '" : "more than one item '") + name + "'; close to it: " + Close(name, exact.Count > 1 ? exact.ConvertAll(d => Short(d)) : similar));
 		}
 
 		static string Short(MyDefinitionId id) { return id.ToString().Replace("MyObjectBuilder_", ""); }

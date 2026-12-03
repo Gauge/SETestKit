@@ -40,7 +40,7 @@ namespace SETestKitBridge
 		{
 			Target target = Look(text);
 			if (target.Count == 0)
-				throw new Exception(target.Missing);
+				throw new Mistake(target.Missing);
 			return target;
 		}
 

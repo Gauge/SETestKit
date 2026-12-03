@@ -16,7 +16,7 @@ from . import check, lint, sim
 from .common import KIT, Context, Fail, read_text, run_configured, write_text
 
 # What build and test tools say whatever happens.
-CHATTER = re.compile(r'\s*($|Determining projects|All projects are|Restored |Test run for|VSTest version|Microsoft \(R\)|Copyright|Starting test'
+CHATTER = re.compile(r'.*: warning [A-Z]+\d+: |\s*($|Determining projects|All projects are|Restored |Test run for|VSTest version|Microsoft \(R\)|Copyright|Starting test'
                      r'|A total of|Results File|WARNING: Overwriting|\S+ -> \S+$|Build succeeded|Time Elapsed|\d+ Warning\(s\)|\d+ Error\(s\))')
 SHOWN = 60
 

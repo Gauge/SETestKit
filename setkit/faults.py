@@ -38,10 +38,12 @@ def whole(found):
     for time, lines in found:
         m = REJECTED.search(lines[0])
         if m:
-            file = re.split(r'[\\/]', next(found, (0, ['?']))[1][0])[-1]
+            file = re.split(r'[\\/]|in file: ', next(found, (0, ['?']))[1][0])[-1]
             lines = next(found, (0, ['?']))[1]
             said = ENTRY.sub('', lines[0]).strip() + (' ' + lines[1] if lines[0].endswith(':') and len(lines) > 1 else '')
-            lines = ['MOD_ERROR: %s of %s: %s' % (file, m.group(1).strip() or 'the game', said)] + lines[1:]
+            said = re.sub(r'^.*[\\/](?=[^\\/]+\.cs\()', '', said)    # a compile error names its file itself
+            mod = m.group(1).strip() or 'the game'
+            lines = ['MOD_ERROR: %s: %s' % (mod if file == 'Unknown' else '%s of %s' % (file, mod), said)] + lines[1:]
         yield time, lines
 
 
@@ -65,8 +67,9 @@ def find(text, own=''):
             found[key][2] += 1
         else:
             found[key] = [message, frames, 1, time]
-    # Every crash ends in OnCrash: worth a line only when nothing says why.
-    rest = [f for f in found.values() if f[0] != 'MyInitializer.OnCrash']
+    # Every crash ends in OnCrash, every compile error in a line for the whole mod: worth a line only when nothing says why.
+    said_where = any('.cs(' in f[0] for f in found.values())
+    rest = [f for f in found.values() if f[0] != 'MyInitializer.OnCrash' and not (said_where and re.search('Compilation of .* failed', f[0]))]
     return [tuple(f) for f in rest or found.values()]
 
 

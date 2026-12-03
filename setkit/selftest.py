@@ -175,6 +175,13 @@ There is an error in XML document (3, 4).
    at System.Xml.Read()
 2026-12-02 10:00:05.100 - Thread:   1 ->     mod_warning: My Mod
 """
+UNCOMPILED = """2026-12-02 10:00:06.100 - Thread:   1 ->  MOD_ERROR: MyMod
+2026-12-02 10:00:06.100 - Thread:   1 ->    in file: Unknown
+2026-12-02 10:00:06.100 - Thread:   1 ->    Compilation of C:\\Space Engineers\\Mods\\MyMod_MyMod failed:
+2026-12-02 10:00:06.100 - Thread:   1 ->     MOD_ERROR: MyMod
+2026-12-02 10:00:06.100 - Thread:   1 ->       in file: Unknown
+2026-12-02 10:00:06.100 - Thread:   1 ->       C:\\Space Engineers\\Mods\\MyMod\\Data\\Scripts\\MyMod\\Core.cs(12): Invalid expression term ';'
+"""
 
 
 def test_control(work):
@@ -192,6 +199,8 @@ def test_control(work):
     found = faults.find(LOG + BROKEN)
     check(len(found) == 2 and found[1][0] == 'MOD_ERROR: Blocks.sbc of My Mod: MOD SKIPPED, Following Error occured: There is an error in XML document (3, 4).',
           'faults: a definition file the game rejected, by name', found)
+    found = [f[0] for f in faults.find(UNCOMPILED)]
+    check(found == ["MOD_ERROR: MyMod: Core.cs(12): Invalid expression term ';'"], 'faults: a compile error, in one line', found)
     check(faults.find(LOG[:60]) == [], 'faults: none in a clean log')
 
     for name in ('a/one.txt', 'a/two.txt', 'b/three.txt', 'out/report.txt'):
@@ -283,6 +292,9 @@ def test_engine():
     check(code == 0 and done and int(done.group(2)) > 100, 'every scenario that needs no picture passes', out)
     code, out = setk('do', 'status', cwd=features)
     check(code == 0 and out.startswith('sim=1 '), 'setk do reaches it', out)
+    for command in ('fails nonsense', 'fails build b NoSuchBlock', 'fails remove nothing', 'fails set world nosuch=1', 'expect nothing exists=true'):
+        code, out = setk('sim', 'do', command, cwd=features)
+        check(code == 1 and 'passed' not in out, 'a name that does not exist fails a test: ' + command, out)
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)

@@ -2,7 +2,7 @@
 
 1. A MOD      cd into its repository (one with a setk.ini). None yet: setk init, or setk new "My Mod".
 2. TRY        setk do "build a LargeBlockBatteryBlock; until a/Battery working=true; expect a/Battery charge>0"
-              Loads the mod by itself the first time (10 s). After a code change: setk sim reload (3 s).
+              Loads the mod by itself the first time (10 s, more on a busy machine). After a code change: setk sim reload (3 s).
               setk sim errors                       each problem once, with the mod's own method
 3. KEEP IT    write the same commands, one per line, in tests/live/scenarios/<name>.txt. For each bug: first a scenario that
               fails because of it.

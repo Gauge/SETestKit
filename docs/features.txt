@@ -31,6 +31,7 @@ piston | grids/piston | The top is a grid of its own.
 rotor, hinge, motor | grids/rotor_hinge | The terminal's Velocity is in rpm, TargetVelocityRad in rad/s.
 wheel, suspension | grids/wheels | Needs ground and gravity. The cockpit's handbrake wins.
 door, hangar door | grids/doors | Opening takes game time.
+distance, position, moved, teleport, direction | modding/subparts grids/jump_drive | mark a place before, measure with distance: after.
 grid physics, mass, centre of mass, force, collision, speed limit, pin | grids/physics grids/pin | Static grids have mass 0. AddForce does nothing without a position. pin stops all movement.
 gravity, artificial gravity, gravity generator, artificial mass, space ball | grids/gravity | Artificial gravity fades from 0 g to 0.5 g of natural gravity and is then gone: test in space. AllowGravityDrives is off by default.
 thruster, thrust damage, gyroscope | grids/thruster_gyro | Atmospheric and ion thrust depend on the air, hydrogen thrust on a piped tank. Gyro overrides are in rpm.
@@ -114,7 +115,8 @@ chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches M
 notification, chat output, HUD, objective line, mission screen | modding/shown modding/particles modding/events basics/screen | setk sim: expect world notes~text. Other text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
 network messages, multiplayer, sync, MySync | modding/messages | Test with FakeNetwork (setk how FakeNetwork). In single player messages to the server come back at once and messages to others go nowhere.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
-file storage, settings file, config | modding/storage | Each mod sees only its own files: look in the world's Storage/<mod>_<script folder>/, or start with a file (setk how setk.ini, copy).
+file storage, settings file, config | modding/files modding/storage | put gives the mod a file before a reload, wrote checks what it wrote. For every scenario: setk how setk.ini, copy.
+expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.
 mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Never synced to clients.
 saving, reload, persistence, upgrade from the published version | basics/persist basics/saved | upgrade in a scenario saves with the published version and loads with your code.
 terminal controls, slider, checkbox, button, combobox, listbox, actions | modding/terminal modding/mod_controls basics/blocks | Read and set them by id; controls the mod adds as the terminal opens work too. A combobox takes its number. No script can use a listbox: terminal <block>, then click.
@@ -123,7 +125,7 @@ custom info, detail panel | modding/definitions | Some mods refresh it only with
 events, entity added, hooks | modding/events | OnEntityAdd misses what is already in the world when a mod subscribes in BeforeStart.
 definitions, sbc, cube block, item, blueprint, weapon, ammo | modding/definitions basics/items | A broken file is skipped whole and opens a dialog: expect world def.errors=none.
 textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint, then looks.
-subparts, animation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
+subparts, animation, rotation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
 billboards, draw, lines, transparent geometry | modding/shown basics/screen | setk sim counts what was drawn, by material, when it is in front of the camera (view <target>). How it looks: looks.
 keyboard, mouse, input handling | basics/keys basics/screen | key, click and type reach the game as real input.
 sound | | No script can hear it. Test the decision to play offline, and the definition with def.errors.

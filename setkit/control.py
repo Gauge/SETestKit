@@ -1,4 +1,5 @@
-"""setk do "<command>; <command> ..."    run commands in the mod's world: in the engine (setk sim), or in the game when it is up
+"""setk do "<command>; <command> ..."    run commands in the mod's world: in the engine, or in the game when setk live has it up
+                                       (setk sim do, setk live do: one or the other)
 setk do -f <file>                      the same, one command per line, # for comments
 setk do help <word>                    explains the commands that match
 
@@ -10,6 +11,10 @@ VALUES   built-in (enabled working charge items integrity ...), terminal propert
          def:<field> of a block's definition, and any field in the saved game. props <target> lists them.
 
 reload      loads the world as last saved      upgrade     saves, then loads it with your code in place of the published version
+
+FILES    of the mod in the world's storage (ReadFileInWorldStorage)
+  put <name> <file of the repository, or the text itself>      for the next reload      wrote <name> [text]   it exists, and contains that
+ERRORS   throws <text>     passes when the mod logged an error with that text since the last command. Any other error fails a test.
 
 SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a part is left,top,width,height
   key <chord> [ms]            like ctrl+shift+t     click <x> <y> [button]     type <text>
@@ -25,7 +30,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import screen
+from . import steps
 from .common import KIT, Context, Fail, alone, read_text, remove, write_text
 from .live import Live
 
@@ -102,12 +107,15 @@ class Control:
         """Runs a script, across reloads. A failed command stops what follows it."""
         results, start = [], 0
         lines = [clean(i + 1, line) for i, line in enumerate(lines)]
+        if any(line.split()[:1] and line.split()[0].lower() in ('save', 'reload', 'upgrade') for line in lines):
+            self.live.changed.touch()
         for i, line in enumerate(lines):
             last = i == len(lines) - 1
             words = line.split() or ['']
             step = words[0].lower()
             reload = step in ('reload', 'upgrade')
-            outside = reload or step in screen.STEPS
+            refused = step == 'fails' and len(words) > 1 and words[1].lower() in steps.STEPS
+            outside = reload or refused or step in steps.STEPS
             if not outside and not last:
                 continue
             chunk = lines[start:i if outside else i + 1]
@@ -121,8 +129,13 @@ class Control:
                 self.live.upgrade() if step == 'upgrade' else self.live.reload_session()
                 results.append(('ok', i + 1, ''))
             elif outside:
+                if refused:
+                    words = words[1:]
+                    step = words[0].lower()
                 try:
-                    kind, text = screen.STEPS[step](self.live, *words[1:]) or ('ok', '')
+                    kind, text = steps.STEPS[step](self.live, *words[1:]) or ('ok', '')
+                    if refused:
+                        kind, text = ('pass', '') if kind == 'fail' else ('fail', 'was not refused: ' + line)
                 except TypeError:
                     kind, text = 'err', 'wrong number of words for %s: see setk do help' % step
                 except (Fail, ValueError) as e:
@@ -161,11 +174,21 @@ def commands():
             yield None, 'value ' + name, text.replace('\\"', '"')
 
 
-def main(argv):
+def built_in():
+    """The values that need no registration: [(of what, their names)]."""
+    text = read_text(KIT / 'bridge/Data/Scripts/SETestKitBridge/Values.cs')
+    for const, what in (('BlockValues', 'blocks'), ('EntityValues', 'grids and characters')):
+        yield what, ''.join(re.findall(r'"([^"]*)"', re.search(r'const string %s = (.*?);' % const, text, re.S).group(1)))
+
+
+def main(argv, live=None):
     if not argv or argv[0] in ('help', '-h', '--help'):
         if len(argv) > 1:
+            word = re.compile(r'\b' + re.escape(argv[1]), re.I)
             found = [c for c in commands() if argv[1].lower() in ' '.join(c[1:]).lower()]
-            found = [c for c in found if c[0] and c[0].lower() == argv[1].lower()] or found
+            found += [(None, 'values of ' + what, names) for what, names in built_in() if word.search(names)]
+            found = ([c for c in found if c[0] and c[0].lower() == argv[1].lower()]
+                     or [c for c in found if re.search(r'\b%s\b' % re.escape(argv[1]), ' '.join(c[1:]), re.I)] or found)
             print('\n'.join('%s\n    %s' % (usage, text) for _, usage, text in found) or 'nothing matches')
         else:
             print(__doc__ + '\n'.join('  ' + usage for verb, usage, _ in commands() if verb))
@@ -178,7 +201,7 @@ def main(argv):
         lines = split(' '.join(argv))
     if not any(line.strip() and not line.strip().startswith('#') for line in lines):
         raise Fail('nothing to run')
-    live = running()
+    live = live or running()
     with alone(live.busy, 'setk do in %s' % live.ctx.root):
         if not live.game.running():
             live.up()
@@ -186,13 +209,14 @@ def main(argv):
 
 
 def running():
-    """The real game when it is up, else the engine."""
+    """The real game when it is up with this mod's world, else the engine."""
     from .sim import Sim
     try:
         live = Live()
     except Fail:    # no game folder to run it in
         return Sim()
-    return live if live.game.running() else Sim()
+    ours = live.loaded.is_file() and read_text(live.loaded) == str(live.world)
+    return live if ours and live.game.running() else Sim()
 
 
 def run(live, lines):

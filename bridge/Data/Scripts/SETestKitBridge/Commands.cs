@@ -56,6 +56,7 @@ namespace SETestKitBridge
 					Discard(name);
 				RemoveNew();
 				pinned.Clear();
+				marks.Clear();
 				RestoreSettings();
 				RestorePlayer();
 			});
@@ -83,6 +84,13 @@ namespace SETestKitBridge
 			});
 			On("press", "press <blocks> <action or button>", "a toolbar action or a terminal button, the mod's own included. A hidden or greyed-out button fails", args => Press(Find(args[0]), args[1]));
 			On("move", "move <target> <place>", "teleports a grid or the player", args => Move(Find(args[0]), args[1]));
+			On("mark", "mark <name> <place>", "remembers a place and the way it faces. It is then a place like any other, so start+0,0,-1000 is 1000 m ahead of it", args =>
+				marks[args[0]] = Site(args[1], 0, false));
+			Adds("distance:", "metres from a place: distance:start, distance:rover, distance:start+0,0,-1000", (item, place) =>
+			{
+				IMyEntity entity = EntityOf(item);
+				return entity == null ? null : (object)Vector3D.Distance(entity.WorldMatrix.Translation, Site(place, 0, false).Translation);
+			});
 			On("pin", "pin <target>", "holds it in place: forces act on it but do not move it", args =>
 			{
 				IMyEntity held = Find(args[0]).Entity;
@@ -105,7 +113,7 @@ namespace SETestKitBridge
 			// check
 			On("expect", "expect <target> <value>=<wanted> ... [within=5]", "passes or fails, and carries on. Also != < <= > >= and ~ (contains); exists= and count= work on any target", args => Expect(false, args));
 			On("until", "until <target> <value>=<wanted> ... [within=60]", "waits for it; what follows is not run if it never happens", args => Expect(true, args));
-			On("fails", "fails <command>", "passes when that command is refused, such as press on a greyed-out button", args => Fails(current.Text.Substring(6)));
+			On("fails", "fails <command>", "passes when the game or the mod refuses that command, such as press on a greyed-out button. A name that does not exist is not refused: it is an error", args => Fails(current.Text.Substring(6)));
 
 			// time
 			On("wait", "wait <seconds>", "game seconds", args => { resumeAt = tick + (int)(Seconds(args[0]) * Hz); });
@@ -216,7 +224,7 @@ namespace SETestKitBridge
 				Run(command);
 				wait = waiting ?? (() => true);
 			}
-			catch (Exception e) when (!(e is Terminal.NeverOpened))
+			catch (Exception e) when (!(e is Terminal.NeverOpened || e is Mistake))
 			{
 				Result("pass", "");
 				return;
@@ -228,7 +236,7 @@ namespace SETestKitBridge
 					if (!wait())
 						return false;
 				}
-				catch (Exception)
+				catch (Exception e) when (!(e is Mistake))
 				{
 					Result("pass", "");
 					return true;

@@ -8,7 +8,8 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
                 (starts the game when it is not up; LT_COLD=1 restarts it)
   world         rebuild the test world from the source save
   deploy        pack or copy the mod into the Mods folder
-  test [name]   the mod's scenarios: text files of setk do commands (top of scenarios.py)
+  test [name]   the mod's scenarios: text files of setk do commands (setk how scenarios)
+  do "<commands>"   setk do, in the game even when the engine has this mod up too
   errors [n]    compile errors, exceptions and the mod's own errors in this session's log
   log [n]       the mod's own log lines
   shot [name] [scale]   a screenshot (PNG in out/setk)
@@ -56,6 +57,7 @@ def distinct(lines, limit):
 
 class Live:
     command, what = 'live', 'the game'    # setk <command>, and what it runs
+    broke = ()    # what the last start or reload reported
     inbox = 'cmd.txt'   # where the bridge finds commands
 
     def __init__(self):
@@ -81,6 +83,7 @@ class Live:
         self.loaded = self.game.state / 'world'  # the world the game was started with
         self.loading = self.game.state / 'loading'  # the sources it was started or reloaded with
         self.seen = self.game.state / 'seen'    # how much of the log has been reported
+        self.changed = self.game.state / 'changed'  # there when the saved world is no longer the one that was built
         self.added = self.game.state / 'added'  # what runs put in the Mods folder that does not belong there
 
     def context(self):
@@ -238,7 +241,13 @@ class Live:
         cached = self.binary_sector()
         if cached.is_file():
             shutil.copyfile(cached, self.sector(binary=True))
+        remove(self.changed)
         return built
+
+    def wrote(self):
+        """Whether a mod wrote files in the world since it was loaded: the next reload would find them."""
+        ready = (self.bridge_storage() / 'ready.txt').stat().st_mtime
+        return any(f.is_file() and f.stat().st_mtime > ready for f in (self.world / 'Storage').rglob('*'))
 
     def sector(self, binary=False):
         return self.world / ('SANDBOX_0_0_0_.sbs' + ('B5' if binary else ''))
@@ -490,7 +499,8 @@ class Live:
 
     def started(self, what, begun):
         print('%s in %ds' % (what, time.time() - begun))
-        for line in self.new_faults():
+        self.broke = self.new_faults()
+        for line in self.broke:
             print(line)
 
     # --- reading the log -------------------------------------------------------------------------------
@@ -506,12 +516,15 @@ class Live:
     def errors(self, limit=12):
         return faults.describe(self.faults(), limit, self.command)
 
-    def new_faults(self):
+    def new_errors(self):
         """The faults logged since this was last asked, so each command reports what broke during it."""
         text, log, end = self.unseen()
         if log:
             self.seen.write_text('%s %d' % (log.name, end))
-        return faults.describe(self.faults(text), command=self.command)
+        return self.faults(text)
+
+    def new_faults(self):
+        return faults.describe(self.new_errors(), command=self.command)
 
     def unseen(self):
         """(log text since new_faults last ran, the log, where the text ends)."""
@@ -544,10 +557,13 @@ def main(argv):
         return 0
     command, args = argv[0], argv[1:]
     needs = {'say': 1, 'key': 1, 'click': 2}
-    known = ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test')
+    known = ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test', 'do')
     if command not in known or len(args) < needs.get(command, 0):
         raise Fail('usage: setk live %s (setk live help)' % '|'.join(known))
     live = Live()
+    if command == 'do':
+        from . import control
+        return control.main(args, live)
     if command in ('watch', 'status', 'errors', 'log'):  # these only look, or wait for their own moment
         return run(live, command, args)
     with alone(live.busy, 'setk live %s in %s' % (' '.join(argv), live.ctx.root)):
@@ -557,11 +573,13 @@ def main(argv):
 def run(live, command, args):
     if command == 'up':
         live.up()
+        return 1 if live.broke else 0
     elif command == 'down':
         live.stop()
         print('down')
     elif command in ('reload', 'watch'):
         getattr(live, command)()
+        return 1 if live.broke else 0
     elif command == 'world':
         live.link_dependencies()
         print(live.build_world())

@@ -816,7 +816,7 @@ namespace SETestKitBridge
 							var known = new List<string>();
 							foreach (MyDefinitionBase def in MyDefinitionManager.Static.GetAllDefinitions())
 								if (def is MyWeatherEffectDefinition) known.Add(def.Id.SubtypeName);
-							throw new Exception("no weather '" + text + "'; close to it: " + Close(text, known));
+							throw new Mistake("no weather '" + text + "'; close to it: " + Close(text, known));
 						}
 					}
 					return true;
@@ -1229,7 +1229,7 @@ namespace SETestKitBridge
 					resumeAt = tick + 2;
 					return;
 				default:
-					throw new Exception("no char action '" + op + "'; close to it: "
+					throw new Mistake("no char action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "consume", "equip", "shoot", "stop", "use", "kill", "respawn", "buffstep", "hazard" }));
 			}
 		}
@@ -1297,7 +1297,7 @@ namespace SETestKitBridge
 						(MyEntity)fat, (MyEntity)fat, (MyEntity)fat, null);
 					return;
 				default:
-					throw new Exception("no fire action '" + op + "'; close to it: "
+					throw new Mistake("no fire action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "once", "reload", "detonate", "emp", "projectile" }));
 			}
 		}
@@ -1416,7 +1416,7 @@ namespace SETestKitBridge
 					return;
 
 				default:
-					throw new Exception("no summon kind '" + kind + "'; close to it: "
+					throw new Mistake("no summon kind '" + kind + "'; close to it: "
 						+ Close(kind, new List<string> { "bot", "item", "meteor", "shower", "spawngroup", "safezone", "asteroid", "planet" }));
 			}
 		}
@@ -1471,7 +1471,7 @@ namespace SETestKitBridge
 					var known = new List<string>();
 					foreach (MyVoxelMaterialDefinition d in MyDefinitionManager.Static.GetVoxelMaterialDefinitions())
 						known.Add(d.Id.SubtypeName);
-					throw new Exception("no voxel material '" + matName + "'; close to it: " + Close(matName, known));
+					throw new Mistake("no voxel material '" + matName + "'; close to it: " + Close(matName, known));
 				}
 				mat = def.Index;
 			}
@@ -1486,7 +1486,7 @@ namespace SETestKitBridge
 				case "revert": MyAPIGateway.Session.VoxelMaps.RevertShape(vox, shape); return;
 				case "crater": MyAPIGateway.Session.VoxelMaps.MakeCrater(vox, new BoundingSphereD(pos, radius), Vector3.Down, mat); return;
 				default:
-					throw new Exception("no voxel action '" + op + "'; close to it: "
+					throw new Mistake("no voxel action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "cut", "fill", "paint", "revert", "crater" }));
 			}
 		}
@@ -1497,7 +1497,7 @@ namespace SETestKitBridge
 		{
 			foreach (string k in EventKinds)
 				if (Same(k, name)) return k;
-			throw new Exception("no event kind '" + name + "'; close to it: " + Close(name, new List<string>(EventKinds)));
+			throw new Mistake("no event kind '" + name + "'; close to it: " + Close(name, new List<string>(EventKinds)));
 		}
 
 		void RecordEvent(string kind, string entry)

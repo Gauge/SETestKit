@@ -209,7 +209,7 @@ namespace SETestKitBridge
 				case "enablejumpsignatures": s.EnableJumpSignatures = Bool(value); return;
 				case "allowgravitydrives": s.AllowGravityDrives = Bool(value); return;
 			}
-			throw new Exception("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(Xml(s))));
+			throw new Mistake("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(Xml(s))));
 		}
 	}
 }

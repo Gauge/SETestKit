@@ -388,7 +388,7 @@ namespace SETestKitBridge
 				up.FillUpgradesDictionary(d);
 				foreach (KeyValuePair<string, float> kv in d)
 					if (Same(kv.Key, arg)) return (double)kv.Value;
-				throw new Exception("no upgrade '" + arg + "' on " + Label(item) + "; close to it: " + Close(arg, new List<string>(d.Keys)));
+				throw new Mistake("no upgrade '" + arg + "' on " + Label(item) + "; close to it: " + Close(arg, new List<string>(d.Keys)));
 			});
 			Adds("activated", "whether a ship drill, welder or grinder is actively running", (item, arg) =>
 			{
@@ -943,7 +943,7 @@ namespace SETestKitBridge
 				all.Add(bp.Id.SubtypeName);
 			}
 			if (suffix != null) return suffix;
-			throw new Exception("no blueprint '" + name + "'; close to it: " + Close(name, all));
+			throw new Mistake("no blueprint '" + name + "'; close to it: " + Close(name, all));
 		}
 
 		static IMyFaction FactionByTag(string tag)
@@ -953,7 +953,7 @@ namespace SETestKitBridge
 			var tags = new List<string>();
 			foreach (IMyFaction x in MyAPIGateway.Session.Factions.Factions.Values)
 				tags.Add(x.Tag);
-			throw new Exception("no faction '" + tag + "'; close to it: " + Close(tag, tags));
+			throw new Mistake("no faction '" + tag + "'; close to it: " + Close(tag, tags));
 		}
 
 		long ContractId(string text)

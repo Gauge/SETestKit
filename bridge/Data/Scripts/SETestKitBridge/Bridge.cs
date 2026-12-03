@@ -9,6 +9,9 @@ using VRage.Game.Components;
 
 namespace SETestKitBridge
 {
+	/// <summary>A command that names something that does not exist: fails does not count it as refused.</summary>
+	public class Mistake : Exception { public Mistake(string message) : base(message) { } }
+
 	/// <summary>
 	/// Live control (setk do). setk writes a command file into this mod's local storage; the bridge runs the
 	/// lines in the game and writes back one result per line. Waiting happens here, in game time, so nothing
@@ -113,7 +116,7 @@ namespace SETestKitBridge
 				get
 				{
 					if (i >= Words.Count)
-						throw new Exception("usage: " + usage);
+						throw new Mistake("usage: " + usage);
 					return Words[i];
 				}
 			}
@@ -150,7 +153,7 @@ namespace SETestKitBridge
 			List<string> words = Words(line);
 			Command command;
 			if (!commands.TryGetValue(words[0], out command))
-				throw new Exception("no command '" + words[0] + "'; there are " + string.Join(" ", commands.Keys));
+				throw new Mistake("no command '" + words[0] + "'; there are " + string.Join(" ", commands.Keys));
 			command.Run(new Args(words.GetRange(1, words.Count - 1), command.Usage));
 		}
 

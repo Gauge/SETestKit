@@ -1,6 +1,6 @@
 """setk sim <command>    the mod in the game's own engine, without the game: no window, no Steam, seconds to load
 
-  up  down  reload  test [name]  errors  log  status  world  deploy      as setk live has them
+  up  down  reload  test [name]  do  errors  log  status  world  deploy  say  key  click      as setk live has them
 
 Time passes only while a command runs, far faster than in the game. setk do starts it by itself; with setk live up it
 talks to the real game instead. Each mod has its own: several can run at once, beside the game too.
@@ -26,6 +26,7 @@ from .live import Live, run
 
 COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy', 'say', 'key', 'click')
 GROUND = 61996.8    # metres from the planet's centre to the ground where the player stands
+USER = '76561190000000001'    # the engine's player: the game keeps a world, and what mods write in it, in a folder of that name
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 
 
@@ -132,7 +133,7 @@ class Sim(Live):
         wanted = self.ctx.cfg('world', 'source')
         found = sorted(saves.glob('*/' + wanted)) if saves and wanted else []
         self.source = Path(env('LT_SOURCE')) if env('LT_SOURCE') else found[0] if found else Path(self.ctx.game_content) / 'CustomWorlds' / 'Empty World'
-        self.world = self.game.roaming / 'Saves' / '1' / self.ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Sim')
+        self.world = self.game.roaming / 'Saves' / USER / self.ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Sim')
 
     def build_world(self):
         built = super().build_world()
@@ -152,6 +153,11 @@ class Sim(Live):
         write_text(self.sector(), sector.replace('  <SectorObjects>\n', '  <SectorObjects>\n' + planet, 1))
         for storage in home.glob('EarthLike*.vx2'):
             shutil.copyfile(storage, self.world / storage.name)
+
+    def need_own_world(self):
+        loaded = read_text(self.loaded) if self.loaded.is_file() else ''
+        if self.game.running() and loaded != str(self.world):   # setk.ini names another now
+            self.game.stop()
 
     def binary_sector(self):
         return self.game.state / 'none'     # the engine does not ask about the file format
@@ -211,6 +217,9 @@ def main(argv):
     if not argv or argv[0] in ('help', '-h', '--help'):
         print(__doc__)
         return 0
+    if argv[0] == 'do':
+        from . import control
+        return control.main(argv[1:], Sim())
     if argv[0] not in COMMANDS:
         raise Fail('usage: setk sim %s (setk sim help)' % '|'.join(COMMANDS))
     sim = Sim()

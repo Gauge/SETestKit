@@ -162,7 +162,7 @@ namespace SETestKitBridge
 		/// <summary>The exception for something a block does not have, as far as is known.</summary>
 		public static Exception Unknown(IMyTerminalBlock block, string message)
 		{
-			return block == null || Shown.ContainsKey(block.EntityId) ? new Exception(message) : new NeverOpened(block, message);
+			return block == null || Shown.ContainsKey(block.EntityId) ? (Exception)new Mistake(message) : new NeverOpened(block, message);
 		}
 
 		public static List<IMyTerminalControl> All(IMyTerminalBlock block)

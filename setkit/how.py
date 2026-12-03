@@ -30,6 +30,8 @@ def reference():
 
 def score(words, names, text):
     """0 when a word is missing; more when the words are in the name, most when they are the name."""
+    if ' '.join(words).lower() in names.lower().split(', '):
+        return 99
     total = 0
     for word in words:
         # the plural finds the singular, and the other way round

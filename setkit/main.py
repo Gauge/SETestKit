@@ -19,7 +19,7 @@ usage: setk <command> [args]        new here? setk guide
     how <words>                how to test a game feature, or use a part of this kit
     new <Name> [--folder f]    a new MDK2 mod with tests and a setk.ini, beside this kit
     doctor                     what the kit needs on this machine, and what is missing
-    decompile <Type> [dll]     a game type's decompiled source (installs ilspycmd on first use)
+    decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
     workshop <id>              a Steam Workshop item's title, tags and description
     selftest                   the kit's own tests
 """

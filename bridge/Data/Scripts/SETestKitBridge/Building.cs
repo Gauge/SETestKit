@@ -168,7 +168,7 @@ namespace SETestKitBridge
 			{
 				var similar = new List<string>();
 				similar.AddRange(MyDefinitionManager.Static.GetPrefabDefinitions().Keys);
-				throw new Exception("no blueprint or prefab '" + source + "'; prefabs close to it: " + Close(source, similar));
+				throw new Mistake("no blueprint or prefab '" + source + "'; prefabs close to it: " + Close(source, similar));
 			}
 			Add(name, new List<MyObjectBuilder_CubeGrid>(grids), options);
 		}
@@ -233,7 +233,7 @@ namespace SETestKitBridge
 					similar.Add(string.IsNullOrEmpty(block.Id.SubtypeName) ? Short(block.Id).Replace("(null)", "") : block.Id.SubtypeName);
 			}
 			if (found == null)
-				throw new Exception("no block '" + name + "'; close to it: " + Close(name.Substring(slash + 1), similar));
+				throw new Mistake("no block '" + name + "'; close to it: " + Close(name.Substring(slash + 1), similar));
 			return found;
 		}
 
@@ -403,8 +403,13 @@ namespace SETestKitBridge
 			{
 				if (plus < 0 && at.IndexOf('/') < 0 && at.Split(',').Length == 3)
 					return MatrixD.CreateWorld(Vector(at), ahead, up);
-				Target target = Find(plus < 0 ? at : at.Substring(0, plus));
-				MatrixD m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
+				string name = plus < 0 ? at : at.Substring(0, plus);
+				MatrixD m;
+				if (!marks.TryGetValue(name, out m))
+				{
+					Target target = Find(name);
+					m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
+				}
 				if (plus >= 0)
 					offset = Vector(at.Substring(plus + 1));
 				m.Translation = Vector3D.Transform(offset, m);

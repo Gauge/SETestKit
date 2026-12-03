@@ -3,7 +3,7 @@
 A scenario is a text file of setk do commands, one per line, in tests/live/scenarios ([live] scenarios in
 setk.ini), named *.txt (folders group them; a folder's name runs all in it). It passes when every expect and
 until holds and nothing in the game log broke. One that checks nothing fails. Each starts clean: what the last
-one built is removed, and after a save or reload the world is loaded fresh. A game that crashes or
+one built is removed, and after a save or reload, or when a mod's files in the world changed, the world is loaded fresh. A game that crashes or
 freezes is started again for the rest.
 
 A scenario with an upgrade line starts on the published version ([mod] workshop), and from that line on runs your
@@ -63,13 +63,14 @@ def main(live, names):
     files = [f for f in files if f not in left]
     live.need_own_world()
     was_up = live.game.running()
-    total, failed, record, dirty, chosen = 0, [], [], False, live.which
+    total, failed, record, chosen = 0, [], [], live.which
     begun = time.time()
     if was_up and live.outdated():
         live.reload()
     try:
         for i, file in enumerate(files):
-            steps = {line.strip().lower() for line in read_text(file).splitlines()}
+            steps = {line.split()[0].lower() for line in read_text(file).splitlines() if line.strip()}
+            dirty = False
             version = 'workshop' if 'upgrade' in steps else chosen
             if version != live.which:
                 if not live.workshop_id:
@@ -79,7 +80,7 @@ def main(live, names):
             if not live.game.running():
                 live.build_world()
                 live.up()
-            elif dirty:
+            elif dirty or live.changed.is_file() or steps & {'reload', 'upgrade'} and live.wrote():
                 live.build_world()
                 live.reload_session()
             elif i or was_up:
@@ -94,7 +95,6 @@ def main(live, names):
                     live.build_world()
                     live.up()
             live.new_faults()
-            dirty = bool(steps & {'save', 'reload', 'upgrade'})
             started = time.time()
             passed, problems = play(live, file)
             total += passed
