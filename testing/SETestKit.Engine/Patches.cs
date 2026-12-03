@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Xml;
 using System.Xml.Serialization;
 using HarmonyLib;
+using Sandbox.Game.SessionComponents;
 
 namespace SETestKit.Testing
 {
@@ -58,6 +59,13 @@ namespace SETestKit.Testing
                     return total;
                 }
             }
+        }
+
+        /// <summary>Mods draw their own pictures, which nobody sees, as they do in the game.</summary>
+        [HarmonyPatch(typeof(MySessionComponentGeneratedTextures), "IsSupported", MethodType.Getter)]
+        static class Textures
+        {
+            static bool Prefix(ref bool __result) { __result = true; return false; }
         }
     }
 }

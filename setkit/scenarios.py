@@ -64,6 +64,8 @@ def main(live, names):
     was_up = live.game.running()
     total, failed, record, dirty, chosen = 0, [], [], False, live.which
     begun = time.time()
+    if was_up and live.outdated():
+        live.reload()
     try:
         for i, file in enumerate(files):
             steps = {line.strip().lower() for line in read_text(file).splitlines()}

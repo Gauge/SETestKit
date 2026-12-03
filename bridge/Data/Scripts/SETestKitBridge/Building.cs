@@ -132,7 +132,11 @@ namespace SETestKitBridge
 			var placed = new List<IMySlimBlock>();
 			((IMyCubeGrid)named[name]).GetBlocks(placed);
 			if (placed.Count < wanted)
+			{
+				named[name].Close();
+				named.Remove(name);
 				throw new Exception("only " + placed.Count + " of " + wanted + " blocks fit: some are in the same cell");
+			}
 			// Only a block the game builds gets its top part (rotor head, piston top, wheel).
 			foreach (Sandbox.ModAPI.IMyMechanicalConnectionBlock block in ((IMyCubeGrid)named[name]).GetFatBlocks<Sandbox.ModAPI.IMyMechanicalConnectionBlock>())
 				if (block.Top == null)

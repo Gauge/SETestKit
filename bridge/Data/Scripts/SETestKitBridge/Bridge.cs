@@ -339,7 +339,11 @@ namespace SETestKitBridge
 				MyAPIGateway.Utilities.DeleteFileInLocalStorage(file, typeof(Bridge));
 		}
 
-		static string Num(double value) { return value.ToString(Math.Abs(value) >= 100 ? "0.#" : "0.###", CultureInfo.InvariantCulture); }
+		static string Num(double value)
+		{
+			string text = value.ToString(Math.Abs(value) >= 100 ? "0.#" : "0.###", CultureInfo.InvariantCulture);
+			return text == "-0" ? "0" : text;
+		}
 
 		static T Choice<T>(string text) where T : struct
 		{
@@ -383,7 +387,18 @@ namespace SETestKitBridge
 		{
 			if (names.Count == 0)
 				return "none";
-			return string.Join(", ", names.GetRange(0, Math.Min(limit, names.Count))) + (names.Count > limit ? " +" + (names.Count - limit) + " more" : "");
+			if (names.Count <= limit)
+				return string.Join(", ", names);
+			all = string.Join(", ", names);
+			return some = string.Join(", ", names.GetRange(0, limit)) + " +" + (names.Count - limit) + " more";
+		}
+
+		/// <summary>The last list that was cut short, and all of it: ~ looks through all.</summary>
+		static string some, all;
+
+		static bool Contains(string text, string wanted)
+		{
+			return Has(text, wanted) || ReferenceEquals(text, some) && Has(all, wanted);
 		}
 
 		/// <summary>The names most like the one asked for, misspellings included: by the letter pairs they share.</summary>

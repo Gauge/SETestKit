@@ -37,7 +37,7 @@ from xml.sax.saxutils import escape
 
 from . import faults, screen, world
 from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, is_link, link_folder, read_text, remove,
-                     wait_for_load)
+                     wait_for_load, write_text)
 from .game import env, game
 
 BRIDGE = 'SETestKitBridge'
@@ -55,6 +55,8 @@ def distinct(lines, limit):
 
 
 class Live:
+    command = 'live'    # what it is called by: setk <command>
+
     def __init__(self):
         self.ctx = ctx = self.context()
         self.game = self.runs_in(ctx)
@@ -76,6 +78,7 @@ class Live:
         self.busy = self.game.state / 'busy'    # held by the setk that is using the game
         self.used = self.game.state / 'used'    # touched by every command: how long a game has sat idle
         self.loaded = self.game.state / 'world'  # the world the game was started with
+        self.loading = self.game.state / 'loading'  # the sources it was started or reloaded with
         self.seen = self.game.state / 'seen'    # how much of the log has been reported
         self.added = self.game.state / 'added'  # what runs put in the Mods folder that does not belong there
 
@@ -174,7 +177,26 @@ class Live:
         for f in [KIT / 'bridge' / 'ModCommands.cs'] + mine if scripts else []:
             yield f, dest / 'Data' / 'Scripts' / scripts / 'SETestKitCommands' / f.name
 
+    def sources(self):
+        """Changes with every edit of what the game loads: the mod, its test commands, its extras, the kit's bridge."""
+        places = [path for _, path in self.extras()] + [KIT / 'bridge', self.ctx.path(self.ctx.cfg('live', 'commands', 'tests/live/commands'))]
+        if self.which == 'local':
+            places.append(self.ctx.root)
+        found = hashlib.sha256()
+        for place in places:
+            for folder, inside, files in os.walk(str(place)):
+                inside[:] = sorted(d for d in inside if d[0] != '.' and d.lower() not in ('bin', 'obj', 'out', 'tests', 'docs'))
+                for f in sorted(files):
+                    if f[0] != '.' and not f.endswith('.md'):
+                        stat = os.stat(os.path.join(folder, f))
+                        found.update(('%s/%s %d %d\n' % (folder, f, stat.st_mtime_ns, stat.st_size)).encode())
+        return found.hexdigest()
+
+    def outdated(self):
+        return not self.loading.is_file() or read_text(self.loading) != self.sources()
+
     def deploy(self):
+        write_text(self.loading, self.sources())
         if self.which == 'local':
             dest = self.mods / self.folder
             if self.ctx.cfg('mod', 'keep') == 'no':

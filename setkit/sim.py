@@ -29,13 +29,17 @@ GROUND = 61996.8    # metres from the planet's centre to the ground where the pl
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 
 
+def newest(bin64):
+    """When the engine's code or the game last changed."""
+    parts = [p for d in ('SETestKit.Engine', 'SETestKit.Sim') for p in (KIT / 'testing' / d).glob('*.cs*')]
+    return max(p.stat().st_mtime for p in parts + [KIT / 'testing' / 'SETestKit.props', Path(bin64) / 'Sandbox.Game.dll'])
+
+
 def program(bin64):
     """The engine's program, built when it or the game changed."""
     made = PROGRAM / 'bin' / 'Debug' / 'net9.0' / 'SETestKit.Sim.dll'
     with alone(KIT / 'out' / 'sim' / 'build', 'building the engine'):
-        parts = [p for d in ('SETestKit.Engine', 'SETestKit.Sim') for p in (KIT / 'testing' / d).glob('*.cs*')]
-        newest = max(p.stat().st_mtime for p in parts + [KIT / 'testing' / 'SETestKit.props', Path(bin64) / 'Sandbox.Game.dll'])
-        if not made.is_file() or made.stat().st_mtime < newest:
+        if not made.is_file() or made.stat().st_mtime < newest(bin64):
             code, out = dotnet_build(PROGRAM, env={'SETK_BIN64': str(bin64)})
             if code:
                 raise Fail('the engine did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
@@ -114,6 +118,8 @@ class Engine(Game):
 
 
 class Sim(Live):
+    command = 'sim'
+
     def context(self):
         return Context().need_mod().need_game()
 
@@ -164,6 +170,14 @@ class Sim(Live):
         if paused.is_file():
             return 'paused, with these screens open: ' + read_text(paused)
         return late and 'the mod or the engine is in an endless loop'
+
+    def sources(self):
+        return '%s %s' % (super().sources(), newest(self.game.bin64))
+
+    def reload(self):
+        if self.game.running() and newest(self.game.bin64) > self.game.pid.stat().st_mtime:
+            self.game.stop()
+        super().reload()
 
     def up(self):
         if self.game.running():

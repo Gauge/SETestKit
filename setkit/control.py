@@ -197,6 +197,8 @@ def run(live, lines):
     live.need_bridge()
     results = Control(live).run(lines)
     print('\n'.join(report(results, len(lines) > 1)))
+    if live.outdated():
+        print('the mod changed since it was loaded: setk %s reload' % live.command)
     broke = live.new_faults()
     if broke:
         print('\n'.join(['--- errors in the game log since the last command'] + broke))

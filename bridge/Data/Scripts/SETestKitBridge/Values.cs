@@ -310,7 +310,7 @@ namespace SETestKitBridge
 			{
 				string text = Text_(actual);
 				if (Operator == "~")
-					return Has(text, Value);
+					return Contains(text, Value);
 				string wanted = Same(Name, "owner") ? ResolveIdentity(Value).ToString() : Value;
 				double a, b;
 				bool numbers = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out a)

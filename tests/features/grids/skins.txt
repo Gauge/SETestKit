@@ -1,0 +1,5 @@
+# needs the game: it knows which skins the player owns
+build g LargeBlockArmorBlock at=space
+expect g/@0,0,0 skin=none
+set g/@0,0,0 skin=Battered_Armor
+until g/@0,0,0 skin=Battered_Armor within=3
