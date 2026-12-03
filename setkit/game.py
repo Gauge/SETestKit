@@ -1,0 +1,85 @@
+"""The running game, the same on every system. live.py drives this; game_linux.py and game_windows.py
+fill in how a process is started, found, shown input and photographed."""
+import os
+import time
+from pathlib import Path
+
+from . import lowcfg, png
+from .common import KIT, WINDOWS, Fail
+
+
+def env(name, default=''):
+    return os.environ.get(name) or str(default)
+
+
+def game(ctx):
+    if WINDOWS:
+        from .game_windows import WindowsGame
+        return WindowsGame(ctx)
+    from .game_linux import LinuxGame
+    return LinuxGame(ctx)
+
+
+class Game:
+    defaults = {}
+
+    def __init__(self, ctx):
+        self.bin64 = Path(ctx.bin64)
+        self.library = self.bin64.parents[2]  # steamapps
+        self.roaming = Path(ctx.mods).parent
+        # Machine-wide, not per mod: there is one game, one set of player settings.
+        self.state = KIT / 'out' / 'live'
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.low = env('LIVE_LOW', '1') == '1'
+        full = {'LIVE_WIDTH': 2560, 'LIVE_HEIGHT': 1440, 'LIVE_FPS': 60}
+        sizes = self.defaults if self.low else full
+        self.width, self.height, self.fps = (int(env(k, sizes[k])) for k in ('LIVE_WIDTH', 'LIVE_HEIGHT', 'LIVE_FPS'))
+        self.cfg = self.roaming / 'SpaceEngineers.cfg'
+        self.cfg_backup = self.state / 'SpaceEngineers.cfg.user'
+
+    def command(self):
+        """The game's command line. LIVE_PULSAR=1 goes through Pulsar and its plugins, as Steam's own
+        launch does when Pulsar is installed; the default starts the game bare, for a quicker boot."""
+        exe = str(self.bin64 / 'SpaceEngineers.exe')
+        full = [] if self.low else ['-useallavailablecores']
+        if env('LIVE_PULSAR', '0') != '0' and (self.bin64.parent / 'Pulsar' / 'Legacy.exe').is_file():
+            return [os.path.join('..', 'Pulsar', 'Legacy.exe'), exe] + full
+        return [exe] + full
+
+    def start(self):
+        if self.played():
+            raise Fail('the game is running outside this harness; close it first')
+        if self.low:
+            if not self.cfg.is_file():
+                raise Fail('no %s; run the game once first' % self.cfg)
+            lowcfg.apply(str(self.cfg), str(self.cfg_backup), self.low_settings())
+        self.launch()
+
+    def stop(self):
+        """Stops the game this harness started (never one the player did) and restores their settings."""
+        self.kill()
+        if not self.played():  # a running game would write its config over the restored one
+            lowcfg.restore(str(self.cfg), str(self.cfg_backup))
+
+    def newest_log(self):
+        logs = list(self.roaming.glob('SpaceEngineers_*.log'))
+        return max(logs, key=lambda p: p.stat().st_mtime) if logs else None
+
+    def say(self, text):
+        self.key('Return')
+        time.sleep(.6)
+        self.type(text)
+        time.sleep(.3)
+        self.key('Return')
+        time.sleep(1)
+
+    def shot(self, path, scale):
+        png.save(path, *png.shrink(*self.frame(), scale))
+
+    @staticmethod
+    def wait(done, seconds):
+        for _ in range(int(seconds * 2)):
+            if done():
+                return True
+            time.sleep(.5)
+        return bool(done())

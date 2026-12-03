@@ -2,7 +2,7 @@
 
 One test kit for every Space Engineers mod in this folder, current or new. It came from the
 harnesses GrappleHook, Thermodynamics and GridGarage each grew by themselves. What they shared now
-lives here, driven by a small `setk.ini` in each mod.
+lives here, driven by a small `setk.ini` in each mod. Linux and Windows run the same code and commands.
 
 | Layer | Command | What it catches | Needs |
 |---|---|---|---|
@@ -10,24 +10,33 @@ lives here, driven by a small `setk.ini` in each mod.
 | Compile | `setk check` | what the game's compiler rejects: C# 6, .NET 4.8, removed game API, whitelist violations (MDK01), in the mod and in its probe | dotnet, the game |
 | Unit | the mod's `tests/` | logic, save and wire formats, server/client flows, using the real game assemblies with `FakeGame` | dotnet 9, the game |
 | Mutation | `setk mutate` | tests that pass whether the code is right or wrong | the mod's tests |
-| Live | `setk live e2e` | everything else: the real game, headless, with a scripted probe inside it | Linux, gamescope, Proton |
+| Live | `setk live e2e` | everything else: the real game, headless, with a scripted probe inside it | the game, Steam; on Linux also gamescope, Proton |
 
 ```
 setk new "Blink Drive"        # a new MDK2 mod beside the kit, with all of the above wired up
 cd ../BlinkDrive
-bash tools/validate.sh        # build + offline tests
-setk lint && setk check
+setk test                     # build + offline tests
+setk lint
+setk check
 setk live e2e                 # boots the game (waits while the machine is busy), runs the probe, stops
 ```
 
 For an existing mod, `setk init` writes a `setk.ini` by guessing from the repository. Review it, then
-run `setk lint` and `setk check`. Put `setk` on your PATH, e.g.
-`ln -s ~/Content/git/SpaceEngineers/One/SETestKit/setk ~/.local/bin/setk`. `setk doctor` lists what
-this machine has and what it is missing.
+run `setk lint` and `setk check`.
+
+## Install
+
+Both systems need Python 3.8+ and the .NET SDK 9+. Then run `setk doctor`: it lists what this machine has
+and what is missing, and writes `local.ini` when Steam knows where the game is.
+
+- **Linux:** `ln -s <this folder>/setk ~/.local/bin/setk`
+- **Windows:** add this folder to PATH; `setk` then runs `setk.cmd` in cmd and PowerShell. Install Git for
+  Windows if a mod's test command is a bash script.
 
 ## This machine: `local.ini`
 
-Where the game and its Mods folder are, in MDK2's format (not committed):
+Where the game and its Mods folder are, in MDK2's format (not committed). On Windows the Mods folder is
+`%AppData%\SpaceEngineers\Mods`. On Linux:
 
 ```ini
 [mdk]
@@ -35,7 +44,8 @@ binarypath=/home/you/Steam/SteamLibrary/steamapps/common/SpaceEngineers/Bin64
 output=/home/you/Steam/SteamLibrary/steamapps/compatdata/244850/pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers/Mods
 ```
 
-Lookup order: `SETK_BIN64`/`SETK_MODS`, then the mod's `mdk.local.ini`, then the kit's `local.ini`.
+Lookup order: `SETK_BIN64`/`SETK_MODS`, the mod's `mdk.local.ini`, the kit's `local.ini`,
+then Steam's own library list.
 The test props also accept `-p:GameBin=`, `SE_BIN64`/`SE_BIN` and the default Steam paths.
 
 ## A mod: `setk.ini`
@@ -76,7 +86,7 @@ tag = GarageProbe                  ; its log tag
 timeout = 180                      ; seconds e2e waits for DONE
 
 [tests]
-command = bash tools/validate.sh   ; what setk mutate runs (from the mod root)
+command = python tools/validate.py ; what setk test and setk mutate run (from the mod root)
 ```
 
 [`examples/gridgarage/setk.ini`](examples/gridgarage/setk.ini) is a complete, working example. It
@@ -109,11 +119,18 @@ Link the mod's code in rather than copying it, so the tests run the code that sh
 swap static services, so the test assembly must not run tests in parallel:
 `[assembly: CollectionBehavior(DisableTestParallelization = true)]`.
 
-## Live tests: `live/`
+## Live tests: `setk live`
 
-`setk live` runs the real game in a headless gamescope through Proton. Nothing appears on the
-desktop. The game runs at 960x540, 20 fps, lowest settings, niced and pinned, and your graphics
-settings are restored on stop. Input goes in through XTEST (`live/xse.c`, built on first use).
+`setk live` runs the real game at 960x540 with the lowest settings, low priority and 8 CPU cores, and
+restores your graphics settings on stop. `LIVE_LOW=0` leaves the settings alone.
+
+| | Linux | Windows |
+|---|---|---|
+| Where it runs | headless gamescope; nothing appears on the desktop | a small window behind yours |
+| Clicks, keys | sent to gamescope only | the window comes forward for a moment, then your window and cursor go back |
+| Screenshots | read from gamescope | the game's own F4 |
+| Sound | a silent output | game volume 0 |
+| Frame rate | 20 (`LIVE_FPS`) | the monitor's |
 
 | | |
 |---|---|
@@ -128,12 +145,13 @@ settings are restored on stop. Input goes in through XTEST (`live/xse.c`, built 
 
 **Safety.** With Steam running, the game signs in as you, so `LastSession.sbl` is pointed at the test
 world for the load and put back straight away. If any other world starts loading, the game is
-stopped before it can save. Other mods are linked into Mods/, never copied over a real folder. Only
+stopped before it can save. `down` never stops a game you started yourself. Other mods are linked into Mods/, never copied over a real folder. Only
 the mod's own folder is replaced on each deploy.
 
 **Load gate.** `up`/`e2e` first wait until the 1-minute load average is under `SETK_MAX_LOAD`
 (default 40), for up to `SETK_LOAD_WAIT` seconds (default 3600). `SETK_MAX_LOAD=0` skips the gate.
-Every build runs with `nice` (`SETK_NICE`, default 10) on one node.
+Windows has no load average, so setk measures the same thing, running plus waiting threads, for 3
+seconds. Every build runs at low priority (`SETK_NICE`, default 10) on one node.
 
 ### Probes
 
@@ -214,16 +232,24 @@ Two things in individual mods could become kit features:
 - GrappleHook's and Thermodynamics' **benchmark harnesses**, which compare against a frozen baseline
   copy of the code.
 
+## What has been tested where
+
+Linux: everything. Windows: Windows Python under Wine ran the offline selftest, and drove the real game in
+Proton through a full `e2e` with clicks, chat and a screenshot. Not run on Windows yet: anything using
+`dotnet` (`check`, `test`, packing an MDK2 mod), bringing your own window back after a click, and a real
+Windows desktop in general. Start there with `setk doctor`, then `setk selftest`, then
+`setk selftest --live`.
+
 ## Layout
 
 ```
-setk                  the command
-lib/common.sh         config, paths, load gate, niced builds
-check/                check.sh (compile + whitelist), lint.py (definitions)
+setk, setk.cmd        the command (Linux, Windows)
+setkit/               one module per command, and:
+  common.py             config, paths, links, load gate, low-priority builds
+  game.py               the running game; game_linux.py and game_windows.py are the only per-system code
+  world.py, lowcfg.py   the test world, the low graphics settings
+templates/mod/        what setk new writes
 testing/              SETestKit.props, SETestKit.Testing (FakeGame, Fake<T>, KnownDefect, ModPaths)
-live/                 lt (setk live), game.sh (the game driver), world.py, lowcfg.py, xse.c
 probe/ProbeBase.cs    the probe base class
-tools/                new, init, doctor, mutate, decompile, workshop
-selftest/run.sh       the kit's tests
 examples/gridgarage/  GridGarage driven by the kit
 ```

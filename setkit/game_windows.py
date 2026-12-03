@@ -1,0 +1,308 @@
+"""The game on Windows. There is no headless display here and the game reads the real cursor through
+DirectInput, so it runs in a small window that stays behind yours. For each click, key press or
+screenshot the window comes forward for a moment; then your window and cursor go back where they were.
+
+Environment: LIVE_LOW (1: a 960x540 window, lowest graphics, muted, low priority and pinned; 0: your
+own settings), LIVE_WIDTH/HEIGHT, LIVE_NICE (10), LIVE_CPUS (0-7), LIVE_PULSAR. LIVE_FPS has no effect:
+the frame rate follows the monitor.
+"""
+import ctypes
+import os
+import subprocess
+import time
+import zlib
+from contextlib import contextmanager
+from ctypes import wintypes as w
+
+from . import png
+from .common import APP, Fail, niceness
+from .game import Game, env
+
+user32 = ctypes.WinDLL('user32', use_last_error=True)
+kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+
+ULONG_PTR = ctypes.c_size_t
+for dll, name, result, arguments in (
+        (user32, 'GetForegroundWindow', w.HWND, []),
+        (user32, 'SetForegroundWindow', w.BOOL, [w.HWND]),
+        (user32, 'BringWindowToTop', w.BOOL, [w.HWND]),
+        (user32, 'ShowWindow', w.BOOL, [w.HWND, ctypes.c_int]),
+        (user32, 'IsIconic', w.BOOL, [w.HWND]),
+        (user32, 'IsWindowVisible', w.BOOL, [w.HWND]),
+        (user32, 'SetWindowPos', w.BOOL, [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]),
+        (user32, 'GetWindowThreadProcessId', w.DWORD, [w.HWND, ctypes.POINTER(w.DWORD)]),
+        (user32, 'GetWindowTextW', ctypes.c_int, [w.HWND, w.LPWSTR, ctypes.c_int]),
+        (user32, 'GetClientRect', w.BOOL, [w.HWND, ctypes.POINTER(w.RECT)]),
+        (user32, 'ClientToScreen', w.BOOL, [w.HWND, ctypes.POINTER(w.POINT)]),
+        (user32, 'GetCursorPos', w.BOOL, [ctypes.POINTER(w.POINT)]),
+        (user32, 'SetCursorPos', w.BOOL, [ctypes.c_int, ctypes.c_int]),
+        (user32, 'AttachThreadInput', w.BOOL, [w.DWORD, w.DWORD, w.BOOL]),
+        (user32, 'MapVirtualKeyW', w.UINT, [w.UINT, w.UINT]),
+        (user32, 'VkKeyScanW', ctypes.c_short, [w.WCHAR]),
+        (kernel32, 'GetCurrentThreadId', w.DWORD, []),
+        (kernel32, 'OpenProcess', w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]),
+        (kernel32, 'CloseHandle', w.BOOL, [w.HANDLE]),
+        (kernel32, 'TerminateProcess', w.BOOL, [w.HANDLE, w.UINT]),
+        (kernel32, 'SetProcessAffinityMask', w.BOOL, [w.HANDLE, ULONG_PTR]),
+        (kernel32, 'CreateToolhelp32Snapshot', w.HANDLE, [w.DWORD, w.DWORD]),
+        (kernel32, 'GetProcessTimes', w.BOOL, [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4)):
+    function = getattr(dll, name)
+    function.restype, function.argtypes = result, arguments
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [('dwSize', w.DWORD), ('cntUsage', w.DWORD), ('th32ProcessID', w.DWORD), ('th32DefaultHeapID', ULONG_PTR),
+                ('th32ModuleID', w.DWORD), ('cntThreads', w.DWORD), ('th32ParentProcessID', w.DWORD),
+                ('pcPriClassBase', w.LONG), ('dwFlags', w.DWORD), ('szExeFile', w.WCHAR * 260)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [('dx', w.LONG), ('dy', w.LONG), ('mouseData', w.DWORD), ('dwFlags', w.DWORD), ('time', w.DWORD), ('extra', ULONG_PTR)]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [('wVk', w.WORD), ('wScan', w.WORD), ('dwFlags', w.DWORD), ('time', w.DWORD), ('extra', ULONG_PTR)]
+
+
+class INPUT(ctypes.Structure):
+    class _Union(ctypes.Union):
+        _fields_ = [('mi', MOUSEINPUT), ('ki', KEYBDINPUT)]
+    _anonymous_ = ('u',)
+    _fields_ = [('type', w.DWORD), ('u', _Union)]
+
+
+KEYS = {'ctrl': 0x11, 'control': 0x11, 'shift': 0x10, 'alt': 0x12, 'return': 0x0D, 'enter': 0x0D, 'escape': 0x1B, 'esc': 0x1B,
+        'space': 0x20, 'tab': 0x09, 'backspace': 0x08, 'slash': 0xBF, 'equal': 0xBB, 'minus': 0xBD, 'period': 0xBE, 'comma': 0xBC,
+        'insert': 0x2D, 'delete': 0x2E, 'home': 0x24, 'end': 0x23, 'prior': 0x21, 'page_up': 0x21, 'next': 0x22, 'page_down': 0x22,
+        'left': 0x25, 'up': 0x26, 'right': 0x27, 'down': 0x28}
+KEYS.update(('f%d' % n, 0x6F + n) for n in range(1, 13))
+EXTENDED = set(range(0x21, 0x29)) | {0x2D, 0x2E}
+BUTTONS = {1: (0x02, 0x04), 2: (0x20, 0x40), 3: (0x08, 0x10)}  # left, middle, right, numbered as X11 does
+
+
+def processes():
+    """{pid: executable name in lower case}"""
+    entry = PROCESSENTRY32W()
+    entry.dwSize = ctypes.sizeof(entry)
+    snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)
+    found = {}
+    more = kernel32.Process32FirstW(w.HANDLE(snapshot), ctypes.byref(entry))
+    while more:
+        found[entry.th32ProcessID] = entry.szExeFile.lower()
+        more = kernel32.Process32NextW(w.HANDLE(snapshot), ctypes.byref(entry))
+    kernel32.CloseHandle(snapshot)
+    return found
+
+
+def started(pid):
+    """When a process started, so that a reused pid is never taken for the game. 0: no such process."""
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return 0
+    times = [w.FILETIME() for _ in range(4)]
+    kernel32.GetProcessTimes(handle, *map(ctypes.byref, times))
+    kernel32.CloseHandle(handle)
+    return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+
+
+def send(*inputs):
+    array = (INPUT * len(inputs))(*inputs)
+    if user32.SendInput(len(inputs), array, ctypes.sizeof(INPUT)) != len(inputs):
+        raise Fail('Windows refused the input (is a window running as administrator in front?)')
+
+
+def keyboard(vk=0, scan=0, flags=0):
+    event = INPUT(type=1)
+    event.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    return event
+
+
+def press(vk, down):
+    send(keyboard(vk, user32.MapVirtualKeyW(vk, 0), (0 if down else 2) | (1 if vk in EXTENDED else 0)))
+
+
+def key_code(name):
+    if name.lower() in KEYS:
+        return KEYS[name.lower()]
+    code = user32.VkKeyScanW(name) if len(name) == 1 else -1
+    if code == -1:
+        raise Fail("unknown key '%s'" % name)
+    return code & 0xFF
+
+
+class WindowsGame(Game):
+    defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
+    GAMES = ('spaceengineers.exe', 'legacy.exe')
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self.pid_file = self.state / 'game.pid'
+        try:
+            user32.SetProcessDPIAware()  # so window sizes and the cursor are in real pixels
+        except AttributeError:
+            pass
+
+    # --- what is running ---
+
+    def _pid(self):
+        """The game this harness started, or None."""
+        if self.pid_file.is_file():
+            pid, since = map(int, self.pid_file.read_text().split())
+            if started(pid) == since and processes().get(pid) in self.GAMES:
+                return pid
+        return None
+
+    def running(self):
+        return self._pid() is not None
+
+    def played(self):
+        return self._pid() is None and 'spaceengineers.exe' in processes().values()
+
+    def steam_running(self):
+        return 'steam.exe' in processes().values()
+
+    # --- start and stop ---
+
+    def low_settings(self):
+        # A window (0), and silence: there is no null sink to send the sound to
+        return {'WindowMode': 0, 'ScreenWidth': self.width, 'ScreenHeight': self.height,
+                'GameVolume': 0, 'Music_Volume': 0, 'VoiceChatVolume': 0}
+
+    def launch(self):
+        environ = dict(os.environ, SteamAppId=APP, SteamGameId=APP, SteamOverlayGameId=APP)
+        _, flags = niceness(env('LIVE_NICE', '10')) if self.low else ([], 0)
+        show = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=4)  # SW_SHOWNOACTIVATE
+        game = subprocess.Popen(self.command(), cwd=str(self.bin64), env=environ, startupinfo=show,
+                                creationflags=flags | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.low:
+            first, _, last = env('LIVE_CPUS', '0-7').partition('-')
+            cpus = range(int(first), min(int(last or first), (os.cpu_count() or 1) - 1) + 1)
+            if cpus:
+                kernel32.SetProcessAffinityMask(int(game._handle), sum(1 << n for n in cpus))
+        self.pid_file.write_text('%d %d' % (game.pid, started(game.pid)))
+        game.returncode = 0  # it outlives this command; nothing to wait for
+
+    def kill(self):
+        pid = self._pid()
+        if pid:
+            handle = kernel32.OpenProcess(1, False, pid)
+            kernel32.TerminateProcess(handle, 0)
+            kernel32.CloseHandle(handle)
+            self.wait(lambda: not started(pid) or pid not in processes(), 40)
+        if self.pid_file.is_file():
+            self.pid_file.unlink()
+
+    # --- the window ---
+
+    def window(self):
+        """The game's main window: the largest visible one it has."""
+        pid, found = self._pid(), []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def each(hwnd, _):
+            owner = w.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid and user32.IsWindowVisible(hwnd):
+                width, height = self.client(hwnd)
+                found.append((width * height, hwnd))
+            return True
+        if pid:
+            user32.EnumWindows(each, 0)
+        if not found:
+            raise Fail('no game window')
+        return max(found)[1]
+
+    @staticmethod
+    def client(hwnd):
+        rect = w.RECT()
+        user32.GetClientRect(hwnd, ctypes.byref(rect))
+        return rect.right, rect.bottom
+
+    def size(self):
+        return self.client(self.window())
+
+    @contextmanager
+    def focused(self):
+        """The game in front, for as long as the input takes; then the player's window and cursor back."""
+        hwnd, before, cursor = self.window(), user32.GetForegroundWindow(), w.POINT()
+        user32.GetCursorPos(ctypes.byref(cursor))
+        self._front(hwnd)
+        if user32.GetForegroundWindow() != hwnd:
+            raise Fail('Windows would not bring the game to the front')
+        time.sleep(.4)  # the game takes the mouse and keyboard on its next frames
+        try:
+            yield hwnd
+            time.sleep(.2)
+        finally:
+            user32.SetCursorPos(cursor.x, cursor.y)
+            if before and before != hwnd:
+                self._front(before)
+                user32.SetWindowPos(hwnd, w.HWND(1), 0, 0, 0, 0, 0x13)  # to the bottom, without moving or activating
+
+    @staticmethod
+    def _front(hwnd):
+        # Windows only lets the thread that has the foreground hand it over: join its input queue first.
+        ours = kernel32.GetCurrentThreadId()
+        theirs = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+        joined = theirs and theirs != ours and user32.AttachThreadInput(ours, theirs, True)
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+        if joined:
+            user32.AttachThreadInput(ours, theirs, False)
+
+    # --- input and frames ---
+
+    def click(self, x, y, button=1):
+        down, up = BUTTONS[int(button)]
+        with self.focused() as hwnd:
+            point = w.POINT(int(x), int(y))
+            user32.ClientToScreen(hwnd, ctypes.byref(point))
+            user32.SetCursorPos(point.x, point.y)
+            time.sleep(.2)
+            for flags in (down, up):
+                event = INPUT(type=0)
+                event.mi = MOUSEINPUT(0, 0, 0, flags, 0, 0)
+                send(event)
+                time.sleep(.12)
+
+    def key(self, chord, hold=60):
+        codes = [key_code(k) for k in chord.split('+')]
+        with self.focused():
+            for code in codes:
+                press(code, True)
+                time.sleep(.03)
+            time.sleep(int(hold) / 1000)
+            for code in reversed(codes):
+                press(code, False)
+                time.sleep(.03)
+
+    def type(self, text):
+        with self.focused():
+            for unit in memoryview(text.encode('utf-16-le')).cast('H'):
+                send(keyboard(0, unit, 4), keyboard(0, unit, 6))
+                time.sleep(.03)
+
+    def frame(self):
+        """The game's own screenshot (F4): other programs cannot reliably read a Direct3D window."""
+        folder = self.roaming / 'Screenshots'
+        before = set(folder.glob('*.png'))
+        self.key('F4', 120)
+        for _ in range(40):
+            time.sleep(.25)
+            for path in set(folder.glob('*.png')) - before:
+                try:
+                    picture = png.load(path)
+                    path.unlink()
+                    return picture
+                except (OSError, ValueError, zlib.error):
+                    pass  # still being written
+        raise Fail('the game took no screenshot (is it still bound to F4?)')
+
+    def game_path(self, path):
+        return str(path)
+
+    def doctor(self, ok, missing, warn):
+        ok('game window', 'a small window behind yours; it comes forward briefly for clicks, keys and screenshots')

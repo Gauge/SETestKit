@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """setk workshop <id> [--full]: a Steam Workshop item's title, tags, dependencies and description.
 
 Uses Steam's public GetPublishedFileDetails API, which needs no key and is not rate limited the way
@@ -26,8 +25,8 @@ def plain(bbcode):
     return re.sub(r'\[/?[a-z0-9]+(=[^\]]*)?\]', '', text)
 
 
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+def main(argv):
+    args = [a for a in argv if not a.startswith('--')]
     if len(args) != 1 or not args[0].isdigit():
         sys.exit(__doc__)
     d = details(args[0])
@@ -41,8 +40,5 @@ def main():
         print('linked items:', ' '.join(links))
     text = plain(d.get('description', ''))
     print()
-    print(text if '--full' in sys.argv else text[:3000] + ('\n... (--full for the rest)' if len(text) > 3000 else ''))
+    print(text if '--full' in argv else text[:3000] + ('\n... (--full for the rest)' if len(text) > 3000 else ''))
 
-
-if __name__ == '__main__':
-    main()

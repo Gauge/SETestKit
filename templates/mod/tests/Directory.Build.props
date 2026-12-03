@@ -1,0 +1,4 @@
+<Project>
+  <!-- SETestKit finds the game, references its assemblies and links the kit's test library. -->
+  <Import Project="{{kit_import}}/testing/SETestKit.props" />
+</Project>

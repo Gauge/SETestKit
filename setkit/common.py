@@ -1,0 +1,346 @@
+"""Shared by every setk command: the kit, the mod (setk.ini), the game, links, and how heavy to run.
+
+The mod: the nearest setk.ini at or above the working directory, or SETK_CONFIG=<file>. Every path in
+it is relative to its folder. The game: binarypath (Bin64) and output (the Mods folder), first match
+wins: SETK_BIN64 / SETK_MODS, the mod's mdk.local.ini, the kit's local.ini, then Steam's libraries.
+"""
+import ctypes
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WINDOWS = os.name == 'nt'
+KIT = Path(__file__).resolve().parent.parent
+APP = '244850'
+
+
+class Fail(Exception):
+    """A usage or setup problem: printed as 'setk: ...', exit status 2."""
+
+
+def read_text(path):
+    with open(path, encoding='utf-8-sig', errors='replace') as f:
+        return f.read()
+
+
+def write_text(path, text):
+    """UTF-8 with LF endings on every system, so generated files are the same everywhere."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+
+# --- ini -------------------------------------------------------------------------------------------
+
+def read_ini(path):
+    """{section: {key: value}}. ; or # starts a comment line; ' ;' ends a value; the first value wins."""
+    out, section = {}, {}
+    if not path or not os.path.isfile(path):
+        return out
+    for line in read_text(path).splitlines():
+        s = line.strip()
+        if not s or s[0] in ';#':
+            continue
+        if s[0] == '[' and ']' in s:
+            section = out.setdefault(s[1:s.index(']')].strip(), {})
+        elif '=' in s:
+            key, _, value = s.partition('=')
+            section.setdefault(key.strip(), re.sub(r'(^|[ \t]+);.*$', '', value).strip())
+    return out
+
+
+def find_config():
+    named = os.environ.get('SETK_CONFIG')
+    if named:
+        if not os.path.isfile(named):
+            raise Fail('SETK_CONFIG=%s does not exist' % named)
+        return Path(named).resolve()
+    here = Path.cwd().resolve()
+    for d in [here, *here.parents]:
+        if (d / 'setk.ini').is_file():
+            return d / 'setk.ini'
+    return None
+
+
+# --- the game --------------------------------------------------------------------------------------
+
+def steam_roots():
+    roots = []
+    if WINDOWS:
+        import winreg
+        for hive, key, name in ((winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam', 'SteamPath'),
+                                (winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath')):
+            try:
+                with winreg.OpenKey(hive, key) as k:
+                    roots.append(Path(winreg.QueryValueEx(k, name)[0]))
+            except OSError:
+                pass
+        roots.append(Path(r'C:\Program Files (x86)\Steam'))
+    else:
+        roots += [Path.home() / '.local/share/Steam', Path.home() / '.steam/steam']
+    return [r for r in roots if r.is_dir()]
+
+
+def mdk_project(root):
+    """The first MDK2 project at root or one folder down, relative to root, or ''."""
+    for f in sorted(Path(root).glob('*.csproj')) + sorted(Path(root).glob('*/*.csproj')):
+        if 'Mal.Mdk2' in read_text(f):
+            return f.relative_to(root).as_posix()
+    return ''
+
+
+def detect_game():
+    """Bin64 from Steam's own list of libraries, or ''."""
+    for root in steam_roots():
+        libraries = [root]
+        vdf = root / 'steamapps' / 'libraryfolders.vdf'
+        if vdf.is_file():
+            libraries += [Path(p.replace('\\\\', '\\')) for p in re.findall(r'"path"\s+"([^"]+)"', read_text(vdf))]
+        for lib in libraries:
+            exe = lib / 'steamapps' / 'common' / 'SpaceEngineers' / 'Bin64' / 'SpaceEngineers.exe'
+            if exe.is_file():
+                return str(exe.parent)
+    return ''
+
+
+def detect_mods(bin64):
+    """The game's Mods folder: %AppData% on Windows, inside the game's Proton prefix on Linux."""
+    if WINDOWS:
+        base = Path(os.environ.get('APPDATA', '')) / 'SpaceEngineers'
+    elif bin64:
+        base = (Path(bin64).parents[2] / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
+    else:
+        return ''
+    return str(base / 'Mods') if (base / 'Mods').is_dir() else ''
+
+
+class Context:
+    """Where everything is, for one command."""
+
+    def __init__(self, root=None):
+        """The mod in folder root (with or without a setk.ini), or the one the working directory is in."""
+        if root:
+            self.root = Path(root).resolve()
+            self.config = self.root / 'setk.ini' if (self.root / 'setk.ini').is_file() else None
+        else:
+            self.config = find_config()
+            self.root = self.config.parent if self.config else None
+        self.ini = read_ini(self.config)
+        self.state = (self.root / 'out' / 'setk') if self.root else (KIT / 'out')
+        self.bin64 = os.environ.get('SETK_BIN64') or self._machine('binarypath') or detect_game()
+        self.mods = os.environ.get('SETK_MODS') or self._machine('output') or detect_mods(self.bin64)
+
+    def _machine(self, key):
+        for path in ([self.root / 'mdk.local.ini'] if self.root else []) + [KIT / 'local.ini']:
+            value = read_ini(path).get('mdk', {}).get(key, '')
+            if value and value.lower() != 'auto' and not value.startswith('<'):  # MDK's own default is "auto"
+                return value
+        return ''
+
+    def cfg(self, section, key, default=''):
+        return self.ini.get(section, {}).get(key) or default
+
+    def path(self, value):
+        """A setk.ini path made absolute against the mod root ('' stays None)."""
+        return Path(os.path.normpath(self.root / value)) if value else None
+
+    def cfg_path(self, section, key, default=''):
+        return self.path(self.cfg(section, key, default))
+
+    def cfg_list(self, section, key):
+        return [v.strip() for v in self.cfg(section, key).split(',') if v.strip()]
+
+    def need_mod(self):
+        if not self.config:
+            raise Fail('no setk.ini here or above %s (setk init writes one; SETK_CONFIG names one)' % os.getcwd())
+        self.state.mkdir(parents=True, exist_ok=True)
+        return self
+
+    def need_game(self, mods=False):
+        where = 'set it in %s or the mod\'s mdk.local.ini' % (KIT / 'local.ini')
+        if not self.bin64 or not (Path(self.bin64) / 'VRage.Game.dll').is_file():
+            raise Fail("no game at binarypath '%s' (%s, or SETK_BIN64)" % (self.bin64, where))
+        if mods and not (self.mods and os.path.isdir(self.mods)):
+            raise Fail("no Mods folder at output '%s' (%s, or SETK_MODS)" % (self.mods, where))
+        return self
+
+    @property
+    def game_content(self):
+        content = Path(self.bin64).parent / 'Content' if self.bin64 else None
+        return str(content) if content and content.is_dir() else None
+
+    def scripts_and_content(self, project=None):
+        """(scripts folder, content root). MDK2: the project's Source/ (or its folder) and Content/."""
+        project = project if project is not None else self.cfg('mod', 'project')
+        if project:
+            folder = self.path(project).parent
+            source = folder / 'Source' if (folder / 'Source').is_dir() else folder
+            return self.cfg_path('mod', 'scripts') or source, self.cfg_path('mod', 'content') or folder / 'Content'
+        content = self.cfg_path('mod', 'content', '.')
+        return self.cfg_path('mod', 'scripts') or content / 'Data' / 'Scripts', content
+
+
+# --- running things: niced, one build node -----------------------------------------------------------
+
+def niceness(value):
+    """(command prefix, creation flags) that lower a process tree's priority by a Unix nice value."""
+    value = int(value)
+    if value <= 0:
+        return [], 0
+    if WINDOWS:
+        return [], 0x40 if value >= 15 else 0x4000  # IDLE / BELOW_NORMAL_PRIORITY_CLASS, inherited by children
+    return ['nice', '-n', str(value)], 0
+
+
+def heavy(cmd, cwd=None, env=None, shell=False):
+    """Runs cmd at low priority; (exit status, combined output). A missing program is status 127."""
+    prefix, flags = niceness(os.environ.get('SETK_NICE', '10'))
+    if shell:
+        cmd = ' '.join(prefix + (['sh', '-c', shlex.quote(cmd)] if prefix else [cmd]))
+    else:
+        cmd = prefix + [str(c) for c in cmd]
+    try:
+        p = subprocess.run(cmd, cwd=cwd and str(cwd), env=dict(os.environ, **(env or {})), shell=shell, creationflags=flags,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except FileNotFoundError as e:
+        return 127, 'not found: %s' % e
+    return p.returncode, p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
+
+
+def dotnet_build(project, *args, cwd=None, env=None):
+    return heavy(['dotnet', 'build', project, *args, '-m:1', '-nr:false', '-v', 'quiet', '-clp:NoSummary'], cwd, env)
+
+
+def build_errors(output, *strip):
+    """The distinct error lines of a build, without the trailing [project]."""
+    seen = []
+    for line in output.splitlines():
+        if re.search(r'\berror [A-Z]+\d+|: error ', line):
+            line = re.sub(r' \[[^\]]*\]$', '', line.strip())
+            for s in strip:
+                line = line.replace(str(s) + os.sep, '')
+            if line not in seen:
+                seen.append(line)
+    return seen
+
+
+def git_bash():
+    """Git for Windows' bash. Never System32's bash.exe, which is WSL: another filesystem."""
+    git = shutil.which('git')
+    for base in ([Path(git).resolve().parent.parent] if git else []) + [Path(r'C:\Program Files\Git')]:
+        for exe in (base / 'bin' / 'bash.exe', base.parent / 'bin' / 'bash.exe'):
+            if exe.is_file():
+                return str(exe)
+    raise Fail('this command needs bash: install Git for Windows')
+
+
+def run_configured(command, cwd):
+    """A command line from setk.ini, the same on every system: python is this Python, bash is bash."""
+    first, _, rest = command.partition(' ')
+    if first in ('python', 'python3', 'py'):
+        command = '"%s" %s' % (sys.executable, rest)
+    elif first == 'bash' and WINDOWS:
+        command = '"%s" %s' % (git_bash(), rest)
+    return heavy(command, cwd, shell=True)
+
+
+# --- folders and links -------------------------------------------------------------------------------
+
+def is_link(path):
+    """A symbolic link, or on Windows a junction (which needs no administrator rights to make)."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, 'st_reparse_tag', 0) == 0xA0000003
+
+
+def remove(path):
+    """Removes a file, a folder tree, or a link (never what the link points to)."""
+    path = str(path)
+    if is_link(path):
+        os.rmdir(path) if WINDOWS and os.path.isdir(path) else os.unlink(path)
+    elif os.path.isdir(path):
+        shutil.rmtree(path)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def link_folder(link, target):
+    if is_link(link):
+        remove(link)
+    elif os.path.exists(link):
+        raise Fail('%s is a real folder, not a setk link; move it away' % link)
+    if WINDOWS:
+        import _winapi
+        _winapi.CreateJunction(str(Path(target).resolve()), str(link))
+    else:
+        os.symlink(str(Path(target).resolve()), str(link))
+
+
+# --- load gate ---------------------------------------------------------------------------------------
+
+def _windows_busy():
+    idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+    ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+    return idle.value, kernel.value + user.value  # kernel time includes idle time
+
+
+def _windows_queue():
+    """Threads waiting for a processor, or 0 where the counter is missing."""
+    try:
+        pdh = ctypes.windll.pdh
+        query, counter = ctypes.c_void_p(), ctypes.c_void_p()
+
+        class Value(ctypes.Structure):
+            _fields_ = [('status', ctypes.c_ulong), ('value', ctypes.c_double)]
+        value = Value()
+        if pdh.PdhOpenQueryW(None, None, ctypes.byref(query)):
+            return 0
+        try:
+            if (pdh.PdhAddEnglishCounterW(query, r'\System\Processor Queue Length', None, ctypes.byref(counter))
+                    or pdh.PdhCollectQueryData(query)
+                    or pdh.PdhGetFormattedCounterValue(counter, 0x200, None, ctypes.byref(value))):
+                return 0
+            return value.value
+        finally:
+            pdh.PdhCloseQuery(query)
+    except (OSError, AttributeError):
+        return 0
+
+
+def load_average():
+    """Running plus waiting threads: Linux's 1-minute average; on Windows the same sum over 3 seconds."""
+    if not WINDOWS:
+        return os.getloadavg()[0]
+    idle, total = _windows_busy()
+    queue = []
+    for _ in range(6):
+        time.sleep(0.5)
+        queue.append(_windows_queue())
+    idle2, total2 = _windows_busy()
+    busy = 1 - (idle2 - idle) / max(1, total2 - total)
+    return busy * (os.cpu_count() or 1) + sum(queue) / len(queue)
+
+
+def wait_for_load(what):
+    limit, patience = float(os.environ.get('SETK_MAX_LOAD', '40')), int(os.environ.get('SETK_LOAD_WAIT', '3600'))
+    waited = 0
+    while limit:
+        load = load_average()
+        if load < limit:
+            return
+        if not waited:
+            print('setk: load %.1f is over %g; waiting before %s (SETK_MAX_LOAD, SETK_LOAD_WAIT)' % (load, limit, what),
+                  file=sys.stderr, flush=True)
+        if waited >= patience:
+            raise Fail('load still %.1f after %ds; giving up' % (load, waited))
+        time.sleep(30)
+        waited += 30

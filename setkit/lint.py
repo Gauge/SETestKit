@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """setk lint: check a mod's definitions and layout without starting the game.
 
   setk lint [--root <mod root>] [--no-game]
@@ -20,12 +19,12 @@ The mod is the folder of the nearest setk.ini (or SETK_CONFIG, or --root). Its c
 Content/ in an MDK2 project ([mod] project), the mod root otherwise ([mod] content overrides).
 """
 import argparse
-import configparser
 import glob
 import os
 import re
-import sys
 import xml.etree.ElementTree as ET
+
+from .common import Context, mdk_project, read_text
 
 ASSET_EXT = ('.mwm', '.dds', '.png', '.jpg', '.tga', '.xwm', '.wav', '.sbc')
 ASSET_TAGS = {'Model', 'Icon', 'ModelPath', 'Texture', 'TexturePath', 'File', 'ColorMetalTexture',
@@ -36,31 +35,8 @@ XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
 errors, warnings = [], []
 
 
-def error(where, what): errors.append('%s: %s' % (where, what))
-def warn(where, what): warnings.append('%s: %s' % (where, what))
-
-
-def read_ini(path):
-    p = configparser.ConfigParser(inline_comment_prefixes=(';', '#'), strict=False, interpolation=None)
-    p.optionxform = str
-    try:
-        p.read(path, encoding='utf-8-sig')
-    except configparser.Error:
-        pass
-    return p
-
-
-def find_config(start):
-    if os.environ.get('SETK_CONFIG'):
-        return os.path.abspath(os.environ['SETK_CONFIG'])
-    d = os.path.abspath(start)
-    while True:
-        if os.path.isfile(os.path.join(d, 'setk.ini')):
-            return os.path.join(d, 'setk.ini')
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None
-        d = parent
+def error(where, what): errors.append('%s: %s' % (where.replace(os.sep, '/'), what))
+def warn(where, what): warnings.append('%s: %s' % (where.replace(os.sep, '/'), what))
 
 
 class CaseInsensitiveFs:
@@ -160,7 +136,7 @@ def game_subtypes(game_content):
     found = set()
     for path in glob.glob(os.path.join(game_content, 'Data', '**', '*.sbc'), recursive=True):
         try:
-            text = open(path, encoding='utf-8-sig', errors='replace').read()
+            text = read_text(path)
         except OSError:
             continue
         found.update(m.strip() for m in re.findall(r'<SubtypeId>([^<]*)</SubtypeId>', text))
@@ -186,7 +162,7 @@ def lint_scripts(root, content, scripts, mdk, sbc_subtypes, registered_guids, ga
     guids = {}
     for path in cs:
         rel = os.path.relpath(path, root)
-        text = open(path, encoding='utf-8-sig', errors='replace').read()
+        text = read_text(path)
         for m in DESCRIPTOR.finditer(text):
             for s in re.findall(r'"([^"]*)"', m.group(2)):
                 wanted.setdefault(s, rel)
@@ -207,7 +183,7 @@ def lint_scripts(root, content, scripts, mdk, sbc_subtypes, registered_guids, ga
     return cs
 
 
-def lint_storage_folder(root, mdk, project, scripts, workshop_id, bin64):
+def lint_storage_folder(mdk, project, scripts, workshop_id, bin64):
     """The published copy's script folder must equal the one this repository produces."""
     if mdk:
         mine = {os.path.splitext(os.path.basename(project))[0]}
@@ -228,60 +204,26 @@ def lint_storage_folder(root, mdk, project, scripts, workshop_id, bin64):
                  '; name the MDK2 project %s.csproj' % gone if mdk and len(published) == 1 else ''))
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv):
+    ap = argparse.ArgumentParser(prog='setk lint', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', help='the mod root (default: the folder of the nearest setk.ini)')
-    ap.add_argument('--no-game', action='store_true', help='do not look in the game\'s Content for assets and subtypes')
-    args = ap.parse_args()
+    ap.add_argument('--no-game', action='store_true', help="do not look in the game's Content for assets and subtypes")
+    args = ap.parse_args(argv)
+    del errors[:], warnings[:]
 
-    if args.root:
-        root = os.path.abspath(args.root)
-        config = os.path.join(root, 'setk.ini') if os.path.isfile(os.path.join(root, 'setk.ini')) else None
-    else:
-        config = find_config(os.getcwd())
-        if not config:
-            sys.exit('setk: no setk.ini here or above (setk init writes one; --root names a mod)')
-        root = os.path.dirname(config)
-    ini = read_ini(config) if config else configparser.ConfigParser()
+    ctx = Context(args.root)
+    if not args.root:
+        ctx.need_mod()
+    root = str(ctx.root)
+    project = ctx.cfg('mod', 'project') or ('' if ctx.config else mdk_project(root))
+    scripts, content = (os.path.normpath(str(p)) for p in ctx.scripts_and_content(project))
+    game_content = None if args.no_game else ctx.game_content
 
-    def cfg(section, key, default=''):
-        return ini.get(section, key, fallback=default).strip() or default
-
-    def path(v):
-        return v if os.path.isabs(v) else os.path.join(root, v)
-
-    project = cfg('mod', 'project')
-    if not project and not config:
-        found = [f for f in glob.glob(os.path.join(root, '*.csproj')) + glob.glob(os.path.join(root, '*', '*.csproj'))
-                 if 'Mal.Mdk2' in open(f, encoding='utf-8-sig', errors='replace').read()]
-        project = os.path.relpath(found[0], root) if found else ''
-    mdk = bool(project)
-    if mdk:
-        # MDK2: the project folder's Source/ (or the project folder itself) and its Content/
-        pdir = os.path.relpath(os.path.dirname(path(project)), root)
-        default_scripts = os.path.join(pdir, 'Source') if os.path.isdir(path(os.path.join(pdir, 'Source'))) else pdir
-        content = path(cfg('mod', 'content', os.path.join(pdir, 'Content')))
-        scripts = path(cfg('mod', 'scripts', default_scripts))
-    else:
-        content = path(cfg('mod', 'content', '.'))
-        scripts = path(cfg('mod', 'scripts', os.path.join(os.path.relpath(content, root), 'Data', 'Scripts')))
-    content, scripts = os.path.normpath(content), os.path.normpath(scripts)
-
-    kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    bin64 = os.environ.get('SETK_BIN64', '')
-    for ini_path in (os.path.join(root, 'mdk.local.ini'), os.path.join(kit, 'local.ini')):
-        if not bin64 and os.path.isfile(ini_path):
-            bin64 = read_ini(ini_path).get('mdk', 'binarypath', fallback='').strip()
-    game_content = None
-    if not args.no_game and bin64 and os.path.isdir(os.path.join(bin64, '..', 'Content')):
-        game_content = os.path.abspath(os.path.join(bin64, '..', 'Content'))
-
-    fs = CaseInsensitiveFs()
-    sbc, subtypes, guids = lint_definitions(content, game_content, fs)
-    cs = lint_scripts(root, content, scripts, mdk, subtypes, guids, game_content)
-    lint_storage_folder(root, mdk, project, scripts, cfg('mod', 'workshop'), bin64)
+    sbc, subtypes, guids = lint_definitions(content, game_content, CaseInsensitiveFs())
+    cs = lint_scripts(root, content, scripts, bool(project), subtypes, guids, game_content)
+    lint_storage_folder(bool(project), project, scripts, ctx.cfg('mod', 'workshop'), ctx.bin64)
     if not os.path.isfile(os.path.join(content, 'metadata.mod')):
-        warn(os.path.relpath(content, root) if content != root else '.', 'no metadata.mod (the game writes one on publish; commit it)')
+        warn(os.path.relpath(content, root), 'no metadata.mod (the game writes one on publish; commit it)')
 
     for w in warnings:
         print('WARN  ' + w)
@@ -290,8 +232,4 @@ def main():
     print('%s: %d definition files, %d scripts, %d errors, %d warnings%s' % (
         'FAIL' if errors else 'PASS', len(sbc), len(cs), len(errors), len(warnings),
         '' if game_content else ' (game content not checked)'))
-    sys.exit(1 if errors else 0)
-
-
-if __name__ == '__main__':
-    main()
+    return 1 if errors else 0

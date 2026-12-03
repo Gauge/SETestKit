@@ -1,42 +1,11 @@
-#!/usr/bin/env bash
-# setk: the Space Engineers mod test kit. Run it from inside a mod repository (one with a setk.ini),
-# or anywhere for the commands that need no mod. See README.md.
-set -uo pipefail
-here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+#!/usr/bin/env python3
+import os
+import sys
 
-usage() {
-  cat <<'EOF'
-usage: setk <command> [args]
+if sys.version_info < (3, 8):
+    sys.exit('setk needs Python 3.8 or newer')
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from setkit.main import main  # noqa: E402
 
-  a mod (run inside its repository; setk.ini says what it is)
-    init [dir]                 write a setk.ini for an existing mod, guessing what it can
-    check                      compile the mod's scripts against the game and its script whitelist
-    lint                       check the mod's definitions: XML, ids, assets, script descriptors
-    live <cmd>                 the real game, headless: up down reload world e2e errors log probe shot say
-    mutate <file> <find> <replace> [-- cmd]
-                               change the code, run the tests, put it back: do the tests notice?
-
-  anything
-    new <Name> [--folder f]    a new MDK2 mod with tests, a probe and a setk.ini, beside this kit
-    doctor                     what the kit needs on this machine, and what is missing
-    decompile <Type> [dll]     a game type's decompiled source (installs ilspycmd on first use)
-    workshop <id>              a Steam Workshop item's title, tags and description
-    selftest                   the kit's own tests
-EOF
-}
-
-cmd="${1:-}"; [ $# -gt 0 ] && shift
-case "$cmd" in
-  init) exec bash "$here/tools/init.sh" "$@" ;;
-  check) exec bash "$here/check/check.sh" "$@" ;;
-  lint) exec python3 -I "$here/check/lint.py" "$@" ;;
-  live) exec bash "$here/live/lt" "$@" ;;
-  mutate) exec bash "$here/tools/mutate.sh" "$@" ;;
-  new) exec bash "$here/tools/new.sh" "$@" ;;
-  doctor) exec bash "$here/tools/doctor.sh" "$@" ;;
-  decompile) exec bash "$here/tools/decompile.sh" "$@" ;;
-  workshop) exec python3 -I "$here/tools/workshop.py" "$@" ;;
-  selftest) exec bash "$here/selftest/run.sh" "$@" ;;
-  ""|-h|--help|help) usage ;;
-  *) usage >&2; exit 2 ;;
-esac
+sys.exit(main(sys.argv[1:]))

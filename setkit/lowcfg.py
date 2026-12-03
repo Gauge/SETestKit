@@ -1,23 +1,17 @@
-#!/usr/bin/env python3
 """Ultra-low graphics for harness runs, and the player's own settings back afterwards.
 
-  lowcfg.py apply   <SpaceEngineers.cfg> <backup> <width> <height> <fps>
-  lowcfg.py restore <SpaceEngineers.cfg> <backup>
-
-apply keeps the player's file as <backup> (only if no backup exists yet, so a run that died before
+apply keeps the player's file as the backup (only if no backup exists yet, so a run that died before
 restoring never overwrites the real settings with low ones), then sets the lowest value of every
-render setting. restore puts <backup> back and removes it. Enum values are the game's own
+render setting. restore puts the backup back and removes it. Enum values are the game's own
 (VRageRender.MyShadowsQuality, MyTextureQuality, MyRenderQualityEnum, MyTextureAnisoFiltering,
 MyAntialiasingMode in VRage.Render.dll).
 """
 import os
 import re
 import shutil
-import sys
 
 LOW = {
-    'WindowMode': '1',                 # FullscreenWindow: fills gamescope's small nested screen
-    'VerticalSync': '1',               # caps rendering at gamescope's nested refresh (-r)
+    'VerticalSync': '1',               # caps rendering at the screen's refresh (on Linux, LIVE_FPS)
     'PostProcessingEnabled': 'False',
     'FlaresIntensity': '0',
     'TreeViewDistance': '0',
@@ -43,35 +37,23 @@ def set_value(text, key, value):
     return text, n
 
 
-def apply(cfg, backup, width, height, fps):
+def apply(cfg, backup, values):
+    """Sets LOW plus the driver's own values; returns the keys this cfg does not have."""
     if not os.path.exists(backup):
         shutil.copy2(cfg, backup)
-    text = open(cfg, encoding='utf-8-sig', newline='').read()  # keep the file's CRLF
-    values = dict(LOW, ScreenWidth=width, ScreenHeight=height, RefreshRate=str(int(fps) * 1000))
+    with open(cfg, encoding='utf-8-sig', newline='') as f:  # keep the file's CRLF
+        text = f.read()
     missing = []
-    for key, value in values.items():
-        text, n = set_value(text, key, value)
+    for key, value in dict(LOW, **values).items():
+        text, n = set_value(text, key, str(value))
         if not n:
             missing.append(key)
-    open(cfg, 'w', encoding='utf-8-sig', newline='').write(text)
-    print('low settings: %sx%s @ %s fps%s' % (width, height, fps, ('; not in cfg: ' + ','.join(missing)) if missing else ''))
+    with open(cfg, 'w', encoding='utf-8-sig', newline='') as f:
+        f.write(text)
+    return missing
 
 
 def restore(cfg, backup):
     if os.path.exists(backup):
         shutil.copy2(backup, cfg)
         os.remove(backup)
-        print('player settings restored')
-
-
-def main():
-    if len(sys.argv) == 7 and sys.argv[1] == 'apply':
-        apply(*sys.argv[2:])
-    elif len(sys.argv) == 4 and sys.argv[1] == 'restore':
-        restore(*sys.argv[2:])
-    else:
-        sys.exit(__doc__)
-
-
-if __name__ == '__main__':
-    main()

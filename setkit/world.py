@@ -1,25 +1,20 @@
-#!/usr/bin/env python3
-"""Builds a live-test world from one of the player's saves. The source is only read.
+"""Builds a live-test world from one of the player's saves (setk live world). The source is only read.
 
-  world.py build --src <world dir> --dst <world dir> [--mods a,b] [--grids grids.py]
-                 [--set Key=Value ...] [--copy relative/dest=/abs/source ...] [--seed N]
+Copies the planet (.vx2) and the player, drops every grid, loads exactly the given mods (local mod
+folder names, in order), turns spectator on and autosave off, applies session settings (added when the
+source world lacks them), and copies extra files in, such as a mod's config under Storage/.
 
-Copies the planet (.vx2) and the player, drops every grid, loads exactly --mods (local mod folder
-names, in order), turns spectator on and autosave off, and applies --set to the session settings
-(added when the source world lacks them). --copy places files inside the new world, such as a mod's
-config under Storage/<mod>_<script folder>/.
-
---grids names a Python file defining grids(kit), returning the test grids as a list of XML strings
-built with kit.grid(...) and kit.block(...): see the Kit class below and the README. Entity ids are
-drawn from a fixed seed, so a world is the same every time it is built.
+A grids file defines grids(kit), returning the test grids built with kit.grid(...) and kit.block(...):
+see the Kit class below and the README. Entity ids are drawn from a fixed seed, so a world is the same
+every time it is built, on every system.
 """
-import argparse
 import importlib.util
 import os
 import random
 import re
 import shutil
-import sys
+
+from .common import Fail, write_text
 
 GRID = re.compile(r'<MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_CubeGrid">(.*?)</MyObjectBuilder_EntityBase>\s*', re.S)
 CHARACTER = re.compile(r'xsi:type="MyObjectBuilder_Character">.*?<PositionAndOrientation>(.*?)</PositionAndOrientation>', re.S)
@@ -27,7 +22,8 @@ CELL = {'Large': 2.5, 'Small': 0.5}
 
 
 def read(path):
-    return open(path, encoding='utf-8-sig').read()
+    with open(path, encoding='utf-8-sig') as f:
+        return f.read()
 
 
 def vector(frame, name):
@@ -112,7 +108,7 @@ def load_grids(path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     if not hasattr(module, 'grids'):
-        sys.exit('%s has no grids(kit) function' % path)
+        raise Fail('%s has no grids(kit) function' % path)
     return module.grids
 
 
@@ -121,15 +117,16 @@ def setting(text, key, value):
     pattern = re.compile(r'<%s>[^<]*</%s>|<%s\s*/>' % (key, key, key))
     tag = '<%s>%s</%s>' % (key, value, key)
     if pattern.search(text):
-        return pattern.sub(tag, text, count=1)
+        return pattern.sub(lambda m: tag, text, count=1)
     if '<Settings>' in text:
         return text.replace('<Settings>', '<Settings>\n    ' + tag, 1)
     return text
 
 
-def build(args):
-    src, dst = args.src, args.dst
-    name = os.path.basename(dst.rstrip('/'))
+def build(src, dst, mods=(), grids=None, settings=(), copy=(), seed=65489):
+    """Builds the world folder dst from the save src. settings and copy are 'key=value' strings."""
+    src, dst = str(src), str(dst).rstrip('/\\')
+    name = os.path.basename(dst)
     if os.path.exists(dst):
         shutil.rmtree(dst)
     os.makedirs(dst)
@@ -141,56 +138,31 @@ def build(args):
     dropped = len(GRID.findall(sector))
     sector = GRID.sub('', sector)
     added = []
-    if args.grids:
+    if grids:
         m = CHARACTER.search(sector)
         if m is None:
-            sys.exit('the source world has no character to place the test grids beside')
-        kit = Kit(m.group(1), seed=args.seed)
-        made = load_grids(args.grids)(kit)
+            raise Fail('the source world has no character to place the test grids beside')
+        made = load_grids(str(grids))(Kit(m.group(1), seed=seed))
         made = [made] if isinstance(made, str) else list(made)
         added = re.findall(r'<DisplayName>([^<]*)</DisplayName>', ''.join(made))
         anchor = '<MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_Character">'
         sector = sector.replace(anchor, ''.join(made) + anchor, 1)
-    open(os.path.join(dst, 'SANDBOX_0_0_0_.sbs'), 'w', encoding='utf-8').write(sector)
+    write_text(os.path.join(dst, 'SANDBOX_0_0_0_.sbs'), sector)
 
-    mods = [m for m in (args.mods or '').split(',') if m]
     items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n' % (m, m) for m in mods)
-    settings = [('SessionName', name), ('EnableSpectator', 'true'), ('AutoSaveInMinutes', '0')]
-    for kv in args.set or []:
-        k, _, v = kv.partition('=')
-        settings.append((k.strip(), v.strip()))
+    values = [('SessionName', name), ('EnableSpectator', 'true'), ('AutoSaveInMinutes', '0')]
+    values += [tuple(part.strip() for part in kv.split('=', 1)) for kv in settings]
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
         text = read(os.path.join(src, f))
-        text = re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
-        for k, v in settings:
+        text = re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
+        for k, v in values:
             text = setting(text, k, v)
-        open(os.path.join(dst, f), 'w', encoding='utf-8').write(text)
+        write_text(os.path.join(dst, f), text)
 
-    for spec in args.copy or []:
+    for spec in copy:
         rel, _, source = spec.partition('=')
         target = os.path.join(dst, rel)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copy2(source, target)
 
-    print('built %s: %d grids dropped, %s added; mods %s' % (
-        dst, dropped, ', '.join(added) or 'none', ','.join(mods) or 'none'))
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest='cmd', required=True)
-    b = sub.add_parser('build')
-    b.add_argument('--src', required=True)
-    b.add_argument('--dst', required=True)
-    b.add_argument('--mods', default='')
-    b.add_argument('--grids')
-    b.add_argument('--set', action='append')
-    b.add_argument('--copy', action='append')
-    b.add_argument('--seed', type=int, default=65489)
-    args = p.parse_args()
-    if args.cmd == 'build':
-        build(args)
-
-
-if __name__ == '__main__':
-    main()
+    return 'built %s: %d grids dropped, %s added; mods %s' % (dst, dropped, ', '.join(added) or 'none', ','.join(mods) or 'none')

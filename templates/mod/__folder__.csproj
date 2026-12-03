@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    {{name}}, as an MDK2 project. Space Engineers compiles the scripts itself at world load; the
+    assembly this builds is never shipped. Building it compiles Source/ against the installed game,
+    checks every call against the game's script whitelist (MDK01), and packs the mod into the
+    game's Mods folder (output in mdk.local.ini) unless -p:MdkBuildConfiguration=NoPackage.
+
+    The project name is the mod's script folder (Data/Scripts/{{folder}}). The game names each world's
+    storage folder after it (<mod id>_{{folder}}), so renaming the project after publishing makes the
+    mod forget every world's saved settings. setk lint checks it against the published copy.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>{{pascal}}</RootNamespace>
+    <LangVersion>6</LangVersion>
+    <Platforms>x64</Platforms>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <GenerateNeutralResourcesLanguageAttribute>false</GenerateNeutralResourcesLanguageAttribute>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <NuGetAudit>false</NuGetAudit>
+    <MdkInteractive>no</MdkInteractive>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Source/**/*.cs" />
+    <AdditionalFiles Include="Content/**/*" />
+    <PackageReference Include="Mal.Mdk2.ModAnalyzers" Version="2.1.16" PrivateAssets="all" />
+    <PackageReference Include="Mal.Mdk2.ModPackager" Version="2.2.11" PrivateAssets="all" />
+    <PackageReference Include="Mal.Mdk2.References" Version="2.2.9" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

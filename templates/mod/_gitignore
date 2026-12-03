@@ -1,0 +1,7 @@
+bin/
+obj/
+out/
+mdk.local.ini
+*.user
+.vs/
+__pycache__/
