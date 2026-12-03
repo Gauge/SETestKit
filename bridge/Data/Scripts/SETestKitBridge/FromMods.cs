@@ -4,7 +4,7 @@ using Sandbox.ModAPI;
 
 namespace SETestKitBridge
 {
-	/// <summary>Commands and values a mod under test adds itself: probe/ModCommands.cs is the other end.</summary>
+	/// <summary>Commands and values a mod under test adds itself: ModCommands.cs is the other end.</summary>
 	public partial class Bridge
 	{
 		const long Channel = 5369732112;

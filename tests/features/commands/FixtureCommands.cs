@@ -6,11 +6,16 @@ using VRage.Game.ModAPI;
 
 namespace SETestKit
 {
-	[MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)]
+	[MySessionComponentDescriptor(MyUpdateOrder.AfterSimulation)]
 	public class FixtureCommands : ModCommands
 	{
+		int ticks;
+
+		public override void UpdateAfterSimulation() { ticks++; }
+
 		protected override void Register()
 		{
+			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
 			On("shout", "shout <word>", "prints it in capitals", words => words[0].ToUpper());

@@ -105,6 +105,7 @@ namespace SETestKitBridge
 			// check
 			On("expect", "expect <target> <value>=<wanted> ... [within=5]", "passes or fails, and carries on. Also != < <= > >= and ~ (contains); exists= and count= work on any target", args => Expect(false, args));
 			On("until", "until <target> <value>=<wanted> ... [within=60]", "waits for it; what follows is not run if it never happens", args => Expect(true, args));
+			On("fails", "fails <command>", "passes when that command is refused, such as press on a greyed-out button", args => Fails(current.Text.Substring(6)));
 
 			// time
 			On("wait", "wait <seconds>", "game seconds", args => { resumeAt = tick + (int)(Seconds(args[0]) * Hz); });
@@ -205,6 +206,36 @@ namespace SETestKitBridge
 				foreach (object item in Items(target))
 					SetValue(item, change.Substring(0, eq), change.Substring(eq + 1));
 			}
+		}
+
+		void Fails(string command)
+		{
+			Func<bool> wait;
+			try
+			{
+				Run(command);
+				wait = waiting ?? (() => true);
+			}
+			catch (Exception e) when (!(e is Terminal.NeverOpened))
+			{
+				Result("pass", "");
+				return;
+			}
+			waiting = () =>
+			{
+				try
+				{
+					if (!wait())
+						return false;
+				}
+				catch (Exception)
+				{
+					Result("pass", "");
+					return true;
+				}
+				Result("fail", "was not refused: " + command);
+				return true;
+			};
 		}
 
 		/// <summary>

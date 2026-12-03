@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the game's real engine code without the game: see World.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>SETestKit.Testing</RootNamespace>
+    <SetkCopyGame>false</SetkCopyGame>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <PublicizerRuntimeStrategies>IgnoresAccessChecksTo</PublicizerRuntimeStrategies>
+  </PropertyGroup>
+  <Import Project="../SETestKit.props" />
+  <ItemGroup>
+    <Reference Include="HavokWrapper" HintPath="$(GameBin)/HavokWrapper.dll" Private="false" />
+    <Reference Include="VRage.NativeWrapper" HintPath="$(GameBin)/VRage.NativeWrapper.dll" Private="false" />
+    <Reference Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;VRage.Audio;VRage.UserInterface;EmptyKeysUserInterface" HintPath="$(GameBin)/%(Identity).dll" Private="$(SetkCopyGame)" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <Publicize Include="Sandbox.Game;VRage;VRage.Game;VRage.Library;SpaceEngineers.Game;VRage.Render;HavokWrapper;Sandbox.Common;Sandbox.Graphics;VRage.Input;VRage.Scripting" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+  </ItemGroup>
+</Project>

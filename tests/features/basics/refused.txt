@@ -1,0 +1,20 @@
+# What cannot work is refused, and changes nothing.
+build a LargeBlockBatteryBlock
+fails build b NoSuchBlock
+fails build b LargeBlockBatteryBlock*0
+fails build b LargeBlockBatteryBlock*-2
+fails build b LargeBlockBatteryBlock@0,0,0 LargeBlockBatteryBlock@0,0,0
+fails remove player
+fails remove world
+fails remove nothing
+fails wait -1
+fails press a/Battery NoSuchButton
+fails until a/Battery working=false within=1
+fails nonsense
+expect b exists=false
+expect a/Battery working=true
+# The same name again replaces the first one.
+build a LargeBlockBatteryBlock*2
+expect a/Battery count=2
+set a/Battery data="one\ntwo # three"   # a comment
+expect a/Battery data~"two # three"

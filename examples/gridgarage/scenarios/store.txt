@@ -1,11 +1,18 @@
-# A ship goes into the garage, and is still there after the world is saved and loaded.
+# A ship with a rotor goes into the garage, is still there after a reload, and comes out whole.
 build base GridStorageBlock LargeBlockBatteryBlock at=space
-build cargo1 SmallBlockBatteryBlock ship at=base+20,0,0
+build ship LargeBlockArmorBlock@0,0,0 LargeBlockBatteryBlock@1,0,0 LargeStator@2,0,0:Forward,Up ship noplate at=base+30,0,0
 until base/GridStorageBlock working=true within=10
+until ship construct=2 within=5
 expect base/GridStorageBlock stored=0
-garage base cargo1
+garage store base ship
 until base/GridStorageBlock stored=1 within=10
-until cargo1 exists=false within=10
+until ship exists=false within=10
+expect base/GridStorageBlock copied=false
 save
 reload
 expect base/GridStorageBlock stored=1
+garage place base 0,10,0
+until ship exists=true within=10
+until ship construct=2 blocks=3 within=5
+until base/GridStorageBlock stored=0 within=5
+until ship/Battery working=true owner=player within=5

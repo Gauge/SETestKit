@@ -14,6 +14,7 @@ up is left up. Exit 1 on any failure.
 """
 import time
 
+from . import sim
 from .common import Fail, read_text, write_text
 from .control import Control, report
 
@@ -57,6 +58,8 @@ def play(live, file):
 
 def main(live, names):
     files = find(live, names)
+    left = [f for f in files if isinstance(live, sim.Sim) and sim.needs_game(f)]
+    files = [f for f in files if f not in left]
     live.need_own_world()
     was_up = live.game.running()
     total, failed, record, dirty, chosen = 0, [], [], False, live.which
@@ -101,5 +104,7 @@ def main(live, names):
         if not was_up:
             live.stop()
         write_text(live.ctx.state / 'scenarios.txt', '\n'.join(record) + '\n')
+    if left:
+        print('%d need the game: setk live test %s' % (len(left), ' '.join(f.stem for f in left)))
     print('%d of %d scenarios passed, %d checks, %ds' % (len(files) - len(failed), len(files), total, time.time() - begun))
     return 1 if failed else 0

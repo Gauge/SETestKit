@@ -1,0 +1,28 @@
+using System.Threading;
+using Sandbox;
+using Sandbox.Game;
+using Sandbox.Game.Gui;
+using Sandbox.Graphics.GUI;
+
+namespace SETestKit.Testing
+{
+    /// <summary>The game's menus and HUD. They work as in the game, but are never drawn.</summary>
+    internal static class Screens
+    {
+        internal static void Start()
+        {
+            MyScreenManager.UpdateThread = Thread.CurrentThread;
+            MyGuiSandbox.LoadData(false);
+            MyGuiSandbox.LoadContent();
+        }
+
+        /// <summary>What the loading screen does once a world is loaded.</summary>
+        internal static void Loaded()
+        {
+            var play = new MyGuiScreenGamePlay();
+            MyGuiSandbox.AddScreen(play);
+            MyGuiSandbox.AddScreen(MyGuiSandbox.CreateScreen(MyPerGameSettings.GUI.HUDScreen));
+            play.LoadingDone = true;
+        }
+    }
+}

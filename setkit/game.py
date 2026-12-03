@@ -26,7 +26,8 @@ class Game:
     def __init__(self, ctx):
         self.bin64 = Path(ctx.bin64)
         self.library = self.bin64.parents[2]  # steamapps
-        self.roaming = Path(ctx.mods).parent
+        self.mods = Path(ctx.mods)
+        self.roaming = self.mods.parent
         # Machine-wide, not per mod: there is one game, one set of player settings.
         self.state = KIT / 'out' / 'live'
         self.state.mkdir(parents=True, exist_ok=True)

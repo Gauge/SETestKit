@@ -22,7 +22,6 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
       scenarios.py        setk live test                                        how.py      setk how
       world.py            builds the test world from a save                     common.py   setk.ini, paths, builds, the lock
     bridge/             the mod that runs the commands in the game (below)
-    probe/              base classes for a mod's own commands (ModCommands) and in-game test code (ProbeBase)
     testing/            the unit test library: FakeGame, FakeNetwork, Cost, KnownDefect
     templates/mod/      what setk new writes
     docs/               what setk how searches: features.txt (the game), reference.md (the kit)
@@ -34,7 +33,7 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
     ./setk selftest --quick                         seconds, no builds
     ./setk selftest                                 also the test library, and a scaffolded mod
     cd tests/features && ../../setk live test [name]    in the game; 4 minutes for all
-    ./setk check                                    in tests/features: compiles the bridge with the game's script whitelist
+    cd bridge && ../setk check                      compiles the bridge with the game's script whitelist
 
 ## The bridge
 
@@ -46,4 +45,4 @@ C# 6, and only what the game's mod whitelist allows (setk check, setk decompile 
 - When the game does it later, hold the next command: `WaitFor(() => done, seconds, "what")` or `resumeAt = tick + n`.
 - What a command leaves behind, `clear` must undo (`Clean.cs`).
 - Helpers: `Find` (targets), `Items` (what a target holds), `Site` (places), `BlockDefinition`, `Item`, `Give`, `Number`, `Bool`, `Vector`, `Choice<T>`, `Some`, `NameOf`.
-- Files: `Bridge.cs` queue and registration, `Commands.cs` basics, `Targets.cs`, `Values.cs`, `Saved.cs`, `Building.cs`, `Terminal.cs`, `Clean.cs`, `FromMods.cs`, then one per area.
+- Files: `Bridge.cs` queue and registration, `Commands.cs` basics, `Targets.cs`, `Values.cs`, `Saved.cs`, `Building.cs`, `Terminal.cs`, `Clean.cs`, `FromMods.cs`, then one per area. `ModCommands.cs` beside `Data` is the base class of a mod's own commands.

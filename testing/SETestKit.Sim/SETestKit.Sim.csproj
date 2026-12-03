@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <Import Project="../SETestKit.props" />
+  <PropertyGroup>
+    <TieredCompilation>true</TieredCompilation>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SETestKit.Engine/SETestKit.Engine.csproj" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SetkGameBin</_Parameter1>
+      <_Parameter2>$(GameBin)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

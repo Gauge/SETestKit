@@ -9,7 +9,7 @@ import re
 
 ENTRY = re.compile(r'^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ - Thread: *\d+ -> *')
 FRAME = re.compile(r'^\s*at ([\w.<>`+\[\],]+)\(')
-GAME = re.compile(r'^(Sandbox|VRage\w*|SpaceEngineers|System|Microsoft|Havok|HarmonyLib|SharpDX|ParallelTasks|ProtoBuf|Steam\w*|Pulsar|'
+GAME = re.compile(r'^(Sandbox|VRage\w*|SpaceEngineers|System|Microsoft|Havok|HarmonyLib|SharpDX|ParallelTasks|SETestKit\.Testing|ProtoBuf|Steam\w*|Pulsar|'
                   r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse)\b')
 PATTERNS = (r'Compilation of .* failed|error CS\d+|-> +Exception: System\.|MyInitializer\.OnCrash|Script.*has thrown'
             r'|ModCrashedException|Exception in render!')

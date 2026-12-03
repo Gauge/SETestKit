@@ -92,7 +92,7 @@ class Control:
                 self.live.need_alive('while this ran')
                 if checked - begun > limit:
                     self.frozen = True
-                    return [('err', first, 'no answer after %ds: the game is frozen, paused or showing a dialog: %s' % (limit, screen.shot(self.live, 'frozen')[1]))]
+                    return [('err', first, 'no answer after %ds: %s' % (limit, self.live.frozen()))]
             time.sleep(.05)
 
     def run(self, lines):
@@ -150,8 +150,8 @@ def commands():
     call = re.compile(r'\bOn\("(\w+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"')
     value = re.compile(r'\bAdds(?:<\w+>)?\("([^"]+)",\s*"((?:[^"\\]|\\.)*)"')
     ctx = Context()
-    own = ctx.path(ctx.cfg('live', 'commands', 'tests/live/commands')) if ctx.root else KIT / 'bridge'
-    for file in sorted({*(KIT / 'bridge').rglob('*.cs'), *own.rglob('*.cs')}):
+    own = ctx.path(ctx.cfg('live', 'commands', 'tests/live/commands')) if ctx.root else KIT / 'bridge' / 'Data'
+    for file in sorted({*(KIT / 'bridge' / 'Data').rglob('*.cs'), *own.rglob('*.cs')}):
         for verb, usage, text in call.findall(read_text(file)):
             yield verb, usage, text.replace('\\"', '"')
         for name, text in value.findall(read_text(file)):
@@ -175,9 +175,21 @@ def main(argv):
         lines = split(' '.join(argv))
     if not any(line.strip() and not line.strip().startswith('#') for line in lines):
         raise Fail('nothing to run')
-    live = Live()
+    live = running()
     with alone(live.busy, 'setk do in %s' % live.ctx.root):
+        if not live.game.running():
+            live.up()
         return run(live, lines)
+
+
+def running():
+    """The real game when it is up, else the engine."""
+    from .sim import Sim
+    try:
+        live = Live()
+    except Fail:    # no game folder to run it in
+        return Sim()
+    return live if live.game.running() else Sim()
 
 
 def run(live, lines):

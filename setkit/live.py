@@ -3,16 +3,14 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
 
   up            deploy, build the world if missing, boot, load it (waits for the load gate)
   down          stop the game, give the player back their graphics settings and LastSession,
-                and take the probe back out of the Mods folder
+                and take test code back out of the Mods folder
   reload        load the changed mod into the running game: deploy, fresh world, no restart
                 (starts the game when it is not up; LT_COLD=1 restarts it)
   world         rebuild the test world from the source save
-  deploy        pack or copy the mod (and the probe, with LT_PROBE=1) into the Mods folder
-  e2e           fresh world + probe, boot, wait for the probe's DONE, report, stop; exit 1 on any FAIL
+  deploy        pack or copy the mod into the Mods folder
   test [name]   the mod's scenarios: text files of setk do commands (top of scenarios.py)
   errors [n]    compile errors, exceptions and the mod's own errors in this session's log
   log [n]       the mod's own log lines
-  probe         the probe's lines
   shot [name] [scale]   a screenshot (PNG in out/setk)
   say <text>    type into chat
   key <chord> [ms]      press keys, e.g. ctrl+shift+t
@@ -20,7 +18,7 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
   status        what is running, which log, which world
 
 LT_MOD=local (default: this repository) | workshop (the published copy, via Mods/LT.<id>) |
-none (no mod: the control run). LT_PROBE=1 adds the probe to up. LT_BRIDGE=0 leaves out the bridge mod
+none (no mod: the control run). LT_BRIDGE=0 leaves out the bridge mod
 that setk do talks to; LT_BRIDGE_DIR uses another copy of it. LT_IDLE (30): minutes without a command after
 which a game left up is stopped. LT_SETTLE (10): seconds
 a world without the bridge gets to settle. LIVE_CONTINUE_Y (5139): the height of the menu's Continue button, in
@@ -37,7 +35,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import faults, world
+from . import faults, screen, world
 from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, is_link, link_folder, read_text, remove,
                      wait_for_load)
 from .game import env, game
@@ -58,25 +56,37 @@ def distinct(lines, limit):
 
 class Live:
     def __init__(self):
-        self.ctx = ctx = Context().need_mod().need_game(mods=True)
-        self.game = game(ctx)
-        self.mods = Path(ctx.mods)
+        self.ctx = ctx = self.context()
+        self.game = self.runs_in(ctx)
+        self.mods = self.game.mods
         self.name = ctx.cfg('mod', 'name', ctx.root.name)
         self.project = ctx.cfg('mod', 'project')
         self.folder = ctx.cfg('mod', 'folder', Path(self.project).stem)
         if not self.folder:
             raise Fail('setk.ini: [mod] needs project= (an MDK2 project) or folder= (with copy=)')
         self.workshop_id = ctx.cfg('mod', 'workshop')
-        self.probe_dir = ctx.cfg_path('probe', 'dir')
-        self.inject = ctx.cfg('probe', 'mode', 'inject') != 'mod'
-        self.tag = ctx.cfg('probe', 'tag', self.folder + 'Probe')
-        self.with_probe = env('LT_PROBE', '0') == '1'
         self.which = env('LT_MOD', ctx.cfg('mod', 'load', 'local'))
         if self.which not in ('local', 'workshop', 'none'):
             raise Fail('LT_MOD is local, workshop or none')
         if self.which == 'workshop' and not self.workshop_id:
             raise Fail('setk.ini: [mod] workshop= is needed for LT_MOD=workshop')
 
+        self.find_world()
+        self.with_bridge = env('LT_BRIDGE', '1') == '1'
+        self.busy = self.game.state / 'busy'    # held by the setk that is using the game
+        self.used = self.game.state / 'used'    # touched by every command: how long a game has sat idle
+        self.loaded = self.game.state / 'world'  # the world the game was started with
+        self.seen = self.game.state / 'seen'    # how much of the log has been reported
+        self.added = self.game.state / 'added'  # what runs put in the Mods folder that does not belong there
+
+    def context(self):
+        return Context().need_mod().need_game(mods=True)
+
+    def runs_in(self, ctx):
+        return game(ctx)
+
+    def find_world(self):
+        ctx = self.ctx
         # With Steam closed a bare launch plays as the offline user, whose saves are a folder of their
         # own. With Steam running it signs in as the Steam user and Continue Game reads that user's
         # LastSession.sbl, so the test world sits beside the player's, and LastSession.sbl is swapped
@@ -95,12 +105,6 @@ class Live:
         self.world = self.profile / ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Live')
         self.last = self.profile / 'LastSession.sbl'
         self.kept = self.game.state / 'LastSession.user.sbl'
-        self.with_bridge = env('LT_BRIDGE', '1') == '1'
-        self.busy = self.game.state / 'busy'    # held by the setk that is using the game
-        self.used = self.game.state / 'used'    # touched by every command: how long a game has sat idle
-        self.loaded = self.game.state / 'world'  # the world the game was started with
-        self.seen = self.game.state / 'seen'    # how much of the log has been reported
-        self.added = self.game.state / 'added'  # what runs put in the Mods folder that does not belong there
 
     # --- mods ----------------------------------------------------------------------------------------
 
@@ -110,10 +114,8 @@ class Live:
             yield name.strip(), self.ctx.path(path.strip() or name.strip())
 
     def world_mods(self):
-        """Every mod the world loads, in load order: the mod, its probe (mode=mod), extras, dependencies."""
+        """Every mod the world loads, in load order: the mod, extras, dependencies."""
         mods = {'local': [self.folder], 'workshop': ['LT.' + self.workshop_id], 'none': []}[self.which]
-        if self.with_probe and self.probe_dir and not self.inject:
-            mods.append(self.tag)
         mods += [name for name, _ in self.extras()] + ['LT.' + i for i in self.ctx.cfg('mods', 'workshop').split()]
         return mods + ([BRIDGE] if self.with_bridge else [])
 
@@ -164,34 +166,12 @@ class Live:
         folders = sorted(p.name for p in scripts.iterdir() if p.is_dir()) if scripts.is_dir() else []
         return folders[0] if folders else None
 
-    def probe_files(self):
-        """(source, path inside the mod) of every file the probe adds."""
-        folder = self.script_folder(self.probe_dir)
-        for f in sorted((self.probe_dir / 'Data').rglob('*')):
-            if f.is_file():
-                yield f, f.relative_to(self.probe_dir)
-        yield KIT / 'probe' / 'ProbeBase.cs', Path('Data', 'Scripts', folder, 'SETestKit', 'ProbeBase.cs')
-
-    def deploy_probe(self):
-        if not self.probe_dir or not self.script_folder(self.probe_dir):
-            raise Fail('setk.ini [probe] dir (%s) has no Data/Scripts/<folder>' % self.probe_dir)
-        dest = self.mods / (self.folder if self.inject else self.tag)
-        if self.inject:
-            mine, theirs = self.script_folder(dest), self.script_folder(self.probe_dir)
-            if mine != theirs:
-                raise Fail("probe scripts are in Data/Scripts/%s but the mod's are in Data/Scripts/%s: the game would "
-                           'compile them apart (mode=inject needs the same folder)' % (theirs, mine))
-        else:
-            remove(dest)
-        for source, relative in self.probe_files():
-            self.put(source, dest / relative)
-
     def command_files(self):
-        """(source, place) of the mod's own setk do commands, compiled into it for the run (probe/ModCommands.cs)."""
+        """(source, place) of the mod's own setk do commands, compiled into it for the run (bridge/ModCommands.cs)."""
         mine = sorted(self.ctx.path(self.ctx.cfg('live', 'commands', 'tests/live/commands')).glob('*.cs'))
         dest = self.mods / self.folder
         scripts = self.script_folder(dest) if mine and dest.is_dir() and not is_link(dest) else None
-        for f in [KIT / 'probe' / 'ModCommands.cs'] + mine if scripts else []:
+        for f in [KIT / 'bridge' / 'ModCommands.cs'] + mine if scripts else []:
             yield f, dest / 'Data' / 'Scripts' / scripts / 'SETestKitCommands' / f.name
 
     def deploy(self):
@@ -217,8 +197,6 @@ class Live:
                         shutil.copy2(source, dest)
                 if not (dest / 'Data').is_dir():
                     raise Fail('nothing deployed: [mod] copy= found no Data in %s' % self.ctx.root)
-        if self.with_probe and (self.which == 'local' or not self.inject):
-            self.deploy_probe()
         if self.with_bridge and self.which == 'local':
             for source, place in self.command_files():
                 self.put(source, place)
@@ -233,8 +211,7 @@ class Live:
         for entry in self.ctx.cfg_list('world', 'copy'):
             relative, _, source = entry.partition('=')
             copy.append('%s=%s' % (relative.strip(), self.ctx.path(source.strip())))
-        built = world.build(self.source, self.world, self.world_mods(), self.ctx.cfg_path('world', 'grids'),
-                            self.ctx.cfg_list('world', 'set'), copy)
+        built = world.build(self.source, self.world, self.world_mods(), self.ctx.cfg_list('world', 'set'), copy)
         cached = self.binary_sector()
         if cached.is_file():
             shutil.copyfile(cached, self.sector(binary=True))
@@ -327,6 +304,9 @@ class Live:
             self.need_alive('while loading the world')
             time.sleep(.2)
         raise Fail('the world did not become playable: setk live errors, setk live shot')
+
+    def frozen(self):
+        return 'the game is frozen, paused or showing a dialog: %s' % screen.shot(self, 'frozen')[1]
 
     def use(self, version):
         """Chooses which version of the mod (as LT_MOD does) the next world loads."""
@@ -500,15 +480,14 @@ class Live:
         return faults.find('\n'.join(self.lines()) if text is None else text, self.ctx.cfg('log', 'errors'))
 
     def errors(self, limit=12):
-        failed = distinct((line for line in self.lines() if re.search(r'\[%s\] (FAIL|ERR)' % re.escape(self.tag), line)), limit)
-        return failed + faults.describe([f for f in self.faults() if '[%s]' % self.tag not in f[0]], limit)
+        return faults.describe(self.faults(), limit)
 
     def new_faults(self):
         """The faults logged since this was last asked, so each command reports what broke during it."""
         text, log, end = self.unseen()
         if log:
             self.seen.write_text('%s %d' % (log.name, end))
-        return faults.describe([f for f in self.faults(text) if '[%s]' % self.tag not in f[0]])
+        return faults.describe(self.faults(text))
 
     def unseen(self):
         """(log text since new_faults last ran, the log, where the text ends)."""
@@ -524,48 +503,8 @@ class Live:
         return data.decode('utf-8', 'replace'), log, start + len(data)
 
     def log(self, limit=60):
-        pattern = re.compile(r'%s|\[%s\]' % (self.ctx.cfg('log', 'mine') or re.escape(self.name), re.escape(self.tag)))
+        pattern = re.compile(self.ctx.cfg('log', 'mine') or re.escape(self.name))
         return distinct((line for line in self.lines() if pattern.search(line)), limit)
-
-    def report(self):
-        mark = '[%s] ' % self.tag
-        return [line[line.index(mark):] for line in self.lines() if mark in line]
-
-    def e2e(self):
-        """Exit 0 only when the scripts compiled, nothing threw, and the probe finished (DONE) without a
-        FAIL or ERR line. Known defects (DEFECT lines) do not fail the run."""
-        if self.game.running() or self.game.played():
-            raise Fail('the game is already up; setk live down first')
-        if not self.probe_dir:
-            raise Fail('setk.ini has no [probe] dir; e2e needs a probe')
-        self.with_probe = True
-        self.build_world()
-        try:
-            self.up()
-            for _ in range(int(self.ctx.cfg('probe', 'timeout', '180'))):
-                if any('] DONE' in line for line in self.report()) or not self.game.running():
-                    break
-                time.sleep(1)
-            report, log = self.report(), self.game.newest_log()
-            compiled = not any(re.search(r'Compilation of .* failed|error CS[0-9]+', line) for line in self.lines())
-            thrown = faults.describe([f for f in self.faults() if '[%s]' % self.tag not in f[0]], 20)
-        finally:
-            self.stop()
-        print('\n'.join(report))
-        if thrown:
-            print('--- errors\n' + '\n'.join(thrown))
-        saved = self.ctx.state / 'e2e-last.log'
-        shutil.copyfile(log, saved)
-        (self.ctx.state / 'e2e-report.txt').write_text('\n'.join(report) + '\n', encoding='utf-8')
-        problem = ('the scripts did not compile' if not compiled else
-                   'the probe never finished' if not any('] DONE' in line for line in report) else
-                   'a check failed' if any(re.search(r'\] (FAIL|ERR)', line) for line in report) else
-                   'the game or the mod threw' if thrown else None)
-        if problem:
-            print('E2E FAILED: %s (see %s)' % (problem, saved))
-            return 1
-        print('E2E PASSED (%d known defects reproduced)' % sum('] DEFECT' in line for line in report))
-        return 0
 
     def status(self):
         state = 'running' if self.game.running() else 'running, but not started by setk' if self.game.played() else 'not running'
@@ -581,11 +520,11 @@ def main(argv):
         return 0
     command, args = argv[0], argv[1:]
     needs = {'say': 1, 'key': 1, 'click': 2}
-    known = ('up', 'down', 'reload', 'world', 'deploy', 'e2e', 'errors', 'log', 'probe', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test')
+    known = ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test')
     if command not in known or len(args) < needs.get(command, 0):
         raise Fail('usage: setk live %s (setk live help)' % '|'.join(known))
     live = Live()
-    if command in ('watch', 'status', 'errors', 'log', 'probe'):  # these only look, or wait for their own moment
+    if command in ('watch', 'status', 'errors', 'log'):  # these only look, or wait for their own moment
         return run(live, command, args)
     with alone(live.busy, 'setk live %s in %s' % (' '.join(argv), live.ctx.root)):
         return run(live, command, args)
@@ -605,15 +544,11 @@ def run(live, command, args):
     elif command == 'deploy':
         live.with_bridge = live.with_bridge and live.game.running()  # no test code for a game that is not there
         print(live.deploy())
-    elif command == 'e2e':
-        return live.e2e()
     elif command == 'test':
         from . import scenarios
         return scenarios.main(live, args)
     elif command in ('errors', 'log'):
         print('\n'.join(getattr(live, command)(*map(int, args[:1]))))
-    elif command == 'probe':
-        print('\n'.join(live.report()))
     elif command == 'shot':
         path = live.ctx.state / ((args[0] if args else 'shot') + '.png')
         live.game.shot(str(path), float(args[1]) if len(args) > 1 else 0.35)

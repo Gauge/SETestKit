@@ -4,3 +4,4 @@ expect f/Battery shout=BATTERY
 shout hello
 set world presses=5
 expect world presses=5
+expect world ticks>0

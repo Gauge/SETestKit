@@ -8,15 +8,16 @@ usage: setk <command> [args]        new here? setk guide
     check                      compile the mod's scripts against the game and its script whitelist
     lint                       check the mod's definitions: XML, ids, assets, script descriptors
     test                       run the mod's offline tests
-    live <cmd>                 the real game: up down reload test e2e errors log probe shot say
-    do "<commands>"            control the running game: build, change and check things in it
+    sim <cmd>                  the game's engine without the game: up down reload test errors log
+    live <cmd>                 the real game: up down reload test errors log shot say
+    do "<commands>"            build, change and check things in a running world (sim, or live when it is up)
     mutate <file> <find> <replace> [-- cmd]
                                change the code, run the tests, put it back: do the tests notice?
 
   anything
     guide                      one page: how to test a mod with this
     how <words>                how to test a game feature, or use a part of this kit
-    new <Name> [--folder f]    a new MDK2 mod with tests, a probe and a setk.ini, beside this kit
+    new <Name> [--folder f]    a new MDK2 mod with tests and a setk.ini, beside this kit
     doctor                     what the kit needs on this machine, and what is missing
     decompile <Type> [dll]     a game type's decompiled source (installs ilspycmd on first use)
     workshop <id>              a Steam Workshop item's title, tags and description
@@ -27,7 +28,7 @@ import sys
 
 from .common import Fail
 
-COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'mutate', 'new', 'doctor', 'decompile', 'workshop', 'selftest',
+COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'decompile', 'workshop', 'selftest',
                                      'guide', 'how')}
 COMMANDS['test'] = ('mutate', 'test')
 COMMANDS['do'] = ('control', 'main')

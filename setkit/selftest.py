@@ -6,7 +6,7 @@
   default  also: the test library's own tests; setk new scaffolds a mod into out/selftest, whose tests, lint and check pass; init reads
            it back; check catches a whitelist violation; mutate kills a mutant
   --quick  skip the scaffold (no dotnet builds)
-  --live   also: setk live e2e on the scaffold (boots the game; waits for the load gate), then removes
+  --live   also: setk live test on the scaffold (boots the game; waits for the load gate), then removes
            the scaffold's Mods folder and test world
 Exit 1 on any failure.
 """
@@ -37,11 +37,6 @@ CHECKPOINT = '''<MyObjectBuilder_Checkpoint>
   </Settings>
   <Mods />
 </MyObjectBuilder_Checkpoint>
-'''
-GRIDS = '''def grids(kit):
-    a = kit.grid('Rig', [kit.block(kit.LARGE_ARMOUR, (0, 0, 0)), kit.block('LargeRotor', (1, 0, 0), xsi='MyObjectBuilder_MotorRotor', key='r')], kit.at(), static=True)
-    b = kit.grid('Ship', [kit.block('LargeStator', (0, 0, 0), extra=lambda: '<TopBlockId>%d</TopBlockId>' % kit.id('r'))], kit.at((0, 2, 0)), size='Small')
-    return [a, b]
 '''
 BLOCKS = r'''<?xml version="1.0"?>
 <Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -129,24 +124,17 @@ def test_world(work):
         write_text(src / f, CHECKPOINT)
     write_text(src / 'planet.vx2', 'planet')
     write_text(work / 'cfg.json', '{}')
-    write_text(work / 'grids.py', GRIDS)
 
     def build(name):
-        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], work / 'grids.py',
-                    ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')])
+        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')])
         return work / 'save' / name
     w = build('World')
     s, c = read_text(w / 'SANDBOX_0_0_0_.sbs'), read_text(w / 'Sandbox.sbc')
     check('PlayerShip' not in s, "drops the save's grids")
-    check('<DisplayName>Rig</DisplayName>' in s and '<GridSizeEnum>Small</GridSizeEnum>' in s, 'adds the test grids')
-    rotor = re.search(r'LargeRotor</SubtypeName>\s*<EntityId>(\d+)', s)
-    check(rotor and '<TopBlockId>%s</TopBlockId>' % rotor.group(1) in s, 'kit.id(key) links blocks across grids')
-    check('<Position x="100.0" y="203.0" z="285.0" />' in s, 'places grids 15 m ahead, 3 m up', re.findall('<Position[^>]*>', s))
     check('<Name>ModA</Name>' in c and '<Name>LT.123</Name>' in c, 'loads exactly the given mods')
     check('<SessionName>World</SessionName>' in c and '<EnableSpectator>true</EnableSpectator>' in c, 'sets existing settings')
     check('<TrashRemovalEnabled>false</TrashRemovalEnabled>' in c and '<AutoSaveInMinutes>0</AutoSaveInMinutes>' in c, 'adds missing settings')
     check((w / 'planet.vx2').is_file() and (w / 'Storage/x/cfg.json').is_file(), 'copies the planet and extra files')
-    check((w / 'SANDBOX_0_0_0_.sbs').read_bytes() == (build('Again') / 'SANDBOX_0_0_0_.sbs').read_bytes(), 'the same world every build')
 
 
 def test_lint(work):
@@ -297,18 +285,18 @@ def test_scaffold(work, live):
 
     def keys():
         ini = read_ini(mod / 'setk.ini')
-        return [ini.get(s, {}).get(k) for s, k in (('mod', 'project'), ('probe', 'dir'), ('probe', 'mode'), ('probe', 'tag'), ('tests', 'command'))]
+        return [ini.get(s, {}).get(k) for s, k in (('mod', 'project'), ('tests', 'command'))]
     original, written = read_text(mod / 'setk.ini'), keys()
     code, out = setk('init', mod, '--force')
     check(code == 0 and keys() == written, 'init reads the scaffold back', '%s\n%s\n%s' % (out, written, keys()))
     write_text(mod / 'setk.ini', original)
 
-    probe = mod / 'tests/live/probe/Data/Scripts/SetkSelftest/SetkSelftestProbe/Probe.cs'
-    original = read_text(probe)
-    write_text(probe, original.replace('Ready("rig");', 'Ready("rig"); System.IO.File.Exists("x");'))
+    commands = mod / 'tests/live/commands/SetkSelftestCommands.cs'
+    original = read_text(commands)
+    write_text(commands, original.replace('Register()\n\t\t{', 'Register()\n\t\t{ System.IO.File.Exists("x");'))
     code, out = setk('check', cwd=mod)
-    write_text(probe, original)
-    check(code == 1 and 'MDK01' in out, 'check catches a whitelist violation in the probe', out)
+    write_text(commands, original)
+    check(code == 1 and 'MDK01' in out, "check catches a whitelist violation in the mod's own commands", out)
 
     rules = mod / 'Source/Rules.cs'
     original = rules.read_bytes()
@@ -319,13 +307,13 @@ def test_scaffold(work, live):
     check(rules.read_bytes() == original, 'mutate puts the file back')
 
     if live:
-        print('live (setk live e2e on the scaffold)')
-        code, out = setk('live', 'e2e', cwd=mod)
+        print('live (setk live test on the scaffold)')
+        code, out = setk('live', 'test', cwd=mod)
+        setk('live', 'down', cwd=mod)
         print('\n'.join('       ' + line for line in out.splitlines()))
-        check(code == 0 and 'E2E PASSED' in out and 'PASS the session component loaded' in out, 'the probe ran inside the mod and passed')
+        check(code == 0 and '1 of 1 scenarios passed' in out, 'its first scenario passes')
         mods = Path(Context(mod).mods)
-        check(not (mods / 'SetkSelftest/Data/Scripts/SetkSelftest/SETestKit').exists()
-              and not (mods / 'SetkSelftest/Data/Scripts/SetkSelftest/SetkSelftestProbe').exists(), 'the probe is gone from the Mods folder')
+        check(not (mods / 'SetkSelftest/Data/Scripts/SetkSelftest/SETestKitCommands').exists(), 'its commands are gone from the Mods folder')
         remove(mods / 'SetkSelftest')
         for left in (mods.parent / 'Saves').glob('*/SetkSelftestLive'):
             remove(left)

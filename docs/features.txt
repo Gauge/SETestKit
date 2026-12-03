@@ -7,6 +7,7 @@ every test, general, creative, survival, mode | basics/settings | Creative skips
 every test, general, distance, far, tier, simulation | | Grids far from the player update less often or not at all. Build near the player, or move player first.
 every test, general, admin, owner, permission, access | grids/ownership_pcu_paint_groups | The test player is an admin: terminal access, safe zones, PCU and block limits never refuse them. build gives blocks to the player and shares them with all: pass owner= and share= to test access.
 every test, general, settings read only at load | basics/settings | Need save; reload: WorldSizeKm, SolarRadiationIntensity, ProceduralDensity, Deposits*, EnableEconomy, TradeFactionsCount, StationsDistance*, BlockLimitsEnabled, TotalPCU, ResetOwnership, SimplifiedSimulation, Scenario, EnableMatchComponent, inventory multipliers (or rebuild the block).
+every test, general, refuse, refused, not allowed, greyed out, disabled button, error | basics/refused | fails <command> passes when that command is refused.
 every test, general, reload, definitions changed at runtime | modding/definitions | Definitions a mod edits in code stay edited across reloads in the same game process unless it restores them in UnloadData.
 
 # ---- grids

@@ -1,11 +1,11 @@
 build b LargeBlockBatteryBlock LargeBlockSmallContainer
 expect b owner!=0
 set b owner=pirate
-expect b/LargeBlockBatteryBlock owner!=0
+expect b/LargeBlockBatteryBlock owner=pirate owner!=player
 set b/LargeBlockSmallContainer owner=none
 expect b/LargeBlockSmallContainer owner=0
 set b owner=player
-expect b owner!=0
+expect b owner=player owner!=pirate
 set player rep:SPRT=-1000
 expect player rep:SPRT=-1000 relation:SPRT=Enemies
 set player rep:SPRT=0

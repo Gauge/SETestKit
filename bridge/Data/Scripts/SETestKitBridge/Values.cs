@@ -82,7 +82,7 @@ namespace SETestKitBridge
 				{
 					case "static": return grid.IsStatic;
 					case "size": return grid.GridSizeEnum.ToString();
-					case "owner": return grid.BigOwners.Count == 0 ? "none" : grid.BigOwners[0].ToString();
+					case "owner": return grid.BigOwners.Count == 0 ? "0" : grid.BigOwners[0].ToString();
 					case "blocks":
 						var all = new List<IMySlimBlock>();
 						grid.GetBlocks(all);
@@ -110,7 +110,7 @@ namespace SETestKitBridge
 				case "cell": return block.Min.X + "," + block.Min.Y + "," + block.Min.Z;
 				case "integrity": return block.MaxIntegrity > 0 ? 100.0 * (block.BuildIntegrity - block.CurrentDamage) / block.MaxIntegrity : 0.0;
 				case "built": return 100.0 * block.BuildLevelRatio;
-				case "owner": return fat == null ? "none" : fat.OwnerId.ToString();
+				case "owner": return fat == null ? "0" : fat.OwnerId.ToString();
 				case "working": return fat != null && fat.IsWorking;
 				case "functional": return fat == null ? block.BuildLevelRatio >= 1 : fat.IsFunctional;
 				case "volume":
@@ -174,6 +174,7 @@ namespace SETestKitBridge
 			var names = new List<string>(known.Split(' '));
 			names.AddRange(values.Keys);
 			names.AddRange(FieldNames(Xml(SavedForm(item))));
+			names = new List<string>(new HashSet<string>(names.FindAll(n => !Same(n, name)), StringComparer.OrdinalIgnoreCase));
 			throw Terminal.Unknown(TerminalBlockOf(item), "no value '" + name + "' on " + Label(item) + "; close to it: " + Close(name, names) + " (props lists all)");
 		}
 
@@ -310,13 +311,15 @@ namespace SETestKitBridge
 				string text = Text_(actual);
 				if (Operator == "~")
 					return Has(text, Value);
+				string wanted = Same(Name, "owner") ? ResolveIdentity(Value).ToString() : Value;
 				double a, b;
 				bool numbers = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out a)
-					& double.TryParse(Value, NumberStyles.Float, CultureInfo.InvariantCulture, out b);
+					& double.TryParse(wanted, NumberStyles.Float, CultureInfo.InvariantCulture, out b);
 				if (actual is double)
 					a = (double)actual;
-				bool equal = numbers ? Math.Abs(a - b) <= 1e-3 * Math.Max(1, Math.Abs(b))
-					: actual is bool ? (bool)actual == Bool(Value) : Same(text, Value);
+				// Whole numbers must match exactly: counts, and ids, which a double cannot tell apart.
+				double near = a == Math.Floor(a) && b == Math.Floor(b) ? 0 : 1e-3 * Math.Max(1, Math.Abs(b));
+				bool equal = Same(text, wanted) || (numbers ? Math.Abs(a) < 1e15 && Math.Abs(a - b) <= near : actual is bool && (bool)actual == Bool(wanted));
 				if (Operator == "=") return equal;
 				if (Operator == "!=" || Operator == "!") return !equal;
 				if (!numbers)
