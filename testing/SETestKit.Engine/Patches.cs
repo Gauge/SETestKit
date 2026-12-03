@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -14,6 +15,7 @@ using Sandbox.Definitions;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
+using VRage.Network;
 using VRage.Scripting;
 
 namespace SETestKit.Testing
@@ -102,6 +104,130 @@ namespace SETestKit.Testing
                     return false;
                 }
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Offline replication never sends events over the network. Register only static event owners up front,
+        /// register instance types on first use, and skip building network serializers and validators.
+        /// </summary>
+        static class OfflineReplication
+        {
+            static readonly ConditionalWeakTable<MyTypeTable, object> OfflineTables = new ConditionalWeakTable<MyTypeTable, object>();
+            static readonly ConditionalWeakTable<MyEventTable, object> OfflineEvents = new ConditionalWeakTable<MyEventTable, object>();
+            static readonly MethodInfo MakeOfflineSite = typeof(OfflineReplication).GetMethod("CreateSite", BindingFlags.Static | BindingFlags.NonPublic);
+
+            [ThreadStatic]
+            static bool registeringOffline;
+
+            [HarmonyPatch(typeof(MyReplicationLayerBase), "RegisterFromAssembly", typeof(IEnumerable<Assembly>))]
+            static class RegisterAssemblies
+            {
+                static bool Prefix(MyReplicationLayerBase __instance, IEnumerable<Assembly> assemblies)
+                {
+                    if (!(__instance is MyReplicationSingle))
+                        return true;
+                    OfflineTables.GetOrCreateValue(__instance.m_typeTable);
+                    OfflineEvents.GetOrCreateValue(__instance.m_typeTable.m_staticEventTable);
+                    foreach (Assembly assembly in assemblies)
+                    {
+                        if (assembly == null)
+                            continue;
+                        foreach (Type type in assembly.GetTypes())
+                            if (Attribute.IsDefined(type, typeof(StaticEventOwnerAttribute)) || typeof(IMyEventOwner).IsAssignableFrom(type))
+                                __instance.m_typeTable.m_staticEventTable.AddStaticEvents(type);
+                    }
+                    return false;
+                }
+            }
+
+            [HarmonyPatch(typeof(MyTypeTable), "Get", typeof(Type))]
+            static class LazyTypeLookup
+            {
+                static void Prefix(MyTypeTable __instance, Type type)
+                {
+                    if (!OfflineTables.TryGetValue(__instance, out _) || __instance.m_typeLookup.ContainsKey(type))
+                        return;
+                    bool previous = registeringOffline;
+                    registeringOffline = true;
+                    try { __instance.Register(type); }
+                    finally { registeringOffline = previous; }
+                }
+            }
+
+            [HarmonyPatch(typeof(MyEventTable), "RegisterEvents", typeof(Type), typeof(BindingFlags))]
+            static class FastRegisterEvents
+            {
+                static bool Prefix(MyEventTable __instance, Type type, BindingFlags flags)
+                {
+                    if (!registeringOffline && !OfflineEvents.TryGetValue(__instance, out _))
+                        return true;
+                    List<(EventAttribute attribute, MethodInfo method)> found = null;
+                    foreach (MethodInfo method in type.GetMethods(flags))
+                    {
+                        var attribute = method.GetCustomAttribute<EventAttribute>();
+                        if (attribute == null || __instance.m_methodInfoLookup.ContainsKey(method))
+                            continue;
+                        if (found == null)
+                            found = new List<(EventAttribute, MethodInfo)>();
+                        found.Add((attribute, method));
+                    }
+                    if (found == null)
+                        return false;
+                    if (found.Count > 1)
+                        found.Sort((a, b) => a.attribute.Order.CompareTo(b.attribute.Order));
+                    foreach (var entry in found)
+                    {
+                        MethodInfo method = entry.method;
+                        Type[] arguments =
+                        {
+                            method.IsStatic ? typeof(IMyEventOwner) : method.DeclaringType,
+                            typeof(DBNull), typeof(DBNull), typeof(DBNull), typeof(DBNull), typeof(DBNull), typeof(DBNull)
+                        };
+                        ParameterInfo[] parameters = method.GetParameters();
+                        for (int i = 0; i < parameters.Length; i++)
+                            arguments[i + 1] = parameters[i].ParameterType;
+                        var site = (VRage.Network.CallSite)MakeOfflineSite.MakeGenericMethod(arguments).Invoke(null, new object[] { __instance.Type, method, (uint)__instance.m_idToEvent.Count });
+                        __instance.m_idToEvent.Add(site.Id, site);
+                        __instance.m_methodInfoLookup.Add(method, site);
+                    }
+                    return false;
+                }
+            }
+
+            static VRage.Network.CallSite CreateSite<T1, T2, T3, T4, T5, T6, T7>(MySynchronizedTypeInfo owner, MethodInfo info, uint id)
+            {
+                CallSiteInvoker<T1, T2, T3, T4, T5, T6, T7> handler = null;
+                ICallSite generated = CodegenUtils.GetCallSite(info);
+                if (generated is ICallSite<T1, T2, T3, T4, T5, T6, T7> typed)
+                    handler = typed.Invoke;
+                if (handler == null)
+                {
+                    ParameterExpression[] parameters = new[] { typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7) }
+                        .Select(type => Expression.Parameter(type.MakeByRefType())).ToArray();
+                    Expression[] arguments = parameters.Skip(1).Where(parameter => parameter.Type != typeof(DBNull)).ToArray();
+                    Expression body = info.IsStatic ? Expression.Call(info, arguments) : Expression.Call(parameters[0], info, arguments);
+                    handler = Expression.Lambda<CallSiteInvoker<T1, T2, T3, T4, T5, T6, T7>>(body, parameters).Compile();
+                }
+                ServerAttribute server = info.GetCustomAttribute<ServerAttribute>();
+                CallSiteFlags flags = CallSiteFlags.None;
+                if (server != null) flags |= CallSiteFlags.Server;
+                if (server is ServerInvokedAttribute) flags |= CallSiteFlags.ServerInvoked;
+                if (info.HasAttribute<ClientAttribute>()) flags |= CallSiteFlags.Client;
+                if (info.HasAttribute<BroadcastAttribute>()) flags |= CallSiteFlags.Broadcast;
+                if (info.HasAttribute<BroadcastExceptAttribute>()) flags |= CallSiteFlags.BroadcastExcept;
+                if (info.HasAttribute<ReliableAttribute>()) flags |= CallSiteFlags.Reliable;
+                if (info.HasAttribute<RefreshReplicableAttribute>()) flags |= CallSiteFlags.RefreshReplicable;
+                if (info.HasAttribute<BlockingAttribute>()) flags |= CallSiteFlags.Blocking;
+                float radius = 0f;
+                if (info.HasAttribute<DistanceRadiusAttribute>())
+                {
+                    radius = info.GetCustomAttribute<DistanceRadiusAttribute>().DistanceRadius;
+                    flags |= CallSiteFlags.DistanceRadius;
+                }
+                if (info.HasAttribute<BroadcastTerminalInfoAttribute>()) flags |= CallSiteFlags.BroadcastTerminalInfo;
+                VRage.Network.ValidationType validation = server != null ? server.ValidationFlags : VRage.Network.ValidationType.None;
+                return new CallSite<T1, T2, T3, T4, T5, T6, T7>(owner, id, info, flags, handler, null, null, validation, radius);
             }
         }
 
