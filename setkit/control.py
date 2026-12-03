@@ -80,7 +80,7 @@ class Control:
         name = uuid.uuid4().hex[:8]
         answer = self.storage / ('res-%s.txt' % name)
         write_text(self.storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(map(self.blueprint, lines))))
-        (self.storage / 'cmd.tmp').replace(self.storage / 'cmd.txt')
+        (self.storage / 'cmd.tmp').replace(self.storage / self.live.inbox)
         limit, begun, checked = self.patience(lines), time.time(), time.time()
         while True:
             text = read_text(answer) if answer.is_file() else ''

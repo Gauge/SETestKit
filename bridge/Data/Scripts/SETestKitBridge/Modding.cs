@@ -338,6 +338,19 @@ namespace SETestKitBridge
 			AddSurface("screen.sprites", "available sprite texture names on an LCD surface",
 				s => { var list = new List<string>(); s.GetSprites(list); return Some(list, 40); });
 
+			Adds("drawn:", "how many lines, sprites and triangles of a material were in the last picture, like drawn:GizmoDrawLine (setk sim only)",
+				(item, arg) =>
+				{
+					int count = 0;
+					if (item is IMySession)
+						Shown("drawn").TryGetValue(arg, out count);
+					return item is IMySession ? (object)(double)count : null;
+				});
+			Adds("drawn", "the materials in the last picture, with counts (setk sim only)",
+				(item, arg) => item is IMySession ? Some(Counts(Shown("drawn")), 40) : null);
+			Adds("notes", "the notifications on the screen (setk sim only)",
+				(item, arg) => item is IMySession ? Some(new List<string>(Shown("notes").Keys), 20) : null);
+
 			Adds("screen.gentex", "whether GeneratedTextures is supported on this host",
 				(item, arg) => item is IMySession ? (object)MyAPIGateway.GeneratedTextures.IsSupported : null);
 
@@ -886,6 +899,25 @@ namespace SETestKitBridge
 				if (k == "selectable") return lcd.Selectable;
 			}
 			return null;
+		}
+
+		/// <summary>Asks the engine (testing/SETestKit.Engine/Screens.cs), which answers at once.</summary>
+		static Dictionary<string, int> Shown(string what)
+		{
+			var counts = new Dictionary<string, int>();
+			MyAPIGateway.Utilities.SendModMessage(5354446977, new KeyValuePair<string, Dictionary<string, int>>(what, counts));
+			if (!counts.Remove("*"))
+				throw new Exception("only setk sim knows what is " + (what == "notes" ? "shown" : "drawn") + "; in the game use looks");
+			return counts;
+		}
+
+		static List<string> Counts(Dictionary<string, int> counts)
+		{
+			var list = new List<string>();
+			foreach (KeyValuePair<string, int> pair in counts)
+				list.Add(pair.Key + "=" + pair.Value);
+			list.Sort();
+			return list;
 		}
 	}
 }

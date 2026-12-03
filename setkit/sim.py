@@ -119,6 +119,7 @@ class Engine(Game):
 
 class Sim(Live):
     command = 'sim'
+    inbox = 'ask.txt'   # Host.cs hands them on
 
     def context(self):
         return Context().need_mod().need_game()

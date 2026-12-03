@@ -56,6 +56,7 @@ def distinct(lines, limit):
 
 class Live:
     command = 'live'    # what it is called by: setk <command>
+    inbox = 'cmd.txt'   # where the bridge finds commands
 
     def __init__(self):
         self.ctx = ctx = self.context()
@@ -358,7 +359,7 @@ class Live:
         self.keep_last()  # the game records the test world as the last session
         try:
             (storage / 'cmd.tmp').write_text('@reload\nreload\n')
-            (storage / 'cmd.tmp').replace(storage / 'cmd.txt')
+            (storage / 'cmd.tmp').replace(storage / self.inbox)
             self.wait_ready()
         finally:
             self.restore_last()

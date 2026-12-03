@@ -70,18 +70,21 @@ namespace SETestKit.Testing
             return false;
         }
 
-        /// <summary>The command file belongs to the bridge, which takes it during a tick. Here it only says what to wait for.</summary>
+        /// <summary>Hands a command to the bridge between two ticks, and remembers which answer to wait for.</summary>
         static void Notice()
         {
-            string command = Path.Combine(storage, "cmd.txt");
-            if (!File.Exists(command))
+            string asked = Path.Combine(storage, "ask.txt");
+            if (!File.Exists(asked))
                 return;
-            string id = (File.ReadLines(command).FirstOrDefault() ?? "").TrimStart('@');
+            string id = (File.ReadLines(asked).FirstOrDefault() ?? "").TrimStart('@');
             reload = id == "reload";
             if (reload)
-                File.Delete(command);
+                File.Delete(asked);
             else
+            {
                 answer = Path.Combine(storage, "res-" + id + ".txt");
+                File.Move(asked, Path.Combine(storage, "cmd.txt"), true);
+            }
         }
 
         static void Tick()

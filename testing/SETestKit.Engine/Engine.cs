@@ -51,6 +51,7 @@ namespace SETestKit.Testing
             MyFileSystem.Init(Path.Combine(Natives.Game, "..", "Content"), Data);
             MyFileSystem.InitUserSpecific(PlayerId.ToString());
             MyLog.Default.Init("game.log", new System.Text.StringBuilder("1"));
+            MySandboxGame.Log = MyLog.Default;
             MyDefaultLogInject.Init(MyLog.Default.WriteLine);
             MyFileSystem.ReplaceFileProvider<MyClassicFileProvider>(Files);
             ParallelTasks.Parallel.Scheduler = new Later();
@@ -68,7 +69,7 @@ namespace SETestKit.Testing
             MySandboxGame.Config = new MyConfig("SpaceEngineers.cfg");
             MySandboxGame.Config.Load();
             new VRage.UserInterface.MyEngine();
-            VRageRender.MyRenderProxy.Initialize(new VRageRender.MyNullRender());
+            VRageRender.MyRenderProxy.Initialize(new VRageRender.MyNullRender(true));
             VRage.Audio.MyAudio.LoadData(new VRage.Audio.MyAudioInitParams { Instance = new VRage.Audio.MyNullAudio() }, new List<VRage.Data.Audio.MySoundData>(), new List<VRage.Data.Audio.MyAudioEffect>());
 
             string texts = Path.Combine(MyFileSystem.ContentPath, "Data", "Localization");

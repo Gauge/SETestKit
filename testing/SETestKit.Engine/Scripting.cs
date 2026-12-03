@@ -235,7 +235,11 @@ namespace SETestKit.Testing
                 if (ready != null || !Directory.Exists(scripts))
                     continue;
                 foreach (string folder in Directory.GetDirectories(scripts).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-                    manager.Compile(Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories), Path.Combine(MyFileSystem.ModsPath, MyScriptManager.GetAssemblyName(context, Path.GetFileName(folder))), false, context);
+                {
+                    string[] files = Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories);
+                    if (files.Length > 0)       // the game starts session components of a mod's first assembly only
+                        manager.Compile(files, Path.Combine(MyFileSystem.ModsPath, MyScriptManager.GetAssemblyName(context, Path.GetFileName(folder))), false, context);
+                }
             }
             foreach (Assembly assembly in manager.Scripts.Values)
             {

@@ -1,9 +1,12 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Sandbox;
 using Sandbox.Game;
 using Sandbox.Game.Gui;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
+using VRageRender;
 
 namespace SETestKit.Testing
 {
@@ -27,6 +30,24 @@ namespace SETestKit.Testing
             MyGuiSandbox.AddScreen(play);
             MyGuiSandbox.AddScreen(MyGuiSandbox.CreateScreen(MyPerGameSettings.GUI.HUDScreen));
             play.LoadingDone = true;
+            Sandbox.ModAPI.MyAPIUtilities.Static.RegisterMessageHandler(ShownId, o => Shown(((KeyValuePair<string, Dictionary<string, int>>)o).Key, ((KeyValuePair<string, Dictionary<string, int>>)o).Value));
+        }
+
+        const long ShownId = 5354446977;
+
+        /// <summary>For the bridge: what the last picture showed, and how many of each.</summary>
+        static void Shown(string what, Dictionary<string, int> counts)
+        {
+            IEnumerable<string> found = what == "drawn"
+                ? MyRenderProxy.BillboardsRead.Concat(MyRenderProxy.m_render.SharedData.m_persistentBillboards).Select(b => b.Material.String)
+                : MyHud.Notifications.m_notificationsByPriority.Values.SelectMany(n => n).Select(n => n.Notification.GetText());
+            counts["*"] = 0;        // says that somebody answered
+            foreach (string name in found)
+            {
+                int count;
+                counts.TryGetValue(name, out count);
+                counts[name] = count + 1;
+            }
         }
 
         /// <summary>What the gameplay screen does for each picture: moves the camera, and lets entities and mods draw.</summary>
@@ -39,6 +60,10 @@ namespace SETestKit.Testing
             MySector.MainCamera.UploadViewMatrixToRender();
             MySession.Static.DrawAsync();
             MySession.Static.DrawSync();
+            MySharedData frame = MyRenderProxy.m_render.SharedData;
+            frame.AfterUpdate(null, false);
+            frame.BeforeRender(null);
+            frame.GetDrawRenderFrame();
         }
     }
 }
