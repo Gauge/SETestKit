@@ -27,7 +27,8 @@ namespace SETestKitBridge
 		static bool Passing(IMyEntity entity)
 		{
 			return !entity.Closed && !entity.MarkedForClose
-				&& (entity is IMyCubeGrid || entity is IMyFloatingObject || entity is IMyCharacter || entity is MyInventoryBagEntity);
+				&& (entity is IMyCubeGrid || entity is IMyFloatingObject || entity is IMyCharacter || entity is MyInventoryBagEntity
+					|| entity is IMyMeteor || entity is MySafeZone);
 		}
 
 		// Ground that was dug, filled or blown up since the world loaded.

@@ -39,12 +39,12 @@ namespace SETestKit.Testing
                 Network.ConnectClient(int.Parse(where[0]));
                 if (Join())
                     Stay();
-                if (MySession.Static != null)
-                    Engine.Unload();
+                Engine.Unload();
                 MyNetworkWriter.SendAll();
                 Network.ClientStepDone(false);
                 Network.Stop();
-                File.Delete(Path.Combine(storage, "ready.txt"));
+                if (Directory.Exists(storage))
+                    File.Delete(Path.Combine(storage, "ready.txt"));
                 used = DateTime.UtcNow;
             }
             return 0;
@@ -117,9 +117,9 @@ namespace SETestKit.Testing
             {
                 bool busy = answer != null || pressed > 0;
                 bool step = Network.ClientWaitStep(busy ? 50 : 5);
-                if (!busy && (!step || ++ticks % 6 == 0))
+                if (busy ? step && ++ticks % 60 == 0 : !step || ++ticks % 6 == 0)
                 {
-                    if (File.Exists(input))
+                    if (!busy && File.Exists(input))
                         pressed = BeginInput(input);
                     Notice();
                     if (leaving)

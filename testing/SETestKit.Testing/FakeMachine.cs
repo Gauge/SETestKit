@@ -118,6 +118,8 @@ namespace SETestKit.Testing
 
             Type Here(Type type)
             {
+                if (type.IsSZArray)
+                    return Here(type.GetElementType()).MakeArrayType();
                 if (type.IsConstructedGenericType)
                     return Here(type.GetGenericTypeDefinition()).MakeGenericType(type.GetGenericArguments().Select(Here).ToArray());
                 return IsMod(type.Assembly) ? LoadFromAssemblyPath(type.Assembly.Location).ManifestModule.ResolveType(type.MetadataToken) : type;
@@ -180,6 +182,8 @@ namespace SETestKit.Testing
                     object value = Here(field).GetValue(counterpart);
                     if (!IsMod(value) && !(value == null && IsMod(field.FieldType)))
                         field.SetValue(original, value);
+                    else if (value is Enum && field.FieldType.IsEnum)
+                        field.SetValue(original, Enum.ToObject(field.FieldType, value));
                     else if (field.GetValue(original) is { } inner && !(inner is Delegate))
                         Leave(inner, seen);
                 }

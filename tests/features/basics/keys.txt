@@ -4,3 +4,9 @@ key i
 until world ui.screen=MyGuiScreenTerminal within=5
 key Escape
 until world ui.screen=none within=5
+
+# The game's menu pauses the game: only keys work until it is closed, and the first one takes 1.5 s to open
+key esc
+key b 2000
+key Escape
+until world ui.screen=none within=5

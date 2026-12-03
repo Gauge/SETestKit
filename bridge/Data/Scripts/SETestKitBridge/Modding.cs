@@ -167,7 +167,7 @@ namespace SETestKitBridge
 					{
 						var me = entity as MyEntity;
 						var names = me != null && me.Subparts != null ? new List<string>(me.Subparts.Keys) : new List<string>();
-						throw new Exception("no subpart '" + arg + "' on " + Label(item) + "; it has " + Some(names, 20));
+						throw new Mistake("no subpart '" + arg + "' on " + Label(item) + "; it has " + Some(names, 20));
 					}
 					return Text(sub.PositionComp.LocalMatrixRef.Translation);
 				});
@@ -241,7 +241,7 @@ namespace SETestKitBridge
 						var combos = new List<string>();
 						foreach (IMyTerminalControl c in all)
 							if (c is IMyTerminalControlCombobox) combos.Add(c.Id);
-						throw new Exception("no combobox '" + arg + "' on " + Label(item) + "; it has " + Some(combos, 20));
+						throw Terminal.Unknown(block, "no combobox '" + arg + "' on " + Label(item) + "; it has " + Some(combos, 20));
 					}
 					return Some(Terminal.ComboboxOptions(combo), 40);
 				});
@@ -250,7 +250,10 @@ namespace SETestKitBridge
 				(item, arg) =>
 				{
 					IMyTerminalBlock block = TerminalBlockOf(item);
-					return block == null ? null : Some(Terminal.All(block).ConvertAll(c => c.Id), 60);
+					if (block == null) return null;
+					if (PlayerAlive() && !Terminal.Known(block))
+						throw new Terminal.NeverOpened(block, "");
+					return Some(Terminal.All(block).ConvertAll(c => c.Id), 60);
 				});
 
 			Adds("actions.all", "all terminal action IDs on a block, including those a button panel cannot use",
@@ -258,6 +261,8 @@ namespace SETestKitBridge
 				{
 					IMyTerminalBlock block = TerminalBlockOf(item);
 					if (block == null) return null;
+					if (PlayerAlive() && !Terminal.Known(block))
+						throw new Terminal.NeverOpened(block, "");
 					return Some(Terminal.ActionsOf(block).ConvertAll(a => a.Id), 60);
 				});
 
@@ -310,17 +315,19 @@ namespace SETestKitBridge
 					return p == null ? null : (object)(double)p.SurfaceCount;
 				});
 
-			AddSurface("screen.text", "text on an LCD surface (optionally :index)",
-				s => s.GetText(),
-				(s, val) => { if (s.ContentType == ContentType.NONE) s.ContentType = ContentType.TEXT_AND_IMAGE; s.WriteText(val, false); });
+			Adds("screen.text", "text on an LCD surface (optionally :index)",
+				SurfaceRead(s => s.GetText()),
+				SurfaceWrite((s, val) => { if (s.ContentType == ContentType.NONE) s.ContentType = ContentType.TEXT_AND_IMAGE; s.WriteText(val, false); }));
+			AddIndexed("screen.text");
 
-			AddSurface("screen.content", "ContentType of an LCD surface (NONE, TEXT_AND_IMAGE, SCRIPT)",
-				s => s.ContentType.ToString(),
-				(s, val) => { s.ContentType = Choice<ContentType>(val); });
+			Adds("screen.content", "ContentType of an LCD surface (NONE, TEXT_AND_IMAGE, SCRIPT, optionally :index)",
+				SurfaceRead(s => s.ContentType.ToString()),
+				SurfaceWrite((s, val) => { s.ContentType = Choice<ContentType>(val); }));
+			AddIndexed("screen.content");
 
-			AddSurface("screen.script", "running TextSurfaceScript ID on an LCD surface (setting switches to SCRIPT)",
-				s => string.IsNullOrEmpty(s.Script) ? "none" : s.Script,
-				(s, val) =>
+			Adds("screen.script", "running TextSurfaceScript ID on an LCD surface (setting switches to SCRIPT, optionally :index)",
+				SurfaceRead(s => string.IsNullOrEmpty(s.Script) ? "none" : s.Script),
+				SurfaceWrite((s, val) =>
 				{
 					if (Same(val, "none") || val.Length == 0) { s.Script = ""; return; }
 					var scripts = new List<string>();
@@ -330,14 +337,16 @@ namespace SETestKitBridge
 						throw new Mistake("no LCD script '" + val + "'; close to it: " + Close(val, scripts));
 					s.ContentType = ContentType.SCRIPT;
 					s.Script = exact;
-				});
+				}));
+			AddIndexed("screen.script");
 
-			AddSurface("screen.scripts", "registered TextSurfaceScript IDs available on an LCD surface",
-				s => { var list = new List<string>(); s.GetScripts(list); return Some(list, 60); });
+			Adds("screen.scripts", "registered TextSurfaceScript IDs available on an LCD surface (optionally :index)",
+				SurfaceRead(s => { var list = new List<string>(); s.GetScripts(list); return Some(list, 60); }));
+			AddIndexed("screen.scripts");
 
-			AddSurface("screen.image", "currently shown image ID on an LCD surface",
-				s => string.IsNullOrEmpty(s.CurrentlyShownImage) ? "none" : s.CurrentlyShownImage,
-				(s, val) =>
+			Adds("screen.image", "currently shown image ID on an LCD surface (optionally :index)",
+				SurfaceRead(s => string.IsNullOrEmpty(s.CurrentlyShownImage) ? "none" : s.CurrentlyShownImage),
+				SurfaceWrite((s, val) =>
 				{
 					s.ClearImagesFromSelection();
 					if (!Same(val, "none") && val.Length > 0)
@@ -345,10 +354,12 @@ namespace SETestKitBridge
 						s.ContentType = ContentType.TEXT_AND_IMAGE;
 						s.AddImageToSelection(val, true);
 					}
-				});
+				}));
+			AddIndexed("screen.image");
 
-			AddSurface("screen.sprites", "available sprite texture names on an LCD surface",
-				s => { var list = new List<string>(); s.GetSprites(list); return Some(list, 40); });
+			Adds("screen.sprites", "available sprite texture names on an LCD surface (optionally :index)",
+				SurfaceRead(s => { var list = new List<string>(); s.GetSprites(list); return Some(list, 40); }));
+			AddIndexed("screen.sprites");
 
 			Adds("drawn:", "how many lines, sprites and triangles of a material were in the last picture, like drawn:GizmoDrawLine (setk sim only)",
 				(item, arg) =>
@@ -453,18 +464,23 @@ namespace SETestKitBridge
 			On("modmsg", "modmsg <id> <text>", "sends a mod-to-mod message via Utilities.SendModMessage", args =>
 			{
 				args.Need(2);
-				long id = (long)Number(args[0]);
+				long id = Long(args[0]);
 				MyAPIGateway.Utilities.SendModMessage(id, string.Join(" ", args.From(1)));
 			});
 
 			On("netmsg", "netmsg <ushortId> <text> [server|self|others] [raw]", "sends a multiplayer mod message (UTF-8, or base64 with raw)", args =>
 			{
-				args.Need(2);
-				bool raw = args.Flag("raw");
+				bool raw = false, gotMode = false;
 				string mode = "server";
-				if (args.Flag("others")) mode = "others";
-				else if (args.Flag("self")) mode = "self";
-				else args.Flag("server");
+				while (args.Count > 2)
+				{
+					string last = args.Words[args.Count - 1];
+					if (!raw && Same(last, "raw")) { raw = true; args.Words.RemoveAt(args.Count - 1); }
+					else if (!gotMode && (Same(last, "server") || Same(last, "self") || Same(last, "others")))
+					{ mode = last.ToLowerInvariant(); gotMode = true; args.Words.RemoveAt(args.Count - 1); }
+					else break;
+				}
+				args.Need(2);
 				ushort id = (ushort)Number(args[0]);
 				string payload = string.Join(" ", args.From(1));
 				byte[] data = raw ? Convert.FromBase64String(payload) : Encoding.UTF8.GetBytes(payload);
@@ -483,7 +499,7 @@ namespace SETestKitBridge
 				else if (sub == "clear") watched.Clear();
 				else if (sub == "modmsg")
 				{
-					long id = (long)Number(args[1]);
+					long id = Long(args[1]);
 					if (!modWatchers.ContainsKey(id))
 					{
 						Action<object> h = p => Record("modmsg:" + id + ":" + (p == null ? "null" : p.ToString()));
@@ -503,24 +519,7 @@ namespace SETestKitBridge
 					}
 				}
 				else
-					throw new Exception("usage: watch on|off|clear | watch modmsg <id> | watch netmsg <ushortId>");
-			});
-
-			On("pb", "pb <block> [argument]", "runs a programmable block with an optional argument", args =>
-			{
-				args.Need(1);
-				if (!MyAPIGateway.Session.SessionSettings.EnableIngameScripts)
-					throw new Exception("in-game scripts are disabled (set world EnableIngameScripts=true)");
-				string arg = args.Count > 1 ? string.Join(" ", args.From(1)) : "";
-				foreach (object item in Items(Find(args[0])))
-				{
-					IMyProgrammableBlock pb = PbOf(item);
-					if (pb == null)
-						throw new Exception(Label(item) + " is not a programmable block");
-					if (pb.HasCompileErrors)
-						throw new Exception(Label(item) + " has compile errors");
-					pb.Run(arg);
-				}
+					throw new Mistake("usage: watch on|off|clear | watch modmsg <id> | watch netmsg <ushortId>");
 			});
 
 			On("terminal", "terminal <block>|close", "opens a block's terminal on the screen, or closes it. Controls a mod adds to it work without this", args =>
@@ -543,23 +542,30 @@ namespace SETestKitBridge
 
 		// ---- helpers -------------------------------------------------------------------------------
 
-		void AddSurface(string name, string explanation, Func<Sandbox.ModAPI.Ingame.IMyTextSurface, object> read,
-			Action<Sandbox.ModAPI.Ingame.IMyTextSurface, string> write = null)
+		static Func<object, string, object> SurfaceRead(Func<Sandbox.ModAPI.Ingame.IMyTextSurface, object> read)
 		{
-			Func<object, string, object> r = (item, arg) =>
+			return (item, arg) =>
 			{
 				Sandbox.ModAPI.Ingame.IMyTextSurface s = SurfaceOf(item, arg);
 				return s == null ? null : read(s);
 			};
-			Func<object, string, string, bool> w = write == null ? (Func<object, string, string, bool>)null : (item, arg, val) =>
+		}
+
+		static Func<object, string, string, bool> SurfaceWrite(Action<Sandbox.ModAPI.Ingame.IMyTextSurface, string> write)
+		{
+			return (item, arg, val) =>
 			{
 				Sandbox.ModAPI.Ingame.IMyTextSurface s = SurfaceOf(item, arg);
 				if (s == null) return false;
 				write(s, val);
 				return true;
 			};
-			Adds(name, explanation, r, w);
-			Adds(name + ":", explanation, r, w);
+		}
+
+		void AddIndexed(string name)
+		{
+			Value v = values[name][values[name].Count - 1];
+			Adds(name + ":", "", v.Read, v.Write);
 		}
 
 		static Sandbox.ModAPI.Ingame.IMyTextSurface SurfaceOf(object item, string arg)
@@ -616,7 +622,7 @@ namespace SETestKitBridge
 				{
 					if (tick < limit)
 						return false;
-					Terminal.Shown[never.Block.EntityId] = Terminal.All(never.Block);
+					Terminal.Saw(never.Block, Terminal.All(never.Block));
 				}
 				if (!closing)
 					MyAPIGateway.Gui.CloseTerminalScreen();
@@ -632,7 +638,7 @@ namespace SETestKitBridge
 		void OnCustomControls(IMyTerminalBlock block, List<IMyTerminalControl> controls)
 		{
 			if (block != null && controls != null)
-				Terminal.Shown[block.EntityId] = new List<IMyTerminalControl>(controls);
+				Terminal.Saw(block, new List<IMyTerminalControl>(controls));
 		}
 
 		void OnCustomActions(IMyTerminalBlock block, List<IMyTerminalAction> actions)
@@ -740,7 +746,6 @@ namespace SETestKitBridge
 				?? FindIn(id, MyDefinitionManager.Static.GetPlanetsGeneratorsDefinitions())
 				?? FindIn(id, MyDefinitionManager.Static.GetVoxelMaterialDefinitions())
 				?? FindIn(id, MyDefinitionManager.Static.GetLCDTexturesDefinitions())
-				?? FindIn(id, MyDefinitionManager.Static.GetWeaponDefinitions())
 				?? FindIn(id, MyDefinitionManager.Static.GetSoundDefinitions())
 				?? FindIn(id, MyDefinitionManager.Static.GetSpawnGroupDefinitions())
 				?? FindIn(id, MyDefinitionManager.Static.GetWeatherDefinitions())

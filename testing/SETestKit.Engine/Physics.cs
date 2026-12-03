@@ -26,7 +26,6 @@ namespace SETestKit.Testing
             public Matrix Inertia = Matrix.Identity;
             public IntPtr World;
             public uint Filter;
-            public bool ContactPointCallbackEnabled;
             public readonly List<IntPtr> Listeners = new List<IntPtr>();
             public readonly List<IntPtr> PhantomOverlaps = new List<IntPtr>();
             public readonly List<ContactListener> ContactListeners = new List<ContactListener>();
@@ -279,7 +278,6 @@ namespace SETestKit.Testing
         public static void HkRigidBody_SetMaxAngularVelocity(IntPtr at, float value) { Of(at).MaxAngular = value; }
         public static uint HkRigidBody_GetCollisionFilterInfo(IntPtr at) { return Of(at).Filter; }
         public static void HkRigidBody_SetCollisionFilterInfo(IntPtr at, uint value) { Of(at).Filter = value; }
-        public static int HkRigidBody_GetLayer(IntPtr at) { return (int)(Of(at).Filter & 31u); }
         public static void HkRigidBody_SetLayer(IntPtr at, int value) { Of(at).Filter = (Of(at).Filter & ~31u) | ((uint)value & 31u); }
         public static float HkRigidBody_GetFriction(IntPtr at) { return Of(at).Friction; }
         public static void HkRigidBody_SetFriction(IntPtr at, float value) { Of(at).Friction = value; }
@@ -331,7 +329,6 @@ namespace SETestKit.Testing
 
         public static void HkRigidBody_AddGravityAction(IntPtr at, IntPtr action) { Of(at).GravityAction = action; }
         public static bool HkRigidBody_HasGravity(IntPtr at) { return Of(at).GravityAction != IntPtr.Zero; }
-        public static void HkRigidBody_SetGravity(IntPtr action, Vector3 gravity) { Memory.Set(action, "Gravity", gravity); }
         public static Vector3 HkRigidBody_GetGravity(IntPtr action) { return Memory.Get<Vector3>(action, "Gravity"); }
 
         public static void HkRigidBody_ReleaseGravity(IntPtr action)
@@ -428,7 +425,7 @@ namespace SETestKit.Testing
                     float g = Math.Max(gravity.Length(), 1f);
                     vUp = (float)Math.Sqrt(2f * g * jumpHeight);
                     body.CharacterSupported = false;
-                    body.CharacterState = 3;
+                    body.CharacterState = 1;
                 }
                 else
                 {
@@ -481,7 +478,7 @@ namespace SETestKit.Testing
             body.CharacterSupportNormal = upDir;
             body.CharacterGroundVelocity = Vector3.Zero;
             if (!body.CharacterFlying)
-                body.CharacterState = 1;
+                body.CharacterState = body.CharacterState == 1 && Vector3.Dot(body.Velocity, upDir) > 0f ? 1 : 2;
         }
 
         // ---- listeners
@@ -535,6 +532,19 @@ namespace SETestKit.Testing
                 foreach (Body body in state.Bodies.ToArray())
                     ClearPhantomOverlaps(state, body);
                 DisposeSimulation(state);
+                foreach (Body body in state.Bodies)
+                {
+                    body.Activate(false);
+                    body.World = *(IntPtr*)(body.At + InWorld) = IntPtr.Zero;
+                    body.ConstraintCount = 0;
+                }
+                foreach (ConstraintRecord record in state.Constraints)
+                {
+                    record.InWorld = false;
+                    record.World = IntPtr.Zero;
+                }
+                foreach (AabbPhantom phantom in state.AabbPhantoms)
+                    phantom.World = IntPtr.Zero;
                 state.Bodies.Clear();
                 state.BodySet.Clear();
                 state.Constraints.Clear();
@@ -542,6 +552,8 @@ namespace SETestKit.Testing
             }
             WorldFilters.TryRemove(world, out _);
             Filters.TryRemove(filter, out _);
+            Batches.TryRemove(addBatch, out _);
+            Batches.TryRemove(removeBatch, out _);
         }
 
         public static void HkWorld_AddEntity(IntPtr world, IntPtr at)
@@ -626,29 +638,5 @@ namespace SETestKit.Testing
         }
 
         public static void HkWorld_StepMultiThreaded(IntPtr world, IntPtr queue, IntPtr pool, float time) { HkWorld_StepDeltaTime(world, time); }
-
-        static void Step(Body body, float time)
-        {
-            if (body.Moves)
-            {
-                if (body.GravityAction != IntPtr.Zero)
-                    body.Velocity += HkRigidBody_GetGravity(body.GravityAction) * time;
-                body.Velocity *= Math.Max(0, 1 - body.LinearDamping * time);
-                body.Spin *= Math.Max(0, 1 - body.AngularDamping * time);
-                body.Velocity = Vector3.ClampToSphere(body.Velocity, body.MaxLinear);
-                body.Spin = Vector3.ClampToSphere(body.Spin, body.MaxAngular);
-            }
-            Vector3 center = Center(body) + body.Velocity * time;
-            float angle = body.Spin.Length() * time;
-            Matrix m = body.Matrix;
-            if (angle > 1e-7f)
-            {
-                body.Turn = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(body.Spin), angle) * body.Turn);
-                m = Matrix.CreateFromQuaternion(body.Turn);
-            }
-            m.Translation = Vector3.Zero;
-            m.Translation = center - Vector3.Transform(body.CenterOfMass, m);
-            body.Place(m);
-        }
     }
 }

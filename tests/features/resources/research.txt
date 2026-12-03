@@ -6,5 +6,7 @@ research unlock LargeRefinery
 expect player research:LargeRefinery=true research~LargeRefinery
 research lock LargeRefinery
 expect player research:LargeRefinery=false
+research unlock LargeGatlingTurret/
+expect player research:LargeGatlingTurret/=true research:GravityGenerator/=false
 research whitelist false
 set world EnableResearch=false

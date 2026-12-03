@@ -6,7 +6,7 @@ turn co/Collector Up Backward
 until co/Battery working=true within=5
 expect co/Collector item:Ingot/Iron=0
 # Local -Z (0,0,-1.5) is 1.5m directly above the upward-facing funnel
-drop co/Collector+0,0,-1.5 Ingot/Iron 25
+summon item dropped Ingot/Iron at=co/Collector+0,0,-1.5 size=25
 until co/Collector item:Ingot/Iron>0 within=10
 # Test connector status and ThrowOut / CollectAll flags
 expect co/Connector status=Unconnected

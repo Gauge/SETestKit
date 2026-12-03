@@ -1,0 +1,6 @@
+# A mod's clock and its background work keep up with the game
+set world stopwatch=0
+wait 5
+expect world stopwatch>=4.9
+work
+until world worked=1 within=1

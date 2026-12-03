@@ -482,7 +482,6 @@ namespace SETestKit.Testing
             {
                 CellsCount = new Vector3I(Math.Max(1, args.CellsCountX), Math.Max(1, args.CellsCountY), Math.Max(1, args.CellsCountZ)),
                 CellSize = args.CellSize > 0f ? args.CellSize : 8f,
-                CellOffset = args.CellOffset,
                 CellExpand = args.CellExpand > 0f ? args.CellExpand : 1f,
             };
             return RegisterShape(grid, ShapeType.BvTree).At;
@@ -591,8 +590,12 @@ namespace SETestKit.Testing
             Shape shape;
             if (buffer == IntPtr.Zero || bufferSize <= 0 || !Shapes.TryGetValue(instance, out shape) || !(shape is UniformGridShape grid))
                 return 0;
-            Vector3I minCell = ClampCell(grid, new Vector3I((int)Math.Floor(min.X), (int)Math.Floor(min.Y), (int)Math.Floor(min.Z)));
-            Vector3I maxCell = ClampCell(grid, new Vector3I((int)Math.Floor(max.X), (int)Math.Floor(max.Y), (int)Math.Floor(max.Z)));
+            Vector3I minCell, maxCell;
+            if (!TryClampCellRange(grid,
+                new Vector3I((int)Math.Floor(min.X), (int)Math.Floor(min.Y), (int)Math.Floor(min.Z)),
+                new Vector3I((int)Math.Floor(max.X), (int)Math.Floor(max.Y), (int)Math.Floor(max.Z)),
+                out minCell, out maxCell))
+                return 0;
             Vector3I* output = (Vector3I*)buffer;
             int written = 0;
             lock (grid)
@@ -614,8 +617,12 @@ namespace SETestKit.Testing
             Shape shape;
             if (!Shapes.TryGetValue(instance, out shape) || !(shape is UniformGridShape grid))
                 return 0;
-            Vector3I minCell = ClampCell(grid, new Vector3I((int)Math.Floor(min.X), (int)Math.Floor(min.Y), (int)Math.Floor(min.Z)));
-            Vector3I maxCell = ClampCell(grid, new Vector3I((int)Math.Floor(max.X), (int)Math.Floor(max.Y), (int)Math.Floor(max.Z)));
+            Vector3I minCell, maxCell;
+            if (!TryClampCellRange(grid,
+                new Vector3I((int)Math.Floor(min.X), (int)Math.Floor(min.Y), (int)Math.Floor(min.Z)),
+                new Vector3I((int)Math.Floor(max.X), (int)Math.Floor(max.Y), (int)Math.Floor(max.Z)),
+                out minCell, out maxCell))
+                return 0;
             return InvalidateUniformGridCells(grid, minCell, maxCell, bufferSize, (Vector3I*)buffer);
         }
 
@@ -624,7 +631,10 @@ namespace SETestKit.Testing
             Shape shape;
             if (!Shapes.TryGetValue(instance, out shape) || !(shape is UniformGridShape grid))
                 return;
-            InvalidateUniformGridCells(grid, ClampCell(grid, minChanged), ClampCell(grid, maxChanged), 0, null);
+            Vector3I minCell, maxCell;
+            if (!TryClampCellRange(grid, minChanged, maxChanged, out minCell, out maxCell))
+                return;
+            InvalidateUniformGridCells(grid, minCell, maxCell, 0, null);
         }
 
         static int InvalidateUniformGridCells(UniformGridShape grid, Vector3I minCell, Vector3I maxCell, int bufferSize, Vector3I* output)
@@ -696,13 +706,6 @@ namespace SETestKit.Testing
                 grid.BatchRequestCallback = null;
         }
 
-        public static void HkUniformGridShape_SetDeleteHandler(IntPtr instance, Delegate handler)
-        {
-            Shape shape;
-            if (Shapes.TryGetValue(instance, out shape) && shape is UniformGridShape grid)
-                grid.DeleteCallback = BindOnePointer(handler);
-        }
-
         public static int HkShapeBatch_GetCount(int batchId)
         {
             ShapeBatchRecord batch;
@@ -732,6 +735,20 @@ namespace SETestKit.Testing
             if (a.Z != b.Z) return a.Z.CompareTo(b.Z);
             if (a.Y != b.Y) return a.Y.CompareTo(b.Y);
             return a.X.CompareTo(b.X);
+        }
+
+        static bool TryClampCellRange(UniformGridShape grid, Vector3I min, Vector3I max, out Vector3I minCell, out Vector3I maxCell)
+        {
+            if (max.X < 0 || max.Y < 0 || max.Z < 0 ||
+                min.X >= grid.CellsCount.X || min.Y >= grid.CellsCount.Y || min.Z >= grid.CellsCount.Z ||
+                min.X > max.X || min.Y > max.Y || min.Z > max.Z)
+            {
+                minCell = maxCell = Vector3I.Zero;
+                return false;
+            }
+            minCell = ClampCell(grid, min);
+            maxCell = ClampCell(grid, max);
+            return true;
         }
 
         static Vector3I ClampCell(UniformGridShape grid, Vector3I cell)

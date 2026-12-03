@@ -2,6 +2,7 @@
 build f LargeBlockBatteryBlock*2
 set f/Battery[0] name=fixture
 set world presses=0
+expect f/fixture controls~Fixture_Level
 expect f/fixture Fixture_Level=0
 set f/fixture Fixture_Level=7.5
 expect f/fixture Fixture_Level=7.5
@@ -9,3 +10,6 @@ press f/fixture Fixture_Press
 expect world presses=1 ui.screen=none
 # The terminal closes again, and the block it was for still works as usual
 expect f/fixture enabled=true controls~Fixture_Level controls~OnOff
+# One registered after the terminal was open
+late Fixture_Late
+expect f/fixture controls~Fixture_Late controls~Fixture_Level

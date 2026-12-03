@@ -179,8 +179,11 @@ class LinuxGame(Game):
         self._build_xse()
         if not self.display_file.is_file():
             raise Fail('the game is not running')
-        return subprocess.run([str(self.xse)] + [str(a) for a in args], env=dict(os.environ, DISPLAY=self.display_file.read_text().strip()),
-                              stdout=subprocess.PIPE).stdout.decode('utf-8', 'replace')
+        done = subprocess.run([str(self.xse)] + [str(a) for a in args], env=dict(os.environ, DISPLAY=self.display_file.read_text().strip()),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if done.returncode:
+            raise Fail(done.stderr.decode('utf-8', 'replace').strip())
+        return done.stdout.decode('utf-8', 'replace')
 
     def size(self):
         return self.width, self.height

@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import update
 from .common import KIT, Context, heavy, load_average, write_text
 
 
@@ -34,6 +35,11 @@ def main(argv):
         ok('game (binarypath)', ctx.bin64)
     else:
         missing('game (binarypath)', "'%s': set binarypath under [mdk] in %s, or SETK_BIN64" % (ctx.bin64, local))
+    if has_game:
+        note = update.state(ctx.bin64).get('note')
+        if update.behind(ctx.bin64):
+            warn('game version', update.behind(ctx.bin64))
+        (warn if note else ok)('engine (setk sim)', note or ('works on this version of the game' if note == '' else 'new game: the first command that needs it checks it'))
     if not local.exists() and has_game and ctx.mods:
         write_text(local, '; This machine only (not committed).\n[mdk]\nbinarypath=%s\noutput=%s\n' % (ctx.bin64, ctx.mods))
         ok('kit local.ini', 'written: %s' % local)

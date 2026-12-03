@@ -128,7 +128,7 @@ namespace SETestKitBridge
 			public void Need(int count)
 			{
 				if (Words.Count < count)
-					throw new Exception("usage: " + usage);
+					throw new Mistake("usage: " + usage);
 			}
 
 			public List<string> From(int i) { return i < Words.Count ? Words.GetRange(i, Words.Count - i) : new List<string>(); }
@@ -154,7 +154,7 @@ namespace SETestKitBridge
 
 		/// <summary>What changes the world itself: done on a joined player's machine, nobody else would see it.</summary>
 		static readonly HashSet<string> ByServer = new HashSet<string>(("build spawn remove clear rebuild move pin unpin damage explode save place construct gridop project "
-			+ "transfer drop queue farm store contract service research turn fire summon voxel lightning trigger").Split(' '));
+			+ "transfer queue farm store contract service research turn fire summon voxel lightning trigger").Split(' '));
 
 		static Exception OnlyServer(string what) { return new Mistake("only the server can " + what + ": leave out client (the joined player is a target called client there)"); }
 
@@ -298,6 +298,7 @@ namespace SETestKitBridge
 			Result("err", message + (pending.Count > 0 ? " (" + pending.Count + " later commands not run)" : ""));
 			pending.Clear();
 			waiting = null;
+			pilotTick = null;
 			resumeAt = 0;
 		}
 
@@ -335,7 +336,7 @@ namespace SETestKitBridge
 
 		void Result(string kind, string text)
 		{
-			answer.Append(kind).Append('|').Append(current.Number).Append('|')
+			answer.Append(kind).Append('|').Append(current == null ? 0 : current.Number).Append('|')
 				.Append(text.Replace("\r", "").Replace("\n", " / ")).Append('\n');
 		}
 
@@ -392,6 +393,14 @@ namespace SETestKitBridge
 			double value;
 			if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
 				throw new Exception("'" + text + "' is not a number");
+			return value;
+		}
+
+		static long Long(string text)
+		{
+			long value;
+			if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+				throw new Exception("'" + text + "' is not an integer");
 			return value;
 		}
 

@@ -17,7 +17,7 @@ using MethodBody = Mono.Cecil.Cil.MethodBody;
 namespace SETestKit.Testing
 {
     /// <summary>
-    /// The game reaches native code through two thin assemblies, HavokWrapper and VRage.NativeWrapper. This makes local
+    /// The game reaches native code through three thin assemblies (Wrappers). This makes local
     /// copies of them, from this machine's own game, in which every native call goes to C# instead:
     ///   1. to the method of the same name in Physics, if there is one;
     ///   2. X_Create, X_Clone: a new block of zeroed memory;
@@ -27,7 +27,7 @@ namespace SETestKit.Testing
     /// </summary>
     internal static class Natives
     {
-        static readonly string[] Wrappers = { "HavokWrapper", "VRage.NativeWrapper", "RecastDetourWrapper" };
+        internal static readonly string[] Wrappers = { "HavokWrapper", "VRage.NativeWrapper", "RecastDetourWrapper" };
         static readonly string[] Precompiled =
         {
             "Sandbox.Game",
@@ -56,7 +56,7 @@ namespace SETestKit.Testing
             get
             {
                 if (game == null)
-                    game = AppDomain.CurrentDomain.GetAssemblies().SelectMany(Metadata).FirstOrDefault(Directory.Exists) ?? Environment.GetEnvironmentVariable("SETK_BIN64");
+                    game = Environment.GetEnvironmentVariable("SETK_BIN64") ?? AppDomain.CurrentDomain.GetAssemblies().SelectMany(Metadata).FirstOrDefault(Directory.Exists);
                 if (game == null)
                     throw new InvalidOperationException("Space Engineers not found: import SETestKit/testing/SETestKit.props, or set SETK_BIN64.");
                 return game;
@@ -287,10 +287,15 @@ namespace SETestKit.Testing
             if (mine.TryGetValue(method.Name, out own))
             {
                 var wanted = own.GetParameters();
-                if (wanted.Length != method.Parameters.Count)
-                    throw new InvalidOperationException("Physics." + method.Name + " takes " + wanted.Length + " parameters, the game's has " + method.Parameters.Count);
                 for (int i = 0; i < wanted.Length; i++)
                 {
+                    if (i >= method.Parameters.Count)       // another version of the game
+                    {
+                        var missing = new VariableDefinition(module.ImportReference(wanted[i].ParameterType));
+                        method.Body.Variables.Add(missing);
+                        il.Emit(OpCodes.Ldloc, missing);
+                        continue;
+                    }
                     var given = method.Parameters[i].ParameterType;
                     bool address = wanted[i].ParameterType == typeof(IntPtr) && given.MetadataType != MetadataType.IntPtr;
                     il.Emit(address && !given.IsByReference && !given.IsPointer ? OpCodes.Ldarga : OpCodes.Ldarg, method.Parameters[i]);

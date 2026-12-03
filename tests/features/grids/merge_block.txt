@@ -5,3 +5,9 @@ until a/MergeBlock working=true within=5
 until b/MergeBlock working=true within=5
 until a blocks=5 within=10
 expect b exists=false within=2
+remove a
+# The same with a ship at right angles to the station: it is built in the battery's orientation
+build c LargeBlockArmorBlock@-1,0,0 LargeBlockBatteryBlock@0,1,0:Left,Up LargeShipMergeBlock@0,0,0:Forward,Up at=space station noplate
+build d LargeBlockBatteryBlock@0,1,0 LargeShipMergeBlock@0,0,0:Left,Up at=c/Battery+0,-2.5,2.6 ship noplate
+until c blocks=5 within=10
+expect d exists=false within=2

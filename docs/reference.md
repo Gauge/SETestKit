@@ -91,5 +91,8 @@ It never touches other saves, puts the player's settings and last session back, 
 Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH.
 Windows: only starting the game and loading a mod have run there, under Wine.
 
+## game updates | new game version, patch, engine broke, keeps working
+Tests always run on the installed game. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
+
 ## published mods | rename, script folder, publishing, upgrade
 Never rename an MDK2 project or a script folder after publishing: the game names each world's Storage/<mod id>_<script folder> after it, so every world would lose its settings. setk lint compares it with the published copy. An upgrade scenario proves old worlds still load.

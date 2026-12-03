@@ -7,9 +7,9 @@ until wl/Battery working=true within=5
 set wl/Welder enabled=false item:Component/SteelPlate=50
 build wt LargeBlockArmorBlock at=wl/Welder+0,0,-3.75 built=20 noplate
 expect wt/LargeBlockArmorBlock[0] built<=25
-expect wl/Welder activated=false
+expect wl/Welder status=Idle
 set wl/Welder enabled=true
-until wl/Welder activated=true within=5
+until wl/Welder status=Activated within=5
 until wt/LargeBlockArmorBlock[0] built>25 within=10
 set wl/Welder enabled=false
 # Ship grinder grinds a separate block and collects components

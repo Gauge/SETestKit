@@ -27,3 +27,8 @@ expect world stations>=0
 faction kick FA2
 expect player faction=none
 faction remove FA1
+faction create NPC "NPC Tag Test" npc
+faction join NPC
+expect player faction=NPC
+faction kick NPC
+faction remove NPC

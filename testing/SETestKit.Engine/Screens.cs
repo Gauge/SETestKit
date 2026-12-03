@@ -30,6 +30,7 @@ namespace SETestKit.Testing
             MySandboxGame.UpdateScreenSize(Width, Height, new VRageRender.MyViewport(0, 0, Width, Height));
             MyGuiSandbox.LoadData(false);
             MyGuiSandbox.LoadContent();
+            Sandbox.ModAPI.MyAPIUtilities.Static.RegisterMessageHandler(ShownId, o => Shown(((KeyValuePair<string, Dictionary<string, int>>)o).Key, ((KeyValuePair<string, Dictionary<string, int>>)o).Value));
         }
 
         /// <summary>What the loading screen does once a world is loaded.</summary>
@@ -39,7 +40,6 @@ namespace SETestKit.Testing
             MyGuiSandbox.AddScreen(play);
             MyGuiSandbox.AddScreen(MyGuiSandbox.CreateScreen(MyPerGameSettings.GUI.HUDScreen));
             play.LoadingDone = true;
-            Sandbox.ModAPI.MyAPIUtilities.Static.RegisterMessageHandler(ShownId, o => Shown(((KeyValuePair<string, Dictionary<string, int>>)o).Key, ((KeyValuePair<string, Dictionary<string, int>>)o).Value));
         }
 
         const long ShownId = 5354446977;

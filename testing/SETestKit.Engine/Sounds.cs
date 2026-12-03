@@ -45,6 +45,7 @@ namespace SETestKit.Testing
                 voices.Clear();
                 waves.Clear();
                 cues.Clear();
+                effects.Clear();
                 foreach (MySoundData sound in sounds)
                     cues[new MyCueId(sound.SubtypeId)] = sound;
                 foreach (MyAudioEffect effect in changes)

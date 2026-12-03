@@ -15,7 +15,6 @@ namespace SETestKit.Testing
         {
             Sphere = 0,
             Cylinder = 1,
-            Triangle = 2,
             Box = 3,
             Capsule = 4,
             ConvexVertices = 5,
@@ -55,7 +54,6 @@ namespace SETestKit.Testing
             public ulong UserData;
             public int References = 1;
             public int Version = 1;
-            public IntPtr RigidBody;
 
             public virtual bool IsConvex { get { return false; } }
             public virtual bool IsContainer { get { return false; } }
@@ -231,7 +229,6 @@ namespace SETestKit.Testing
                     ShapeKey = key,
                     Transform = transform,
                     Vertices = Vertices,
-                    HalfExtents = (max - min) * 0.5f,
                     Bounds = new BoundingBox(min, max),
                 });
             }
@@ -428,7 +425,6 @@ namespace SETestKit.Testing
         {
             public Action<IntPtr, IntPtr> Enter;
             public Action<IntPtr, IntPtr> Leave;
-            public Action<IntPtr> Delete;
         }
 
         sealed class MeshShape : Shape
@@ -460,13 +456,12 @@ namespace SETestKit.Testing
         sealed class UniformGridShape : Shape
         {
             public Vector3I CellsCount;
-            public float CellSize = 8f, CellOffset = 0.5f, CellExpand = 1f;
+            public float CellSize = 8f, CellExpand = 1f;
             public readonly Dictionary<Vector3I, IntPtr> Children = new Dictionary<Vector3I, IntPtr>();
             public readonly Dictionary<Vector3I, int> CellVersions = new Dictionary<Vector3I, int>();
             public int NonEmptyCount;
             public int HitCount;
             public Action<IntPtr, int> BatchRequestCallback;
-            public Action<IntPtr> DeleteCallback;
             public override bool IsContainer { get { return true; } }
 
             public BoundingBox LocalDomainBounds
@@ -697,12 +692,7 @@ namespace SETestKit.Testing
                 shape.UserData = value;
         }
 
-        public static void HkShape_SetRigidBody(IntPtr instance, IntPtr rigidBody)
-        {
-            Shape shape;
-            if (Shapes.TryGetValue(instance, out shape))
-                shape.RigidBody = rigidBody;
-        }
+        public static void HkShape_SetRigidBody(IntPtr instance, IntPtr rigidBody) { }
 
         public static bool HkShape_IsContainer(IntPtr instance)
         {
@@ -1157,20 +1147,12 @@ namespace SETestKit.Testing
             return (Action<IntPtr, IntPtr>)Delegate.CreateDelegate(typeof(Action<IntPtr, IntPtr>), callback.Target, callback.Method);
         }
 
-        static Action<IntPtr> BindOnePointer(Delegate callback)
-        {
-            if (callback == null)
-                return null;
-            return (Action<IntPtr>)Delegate.CreateDelegate(typeof(Action<IntPtr>), callback.Target, callback.Method);
-        }
-
         public static IntPtr HkPhantomCallbackShape_Create(Delegate enterCallback, Delegate leaveCallback, Delegate deleteCallback)
         {
             return RegisterShape(new PhantomCallbackShape
             {
                 Enter = BindTwoPointers(enterCallback),
                 Leave = BindTwoPointers(leaveCallback),
-                Delete = BindOnePointer(deleteCallback),
             }, ShapeType.PhantomCallback).At;
         }
 

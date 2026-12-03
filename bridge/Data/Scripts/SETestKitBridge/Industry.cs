@@ -65,7 +65,7 @@ namespace SETestKitBridge
 			Adds("res.maxout:", "maximum source output for a resource", (item, arg) => ResourceSourceValue(item, arg, true));
 			Adds("res.fill", "stored resource fill percentage on a resource storage component or gas tank", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null) return null;
 				Sandbox.ModAPI.IMyResourceStorageComponent store;
 				if (e.Components.TryGet(out store)) return 100.0 * store.FilledRatio;
@@ -74,30 +74,30 @@ namespace SETestKitBridge
 			});
 			Adds("charge.mode", "battery charge mode: Auto, Recharge or Discharge", (item, arg) =>
 			{
-				var bat = IndustryEntity(item) as Sandbox.ModAPI.IMyBatteryBlock;
+				var bat = EntityOf(item) as Sandbox.ModAPI.IMyBatteryBlock;
 				return bat == null ? null : bat.ChargeMode.ToString();
 			}, (item, arg, val) =>
 			{
-				var bat = IndustryEntity(item) as Sandbox.ModAPI.IMyBatteryBlock;
+				var bat = EntityOf(item) as Sandbox.ModAPI.IMyBatteryBlock;
 				if (bat == null) return false;
 				bat.ChargeMode = Choice<ChargeMode>(val);
 				return true;
 			});
 			Adds("charging", "whether a battery is currently charging", (item, arg) =>
 			{
-				var bat = IndustryEntity(item) as Sandbox.ModAPI.IMyBatteryBlock;
+				var bat = EntityOf(item) as Sandbox.ModAPI.IMyBatteryBlock;
 				return bat == null ? (object)null : bat.IsCharging;
 			});
 			Adds("power.mult", "output/capacity/harvest multiplier on a reactor, gas generator or drill", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e is Sandbox.ModAPI.IMyReactor) return (double)((Sandbox.ModAPI.IMyReactor)e).PowerOutputMultiplier;
 				if (e is Sandbox.ModAPI.IMyGasGenerator) return (double)((Sandbox.ModAPI.IMyGasGenerator)e).ProductionCapacityMultiplier;
 				if (e is Sandbox.ModAPI.IMyShipDrill) return (double)((Sandbox.ModAPI.IMyShipDrill)e).DrillHarvestMultiplier;
 				return null;
 			}, (item, arg, val) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				float m = (float)Number(val);
 				if (e is Sandbox.ModAPI.IMyReactor) { ((Sandbox.ModAPI.IMyReactor)e).PowerOutputMultiplier = m; return true; }
 				if (e is Sandbox.ModAPI.IMyGasGenerator) { ((Sandbox.ModAPI.IMyGasGenerator)e).ProductionCapacityMultiplier = m; return true; }
@@ -106,38 +106,38 @@ namespace SETestKitBridge
 			});
 			Adds("solar.occluded", "whether a solar block's grid is occluded from the sun", (item, arg) =>
 			{
-				var occ = IndustryEntity(item) as Sandbox.ModAPI.IMySolarOccludable;
+				var occ = EntityOf(item) as Sandbox.ModAPI.IMySolarOccludable;
 				return occ == null ? (object)null : occ.IsSolarOccluded;
 			});
 			Adds("turbine.wind", "wind turbine wind effectivity", (item, arg) =>
 			{
-				var t = IndustryEntity(item) as Sandbox.ModAPI.IMyWindTurbine;
+				var t = EntityOf(item) as Sandbox.ModAPI.IMyWindTurbine;
 				return t == null ? (object)null : (double)t.WindEffectivity;
 			});
 			Adds("clearance", "wind turbine placement clearance effectivity", (item, arg) =>
 			{
-				var t = IndustryEntity(item) as Sandbox.ModAPI.IMyWindTurbine;
+				var t = EntityOf(item) as Sandbox.ModAPI.IMyWindTurbine;
 				return t == null ? (object)null : (double)t.PlacementEffectivity;
 			});
 			Adds("effectivity", "wind turbine total effectivity", (item, arg) =>
 			{
-				var t = IndustryEntity(item) as Sandbox.ModAPI.IMyWindTurbine;
+				var t = EntityOf(item) as Sandbox.ModAPI.IMyWindTurbine;
 				return t == null ? (object)null : (double)t.Effectivity;
 			}, (item, arg, val) =>
 			{
-				var t = IndustryEntity(item) as Sandbox.ModAPI.IMyWindTurbine;
+				var t = EntityOf(item) as Sandbox.ModAPI.IMyWindTurbine;
 				if (t == null) return false;
 				t.Effectivity = (float)Number(val);
 				return true;
 			});
 			Adds("o2farm", "oxygen farm current output ratio (0 to 1)", (item, arg) =>
 			{
-				var f = IndustryEntity(item) as SpaceEngineers.Game.ModAPI.IMyOxygenFarm;
+				var f = EntityOf(item) as SpaceEngineers.Game.ModAPI.IMyOxygenFarm;
 				return f == null ? (object)null : (double)f.GetOutput();
 			});
 			Adds("bottle:", "gas bottle fill percentage (0 to 100) for a bottle item in inventory", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null || e.InventoryCount == 0) return null;
 				MyDefinitionId id = Item(arg);
 				for (int i = 0; i < e.InventoryCount; i++)
@@ -147,7 +147,7 @@ namespace SETestKitBridge
 				return -1.0;
 			}, (item, arg, val) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null || e.InventoryCount == 0) return false;
 				MyDefinitionId id = Item(arg);
 				var ob = MyObjectBuilderSerializer.CreateNewObject(id) as MyObjectBuilder_GasContainerObject;
@@ -162,7 +162,7 @@ namespace SETestKitBridge
 			// airtightness and pressure
 			Adds("airtight", "whether an air vent's room is airtight", (item, arg) =>
 			{
-				var v = IndustryEntity(item) as SpaceEngineers.Game.ModAPI.IMyAirVent;
+				var v = EntityOf(item) as SpaceEngineers.Game.ModAPI.IMyAirVent;
 				return v == null ? (object)null : v.CanPressurize;
 			});
 			Adds("airtight.busy", "whether a grid's gas system is recalculating airtightness", (item, arg) =>
@@ -184,7 +184,7 @@ namespace SETestKitBridge
 			});
 			Adds("pressure", "oxygen pressure percentage (0 to 100) on a vent, character, grid or entity position", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				var v = e as SpaceEngineers.Game.ModAPI.IMyAirVent;
 				if (v != null) return 100.0 * v.GetOxygenLevel();
 				var ch = e as IMyCharacter;
@@ -203,7 +203,7 @@ namespace SETestKitBridge
 			});
 			Adds("vent.status", "air vent status: Depressurized, Depressurizing, Pressurized or Pressurizing", (item, arg) =>
 			{
-				var v = IndustryEntity(item) as SpaceEngineers.Game.ModAPI.IMyAirVent;
+				var v = EntityOf(item) as SpaceEngineers.Game.ModAPI.IMyAirVent;
 				return v == null ? null : v.Status.ToString();
 			});
 			Adds("force.pressurize", "whether a grid computes airtight rooms without air vents", (item, arg) =>
@@ -225,10 +225,10 @@ namespace SETestKitBridge
 		{
 			Adds("inv:", "specific inventory value: inv:0.volume, inv:1.mass, inv:1.items, inv:1.Ingot/Iron", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null || e.InventoryCount == 0) return null;
 				int dot = arg.IndexOf('.');
-				if (dot <= 0) throw new Exception("usage: inv:<index>.<volume|mass|items|Item>");
+				if (dot <= 0) throw new Mistake("usage: inv:<index>.<volume|mass|items|Item>");
 				int idx = (int)Number(arg.Substring(0, dot));
 				if (idx < 0 || idx >= e.InventoryCount) throw new Exception(e.DisplayName + " has " + e.InventoryCount + " inventories");
 				var inv = (VRage.Game.ModAPI.IMyInventory)e.GetInventory(idx);
@@ -245,10 +245,10 @@ namespace SETestKitBridge
 				return (double)inv.GetItemAmount(Item(what));
 			}, (item, arg, val) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null || e.InventoryCount == 0) return false;
 				int dot = arg.IndexOf('.');
-				if (dot <= 0) throw new Exception("usage: inv:<index>.<Item>=<amount>");
+				if (dot <= 0) throw new Mistake("usage: inv:<index>.<Item>=<amount>");
 				int idx = (int)Number(arg.Substring(0, dot));
 				if (idx < 0 || idx >= e.InventoryCount) throw new Exception(e.DisplayName + " has " + e.InventoryCount + " inventories");
 				MyDefinitionId id = Item(arg.Substring(dot + 1));
@@ -261,7 +261,7 @@ namespace SETestKitBridge
 			});
 			Adds("connected:", "whether this block's inventory connects by conveyor to another (<target>[:inv][:item])", (item, arg) =>
 			{
-				IMyEntity src = IndustryEntity(item);
+				IMyEntity src = EntityOf(item);
 				if (src == null || src.InventoryCount == 0) return null;
 				string[] parts = arg.Split(':');
 				string dstSpec = parts[0], itemSpec = null;
@@ -281,12 +281,12 @@ namespace SETestKitBridge
 			});
 			Adds("sorter.mode", "conveyor sorter mode: Whitelist or Blacklist", (item, arg) =>
 			{
-				var s = IndustryEntity(item) as Sandbox.ModAPI.IMyConveyorSorter;
+				var s = EntityOf(item) as Sandbox.ModAPI.IMyConveyorSorter;
 				return s == null ? null : s.Mode.ToString();
 			});
 			Adds("sorter.filter", "conveyor sorter filter list (set as whitelist:Item1,Item2 or blacklist:... or clear)", (item, arg) =>
 			{
-				var s = IndustryEntity(item) as Sandbox.ModAPI.IMyConveyorSorter;
+				var s = EntityOf(item) as Sandbox.ModAPI.IMyConveyorSorter;
 				if (s == null) return null;
 				var list = new List<MyInventoryItemFilter>();
 				s.GetFilterList(list);
@@ -294,7 +294,7 @@ namespace SETestKitBridge
 				return names.Count == 0 ? "empty" : string.Join(",", names);
 			}, (item, arg, val) =>
 			{
-				var s = IndustryEntity(item) as Sandbox.ModAPI.IMyConveyorSorter;
+				var s = EntityOf(item) as Sandbox.ModAPI.IMyConveyorSorter;
 				if (s == null) return false;
 				if (Same(val, "clear")) { s.SetFilter(s.Mode, new List<MyInventoryItemFilter>()); return true; }
 				int colon = val.IndexOf(':');
@@ -309,12 +309,12 @@ namespace SETestKitBridge
 			});
 			Adds("producing", "whether a refinery, assembler, survival kit or food processor is producing", (item, arg) =>
 			{
-				var p = IndustryEntity(item) as Sandbox.ModAPI.IMyProductionBlock;
+				var p = EntityOf(item) as Sandbox.ModAPI.IMyProductionBlock;
 				return p == null ? (object)null : p.IsProducing;
 			});
 			Adds("queue", "items queued in a production block", (item, arg) =>
 			{
-				var p = IndustryEntity(item) as Sandbox.ModAPI.IMyProductionBlock;
+				var p = EntityOf(item) as Sandbox.ModAPI.IMyProductionBlock;
 				if (p == null) return null;
 				var q = new List<MyProductionItem>();
 				p.GetQueue(q);
@@ -322,7 +322,7 @@ namespace SETestKitBridge
 			});
 			Adds("queue.count", "number of entries in a production block queue", (item, arg) =>
 			{
-				var p = IndustryEntity(item) as Sandbox.ModAPI.IMyProductionBlock;
+				var p = EntityOf(item) as Sandbox.ModAPI.IMyProductionBlock;
 				if (p == null) return null;
 				var q = new List<MyProductionItem>();
 				p.GetQueue(q);
@@ -330,45 +330,45 @@ namespace SETestKitBridge
 			});
 			Adds("progress", "assembler current item progress percentage (0 to 100)", (item, arg) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				return a == null ? (object)null : 100.0 * a.CurrentProgress;
 			});
 			Adds("assembler.mode", "assembler mode: Assembly or Disassembly", (item, arg) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				return a == null ? null : a.Mode.ToString();
 			}, (item, arg, val) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				if (a == null) return false;
 				a.Mode = Choice<MyAssemblerMode>(val);
 				return true;
 			});
 			Adds("coop", "assembler cooperative mode", (item, arg) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				return a == null ? (object)null : a.CooperativeMode;
 			}, (item, arg, val) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				if (a == null) return false;
 				a.CooperativeMode = Bool(val);
 				return true;
 			});
 			Adds("repeat", "assembler repeat queue mode", (item, arg) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				return a == null ? (object)null : a.Repeating;
 			}, (item, arg, val) =>
 			{
-				var a = IndustryEntity(item) as Sandbox.ModAPI.IMyAssembler;
+				var a = EntityOf(item) as Sandbox.ModAPI.IMyAssembler;
 				if (a == null) return false;
 				a.Repeating = Bool(val);
 				return true;
 			});
 			Adds("upgrades", "upgrade effects applied to a block, or connections on an upgrade module", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				var mod = e as Sandbox.ModAPI.IMyUpgradeModule;
 				if (mod != null) return "connections=" + mod.Connections + " upgrades=" + mod.UpgradeCount;
 				var up = e as Sandbox.ModAPI.IMyUpgradableBlock;
@@ -382,18 +382,13 @@ namespace SETestKitBridge
 			});
 			Adds("upgrade:", "numeric value of one upgrade effect on a block (Productivity, Effectiveness, PowerEfficiency)", (item, arg) =>
 			{
-				var up = IndustryEntity(item) as Sandbox.ModAPI.IMyUpgradableBlock;
+				var up = EntityOf(item) as Sandbox.ModAPI.IMyUpgradableBlock;
 				if (up == null) return null;
 				var d = new Dictionary<string, float>();
 				up.FillUpgradesDictionary(d);
 				foreach (KeyValuePair<string, float> kv in d)
 					if (Same(kv.Key, arg)) return (double)kv.Value;
 				throw new Mistake("no upgrade '" + arg + "' on " + Label(item) + "; close to it: " + Close(arg, new List<string>(d.Keys)));
-			});
-			Adds("activated", "whether a ship drill, welder or grinder is actively running", (item, arg) =>
-			{
-				var t = IndustryEntity(item) as Sandbox.ModAPI.IMyShipToolBase;
-				return t == null ? (object)null : t.IsActivated;
 			});
 		}
 
@@ -418,7 +413,7 @@ namespace SETestKitBridge
 			});
 			Adds("algae.rate", "algae farm current output in items per minute", (item, arg) =>
 			{
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				Sandbox.ModAPI.IMySolarFoodGenerator g;
 				return e != null && e.Components.TryGet(out g) ? (object)(double)g.ItemsPerMinute : null;
 			});
@@ -430,14 +425,16 @@ namespace SETestKitBridge
 		{
 			Adds("balance", "player Space Credits balance (setting moves balance to that amount)", (item, arg) =>
 			{
-				if (!(item is IMyCharacter)) return null;
+				var ch = item as IMyCharacter;
+				if (ch == null) return null;
 				long bal;
-				IMyPlayer p = MyAPIGateway.Session.Player;
+				IMyPlayer p = PlayerOf(ch);
 				return p != null && p.TryGetBalanceInfo(out bal) ? (object)(double)bal : -1.0;
 			}, (item, arg, val) =>
 			{
-				if (!(item is IMyCharacter)) return false;
-				IMyPlayer p = MyAPIGateway.Session.Player;
+				var ch = item as IMyCharacter;
+				if (ch == null) return false;
+				IMyPlayer p = PlayerOf(ch);
 				long cur;
 				if (p == null || !p.TryGetBalanceInfo(out cur)) throw new Exception("player has no bank account");
 				p.RequestChangeBalance((long)Number(val) - cur);
@@ -445,9 +442,10 @@ namespace SETestKitBridge
 			});
 			Adds("faction", "faction tag of the player, grid or block owner", (item, arg) =>
 			{
-				long id = item is IMyCharacter ? PlayerId()
+				IMyEntity ent = EntityOf(item);
+				long id = item is IMyCharacter ? PlayerIdOf((IMyCharacter)item)
 					: item is IMyCubeGrid ? (((IMyCubeGrid)item).BigOwners.Count > 0 ? ((IMyCubeGrid)item).BigOwners[0] : 0)
-					: IndustryEntity(item) is IMyCubeBlock ? ((IMyCubeBlock)IndustryEntity(item)).OwnerId : -1;
+					: ent is IMyCubeBlock ? ((IMyCubeBlock)ent).OwnerId : -1;
 				if (id < 0) return null;
 				IMyFaction f = MyAPIGateway.Session.Factions.TryGetPlayerFaction(id);
 				return f == null ? "none" : f.Tag;
@@ -469,22 +467,22 @@ namespace SETestKitBridge
 			Adds("rep:", "reputation with a faction (player rep:<TAG>, or world rep:<TAG1>:<TAG2>)", (item, arg) =>
 			{
 				IMyFactionCollection fc = MyAPIGateway.Session.Factions;
-				if (item is IMyCharacter) return (double)fc.GetReputationBetweenPlayerAndFaction(PlayerId(), FactionByTag(arg).FactionId);
+				if (item is IMyCharacter) return (double)fc.GetReputationBetweenPlayerAndFaction(PlayerIdOf((IMyCharacter)item), FactionByTag(arg).FactionId);
 				if (item is IMySession)
 				{
 					string[] tags = arg.Split(':');
-					if (tags.Length != 2) throw new Exception("usage: world rep:<TAG1>:<TAG2>");
+					if (tags.Length != 2) throw new Mistake("usage: world rep:<TAG1>:<TAG2>");
 					return (double)fc.GetReputationBetweenFactions(FactionByTag(tags[0]).FactionId, FactionByTag(tags[1]).FactionId);
 				}
 				return null;
 			}, (item, arg, val) =>
 			{
 				IMyFactionCollection fc = MyAPIGateway.Session.Factions;
-				if (item is IMyCharacter) { fc.SetReputationBetweenPlayerAndFaction(PlayerId(), FactionByTag(arg).FactionId, (int)Number(val)); return true; }
+				if (item is IMyCharacter) { fc.SetReputationBetweenPlayerAndFaction(PlayerIdOf((IMyCharacter)item), FactionByTag(arg).FactionId, (int)Number(val)); return true; }
 				if (item is IMySession)
 				{
 					string[] tags = arg.Split(':');
-					if (tags.Length != 2) throw new Exception("usage: world rep:<TAG1>:<TAG2>=<value>");
+					if (tags.Length != 2) throw new Mistake("usage: world rep:<TAG1>:<TAG2>=<value>");
 					fc.SetReputation(FactionByTag(tags[0]).FactionId, FactionByTag(tags[1]).FactionId, (int)Number(val));
 					return true;
 				}
@@ -496,13 +494,13 @@ namespace SETestKitBridge
 				if (item is IMyCharacter)
 				{
 					IMyFaction f = FactionByTag(arg);
-					long pid = PlayerId();
+					long pid = PlayerIdOf((IMyCharacter)item);
 					return f.IsFriendly(pid) ? "Friendly" : f.IsEnemy(pid) ? "Enemies" : "Neutral";
 				}
 				if (item is IMySession)
 				{
 					string[] tags = arg.Split(':');
-					if (tags.Length != 2) throw new Exception("usage: world relation:<TAG1>:<TAG2>");
+					if (tags.Length != 2) throw new Mistake("usage: world relation:<TAG1>:<TAG2>");
 					return fc.GetRelationBetweenFactions(FactionByTag(tags[0]).FactionId, FactionByTag(tags[1]).FactionId).ToString();
 				}
 				return null;
@@ -517,7 +515,7 @@ namespace SETestKitBridge
 			});
 			Adds("store.items", "number of listings in a store or vending machine", (item, arg) =>
 			{
-				var s = IndustryEntity(item) as Sandbox.ModAPI.IMyStoreBlock;
+				var s = EntityOf(item) as Sandbox.ModAPI.IMyStoreBlock;
 				if (s == null) return null;
 				var list = new List<IMyStoreItem>();
 				s.GetStoreItems(list);
@@ -525,7 +523,7 @@ namespace SETestKitBridge
 			});
 			Adds("store.list", "summary of listings in a store or vending machine", (item, arg) =>
 			{
-				var s = IndustryEntity(item) as Sandbox.ModAPI.IMyStoreBlock;
+				var s = EntityOf(item) as Sandbox.ModAPI.IMyStoreBlock;
 				if (s == null) return null;
 				var list = new List<IMyStoreItem>();
 				s.GetStoreItems(list);
@@ -537,7 +535,7 @@ namespace SETestKitBridge
 			Adds("contracts", "available contracts on a contract block, or inactive contracts in world", (item, arg) =>
 			{
 				if (item is IMySession) return (double)CountOf(MyAPIGateway.ContractSystem.InactiveContracts);
-				IMyEntity e = IndustryEntity(item);
+				IMyEntity e = EntityOf(item);
 				if (e == null) return null;
 				var avail = MyAPIGateway.ContractSystem.GetAvailableContractsForBlock(e.EntityId);
 				return avail.Count >= 0 ? (object)(double)avail.Count : 0.0;
@@ -553,15 +551,14 @@ namespace SETestKitBridge
 			Adds("research", "block subtypes unlocked by progression for the player", (item, arg) =>
 			{
 				if (!(item is IMyCharacter)) return null;
-				List<string> unlocked = UnlockedResearch(PlayerId());
-				return unlocked.Count == 0 ? "none" : Some(unlocked, 20);
+				List<MyDefinitionId> unlocked = UnlockedResearch(PlayerIdOf((IMyCharacter)item));
+				return unlocked.Count == 0 ? "none" : Some(unlocked.ConvertAll(id => string.IsNullOrEmpty(id.SubtypeName) ? Short(id) : id.SubtypeName), 20);
 			});
 			Adds("research:", "whether a block is in the player's unlocked research list", (item, arg) =>
 			{
 				if (!(item is IMyCharacter)) return null;
 				MyCubeBlockDefinition def = BlockDefinition(arg, null);
-				List<string> unlocked = UnlockedResearch(PlayerId());
-				return unlocked.Exists(s => Same(s, def.Id.SubtypeName) || Same(s, Short(def.Id)));
+				return UnlockedResearch(PlayerIdOf((IMyCharacter)item)).Exists(id => id == def.Id);
 			});
 		}
 
@@ -607,12 +604,6 @@ namespace SETestKitBridge
 				throw new Exception(args[0] + " has no " + Short(id));
 			});
 
-			On("drop", "drop <place> <item> [amount=1]", "spawns a floating item in the world", args =>
-			{
-				args.Need(2);
-				MyVisualScriptLogicProvider.SpawnItem(Item(args[1]), Site(args[0], 1, false).Translation, "", args.Count > 2 ? (float)Number(args[2]) : 1f);
-			});
-
 			On("queue", "queue <blocks> <blueprint> <amount> | queue <blocks> clear", "adds a blueprint to a production block queue, or clears the queue", args =>
 			{
 				args.Need(2);
@@ -621,7 +612,7 @@ namespace SETestKitBridge
 				MyFixedPoint amt = clear ? (MyFixedPoint)0 : (MyFixedPoint)Number(args.Count > 2 ? args[2] : "1");
 				foreach (object item in Items(Find(args[0])))
 				{
-					var prod = IndustryEntity(item) as Sandbox.ModAPI.IMyProductionBlock;
+					var prod = EntityOf(item) as Sandbox.ModAPI.IMyProductionBlock;
 					if (prod == null) throw new Exception(Label(item) + " is not a production block");
 					if (clear) { prod.ClearQueue(); continue; }
 					if (!prod.CanUseBlueprint(bp)) throw new Exception(Label(item) + " cannot produce " + Short(bp.Id));
@@ -652,7 +643,7 @@ namespace SETestKitBridge
 					{
 						if (!f.RemovePlant(false)) throw new Exception("nothing planted in " + Label(item));
 					}
-					else throw new Exception("unknown farm action '" + op + "' (use plant, harvest or clear)");
+					else throw new Mistake("unknown farm action '" + op + "' (use plant, harvest or clear)");
 				}
 			});
 
@@ -664,14 +655,14 @@ namespace SETestKitBridge
 				string op = args[0];
 				if (Same(op, "create"))
 				{
-					bool npc = args.Flag("npc");
 					args.Need(3);
+					bool npc = args.Count > 3 && Same(args[3], "npc");
 					if (npc) fc.CreateNPCFaction(args[1], args[2], "", "");
 					else fc.CreateFactionNew(pid, args[1], args[2], "", "", MyFactionTypes.PlayerMade.ToString());
 				}
 				else if (Same(op, "join"))
 				{
-					bool npc = args.Flag("npc");
+					bool npc = args.Count > 2 && Same(args[2], "npc");
 					IMyFaction f = FactionByTag(args[1]);
 					if (npc) fc.AddNewNPCToFaction(f.FactionId);
 					else { fc.SendJoinRequest(f.FactionId, pid); fc.AcceptJoin(f.FactionId, pid); }
@@ -685,17 +676,17 @@ namespace SETestKitBridge
 					long a = FactionByTag(args[1]).FactionId, b = FactionByTag(args[2]).FactionId;
 					fc.SendPeaceRequest(a, b); fc.AcceptPeace(a, b);
 				}
-				else throw new Exception("unknown faction action '" + op + "'");
+				else throw new Mistake("unknown faction action '" + op + "'");
 			});
 
-			On("store", "store <block> offer|order <item|oxygen|hydrogen|grid:prefab> <amt> <price> [pcu=N] | clear | next | prev | buy", "manages store listings or buys from a vending machine", args =>
+			On("store", "store <block> offer <item|oxygen|hydrogen|grid:prefab> <amt> <price> [pcu=N] | order <item|oxygen|hydrogen> <amt> <price> | clear | next | prev | buy", "manages store listings or buys from a vending machine", args =>
 			{
 				int pcu = (int)Number(args.Option("pcu", "100"));
 				args.Need(2);
 				string op = args[1];
 				foreach (object item in Items(Find(args[0])))
 				{
-					var store = IndustryEntity(item) as Sandbox.ModAPI.IMyStoreBlock;
+					var store = EntityOf(item) as Sandbox.ModAPI.IMyStoreBlock;
 					if (store == null) throw new Exception(Label(item) + " is not a store block");
 					if (Same(op, "clear"))
 					{
@@ -712,7 +703,11 @@ namespace SETestKitBridge
 						IMyStoreItem listing;
 						if (Same(what, "oxygen")) listing = store.CreateStoreItem(amt, price, kind, ItemTypes.Oxygen);
 						else if (Same(what, "hydrogen")) listing = store.CreateStoreItem(amt, price, kind, ItemTypes.Hydrogen);
-						else if (what.StartsWith("grid:", StringComparison.OrdinalIgnoreCase)) listing = store.CreateStoreItem(what.Substring(5), amt, price, pcu);
+						else if (what.StartsWith("grid:", StringComparison.OrdinalIgnoreCase))
+						{
+							if (kind == StoreItemTypes.Order) throw new Exception("store grid listings can only be offers, not orders");
+							listing = store.CreateStoreItem(what.Substring(5), amt, price, pcu);
+						}
 						else listing = store.CreateStoreItem(Item(what), amt, price, kind);
 						listing.IsCustomStoreItem = Same(what, "oxygen") || Same(what, "hydrogen") || what.StartsWith("grid:", StringComparison.OrdinalIgnoreCase);
 						store.InsertStoreItem(listing);
@@ -725,7 +720,7 @@ namespace SETestKitBridge
 						if (Same(op, "next")) vm.SelectNextItem();
 						else if (Same(op, "prev")) vm.SelectPreviewsItem();
 						else if (Same(op, "buy")) { vm.Buy(); resumeAt = tick + 5; }
-						else throw new Exception("unknown store action '" + op + "'");
+						else throw new Mistake("unknown store action '" + op + "'");
 					}
 				}
 			});
@@ -752,7 +747,7 @@ namespace SETestKitBridge
 				int amount = (int)Number(args.Option("amount", "10"));
 				double radius = Number(args.Option("radius", "1000"));
 				args.Need(3);
-				if (!Same(args[1], "add")) throw new Exception("usage: contract <block> add <kind> ...");
+				if (!Same(args[1], "add")) throw new Mistake("usage: contract <block> add <kind> ...");
 				IMyEntity start = SingleEntity(args[0]);
 				long endId = string.IsNullOrEmpty(endSpec) ? start.EntityId : SingleEntity(endSpec).EntityId;
 				string kind = args[2];
@@ -772,7 +767,7 @@ namespace SETestKitBridge
 					MyAddContractResultWrapper w = MyAPIGateway.ContractSystem.AddContract(new MyContractCustom(cid, start.EntityId, reward, collateral, minutes, "", "", 10, 10, customEnd));
 					ok = w.Success; id = w.ContractId;
 				}
-				else throw new Exception("unknown contract kind '" + kind + "'");
+				else throw new Mistake("unknown contract kind '" + kind + "'");
 				if (!ok) throw new Exception("failed to add " + kind + " contract");
 				lastContractId = id;
 			});
@@ -804,7 +799,7 @@ namespace SETestKitBridge
 						svc.RequestAcceptOffer(ok => { if (!ok) error = "salvage offer rejected"; done = true; }, quote);
 					}, gridId);
 				}
-				else throw new Exception("unknown service '" + args[1] + "' (use repair or salvage)");
+				else throw new Mistake("unknown service '" + args[1] + "' (use repair or salvage)");
 				WaitFor(() => { if (!done) return false; if (error != null) throw new Exception(error); return true; }, 10, "station " + args[1] + " service");
 			});
 
@@ -820,7 +815,7 @@ namespace SETestKitBridge
 				if (Same(op, "unlock")) MyVisualScriptLogicProvider.PlayerResearchUnlock(pid, id);
 				else if (Same(op, "lock")) MyVisualScriptLogicProvider.PlayerResearchLock(pid, id);
 				else if (Same(op, "require")) MyVisualScriptLogicProvider.ResearchListAddItem(id);
-				else throw new Exception("unknown research action '" + op + "'");
+				else throw new Mistake("unknown research action '" + op + "'");
 			});
 
 			On("turn", "turn <blocks> <forward> <up> [at=x,y,z]", "rotates (and optionally moves) blocks in place on their grid", args =>
@@ -849,12 +844,6 @@ namespace SETestKitBridge
 
 		// ---- helpers -------------------------------------------------------------------------------
 
-		static IMyEntity IndustryEntity(object item)
-		{
-			var slim = item as IMySlimBlock;
-			return slim != null ? slim.FatBlock : item as IMyEntity;
-		}
-
 		static long PlayerId()
 		{
 			IMyPlayer p = MyAPIGateway.Session.Player;
@@ -876,7 +865,7 @@ namespace SETestKitBridge
 
 		static object ResourceSinkValue(object item, string arg, int which)
 		{
-			IMyEntity e = IndustryEntity(item);
+			IMyEntity e = EntityOf(item);
 			MyResourceSinkComponent sink = e == null ? null : e.Components.Get<MyResourceSinkComponent>();
 			if (sink == null) return null;
 			MyDefinitionId id = GasId(arg);
@@ -888,7 +877,7 @@ namespace SETestKitBridge
 
 		static object ResourceSourceValue(object item, string arg, bool max)
 		{
-			IMyEntity e = IndustryEntity(item);
+			IMyEntity e = EntityOf(item);
 			MyResourceSourceComponent src = e == null ? null : e.Components.Get<MyResourceSourceComponent>();
 			if (src == null) return null;
 			MyDefinitionId id = GasId(arg);
@@ -897,7 +886,7 @@ namespace SETestKitBridge
 
 		static Sandbox.ModAPI.IMyFarmPlotLogic FarmOf(object item)
 		{
-			IMyEntity e = IndustryEntity(item);
+			IMyEntity e = EntityOf(item);
 			Sandbox.ModAPI.IMyFarmPlotLogic f;
 			return e != null && e.Components.TryGet(out f) ? f : null;
 		}
@@ -963,7 +952,7 @@ namespace SETestKitBridge
 				if (lastContractId == 0) throw new Exception("no contract created yet");
 				return lastContractId;
 			}
-			return (long)Number(text);
+			return Long(text);
 		}
 
 		static int CountOf<T>(IEnumerable<T> items)
@@ -973,9 +962,9 @@ namespace SETestKitBridge
 			return n;
 		}
 
-		static List<string> UnlockedResearch(long identityId)
+		static List<MyDefinitionId> UnlockedResearch(long identityId)
 		{
-			var found = new List<string>();
+			var found = new List<MyDefinitionId>();
 			MyObjectBuilder_Checkpoint cp = MyAPIGateway.Session.GetCheckpoint("probe");
 			if (cp == null || cp.SessionComponents == null) return found;
 			foreach (MyObjectBuilder_SessionComponent sc in cp.SessionComponents)
@@ -985,7 +974,7 @@ namespace SETestKitBridge
 				foreach (MyObjectBuilder_SessionComponentResearch.ResearchData d in res.Researches)
 					if (d.IdentityId == identityId && d.Definitions != null)
 						foreach (SerializableDefinitionId defId in d.Definitions)
-							found.Add(defId.SubtypeName);
+							found.Add(defId);
 			}
 			return found;
 		}

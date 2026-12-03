@@ -2,13 +2,14 @@
 
 The decompiled C# of one game type, to see what the game really does (save order, script loading,
 storage paths, whitelists) instead of guessing. Without an assembly, the usual game assemblies are
-searched for the type. Output is cached in out/decompiled/<Type>.cs and printed as its path. ilspycmd is
+searched for the type. Output is cached in out/decompiled, by version of the game, and printed as its path. ilspycmd is
 installed into .tools/ on first use (one NuGet download).
 """
 import re
 import sys
 from pathlib import Path
 
+from . import update
 from .common import KIT, WINDOWS, Context, Fail, heavy, write_text
 
 ASSEMBLIES = ('Sandbox.Game Sandbox.Common VRage.Game VRage SpaceEngineers.Game SpaceEngineers.ObjectBuilders VRage.Library '
@@ -21,7 +22,7 @@ def main(argv):
         return 2
     kind = argv[0]
     bin64 = Path(Context().need_game().bin64)
-    dest = KIT / 'out' / 'decompiled' / (re.sub(r'[^\w.+-]', '_', kind) + '.cs')
+    dest = KIT / 'out' / 'decompiled' / update.game(bin64) / (re.sub(r'[^\w.+-]', '_', kind) + '.cs')
     if not dest.is_file():
         tool = KIT / '.tools' / ('ilspycmd.exe' if WINDOWS else 'ilspycmd')
         if not tool.is_file():

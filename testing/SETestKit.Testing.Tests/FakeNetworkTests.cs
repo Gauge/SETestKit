@@ -9,12 +9,15 @@ using VRage.Game.ModAPI;
 
 namespace SETestKit.Tests
 {
+    public enum Band { Short, Long }
+
     /// <summary>A mod that keeps its state in statics, as most do.</summary>
     public class Radio
     {
         public static readonly List<string> Heard = new();
         public static bool Echo;
         public int Volume;
+        public Band Band;
 
         public static void Load() => MyAPIGateway.Multiplayer.RegisterSecureMessageHandler(7, Hear);
 
@@ -71,7 +74,7 @@ namespace SETestKit.Tests
         {
             ann.Do(() => MyAPIGateway.Multiplayer.SendMessageTo(7, Radio.Say("psst"), 3));
             ann.Do(() => MyAPIGateway.Multiplayer.SendMessageTo(7, Radio.Say("server"), 1));
-            net.Deliver();
+            Assert.Equal(1, net.Deliver());
             Assert.Equal("", Heard(ben));
             Assert.Equal("server from 2", Heard(net.Server));
         }
@@ -137,6 +140,9 @@ namespace SETestKit.Tests
         {
             Radio radio = null;
             int read = 0, set = 5;
+            Band band = Band.Short;
+            ann.Do(() => band = new Radio { Band = Band.Long }.Band);
+            Assert.Equal(Band.Long, band);
             ann.Do(() => radio = new Radio { Volume = set });
             ben.Do(() => radio = new Radio { Volume = set + 1 });
             ann.Do(() => read = radio.Volume);
@@ -145,6 +151,7 @@ namespace SETestKit.Tests
             Assert.Null(radio);
             radio = new Radio();
             Assert.Contains("made outside this machine", Assert.Throws<InvalidOperationException>(() => ann.Do(() => radio.Volume++)).Message);
+            Assert.Contains("cannot leave", Assert.Throws<InvalidOperationException>(() => ann.Get(() => new Radio[1])).Message);
         }
 
         [Fact]

@@ -11,7 +11,7 @@ from .common import KIT, read_text
 
 FEATURES, REFERENCE = KIT / 'docs/features.txt', KIT / 'docs/reference.md'
 SCENARIOS = KIT / 'tests/features'
-COMMANDS = 'check lint mutate new init sim live decompile workshop doctor'.split()
+COMMANDS = 'check lint mutate new init sim live decompile workshop doctor update'.split()
 SHOWN = 3
 
 
@@ -66,9 +66,6 @@ def show_feature(names, scenarios, note, whole):
 
 
 def main(argv):
-    if argv and argv[0] in ('-h', '--help'):
-        print(__doc__.strip())
-        return 0
     words = [w for w in re.split(r'[\s,]+', ' '.join(argv)) if w]
     if len(words) == 1 and '/' in words[0] and (SCENARIOS / (words[0] + '.txt')).is_file():
         show_scenario(words[0])

@@ -12,7 +12,6 @@ using SpaceEngineers.Game.ModAPI;
 using VRage;
 using VRage.Game;
 using VRage.Game.Components;
-using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI;
 using VRage.Game.ModAPI.Interfaces;
 using VRage.ModAPI;
@@ -58,8 +57,6 @@ using IMyShipMergeBlock = SpaceEngineers.Game.ModAPI.IMyShipMergeBlock;
 using IMyShipToolBase = Sandbox.ModAPI.IMyShipToolBase;
 using IMySlimBlock = VRage.Game.ModAPI.IMySlimBlock;
 using IMyTerminalBlock = Sandbox.ModAPI.IMyTerminalBlock;
-using IMyTextSurface = Sandbox.ModAPI.Ingame.IMyTextSurface;
-using IMyTextSurfaceProvider = Sandbox.ModAPI.Ingame.IMyTextSurfaceProvider;
 using IMyThrust = Sandbox.ModAPI.IMyThrust;
 using IMyTimerBlock = SpaceEngineers.Game.ModAPI.IMyTimerBlock;
 using IMyTransponder = SpaceEngineers.Game.ModAPI.IMyTransponder;
@@ -101,7 +98,7 @@ namespace SETestKitBridge
 			On("gridop", "gridop <grid> split <newName> <blocks> | merge <other> <dx,dy,dz> | jump <place> [delay=0] | deform <blocks> <offset> | force <x,y,z>",
 				"splits, merges, jumps, deforms or applies a physics impulse to a grid", args => RunGridOp(args));
 
-			On("project", "project <projector> <grid|prefab|bp> [offset=x,y,z] [rot=x,y,z] | project <projector> build [instant]",
+			On("project", "project <projector> <grid|blueprint|prefab|file.sbc> [offset=x,y,z] [rot=x,y,z] | project <projector> build [instant]",
 				"loads a grid or blueprint onto a projector, sets offset and rotation, or builds buildable blocks", args => RunProject(args));
 
 			On("invoke", "invoke <block> [arg] [action=<id>]",
@@ -123,7 +120,7 @@ namespace SETestKitBridge
 			Adds("neighbors", "number of structurally neighboring blocks", ReadNeighbors);
 			Adds("missing", "total count of missing construction components on a block", ReadMissing);
 			Adds("deformed", "whether a block has bone deformation", ReadDeformed);
-			Adds("skin", "armor skin subtype on a block or grid", ReadSkin, WriteSkin);
+			Adds("skin", "armor skin subtype on a block (writable on a block or grid)", ReadSkin, WriteSkin);
 			Adds("charge", "stored power percent on a battery or jump drive (writable)", ReadChargeExtra, WriteChargeExtra);
 			Adds("status", "state of landing gear, merge, jump drive, laser, sensor, timer, projector, AI, cockpit, antenna, tool or parachute", ReadStatusExtra);
 			Adds("attached", "whether a mechanical block, landing gear, connector or merge block is attached or locked", ReadAttached);
@@ -172,11 +169,10 @@ namespace SETestKitBridge
 		void RunToolbar(Args args)
 		{
 			int tbIdx = (int)Number(args.Option("tb", "0"));
-			Target ownerTarget = Find(args[0]);
-			IMyTerminalBlock owner = SingleTerminal(ownerTarget, args[0]);
+			IMyTerminalBlock owner = FindBlock<IMyTerminalBlock>(args[0]);
 			IMyToolbarProvider prov;
 			if (!owner.Components.TryGet(out prov) || prov.ToolbarCount == 0)
-				throw new Exception(NameOf(ownerTarget.Blocks[0]) + " has no toolbar");
+				throw new Exception(owner.CustomName + " has no toolbar");
 			if (tbIdx < 0 || tbIdx >= prov.ToolbarCount)
 				throw new Exception("toolbar index " + tbIdx + " out of range (0.." + (prov.ToolbarCount - 1) + ")");
 			IMyToolbar tb = prov.GetToolbar(tbIdx);
@@ -192,11 +188,13 @@ namespace SETestKitBridge
 				Say(Some(shown, 20));
 				return;
 			}
+			if (op != "trigger" && op != "clear" && op != "set" && op != "group")
+				throw new Mistake("unknown toolbar action '" + op + "' (use set, group, clear, trigger or list)");
 			int slot = (int)Number(args[2]);
 			if (op == "trigger")
 			{
 				if (!tb.Trigger(slot))
-					throw new Exception("toolbar slot " + slot + " did not trigger on " + NameOf(ownerTarget.Blocks[0]));
+					throw new Exception("toolbar slot " + slot + " did not trigger on " + owner.CustomName);
 				return;
 			}
 			if (op == "clear")
@@ -207,21 +205,16 @@ namespace SETestKitBridge
 			}
 			if (op == "set")
 			{
-				IMyTerminalBlock actTarget = SingleTerminal(Find(args[3]), args[3]);
+				IMyTerminalBlock actTarget = FindBlock<IMyTerminalBlock>(args[3]);
 				string actionId = args[4];
 				if (!tb.BeginChanges().BlockAction(slot, actTarget, actionId).Apply())
 					throw new Exception("could not set toolbar slot " + slot + " to " + actionId);
 				return;
 			}
-			if (op == "group")
-			{
-				IMyTerminalBlock ctx = SingleTerminal(Find(args[3]), args[3]);
-				string groupName = args[4], actionId = args[5];
-				if (!tb.BeginChanges().GroupAction(slot, ctx, groupName, actionId).Apply())
-					throw new Exception("could not set toolbar slot " + slot + " to group '" + groupName + "' " + actionId);
-				return;
-			}
-			throw new Exception("unknown toolbar action '" + op + "' (use set, group, clear, trigger or list)");
+			IMyTerminalBlock ctx = FindBlock<IMyTerminalBlock>(args[3]);
+			string groupName = args[4], actionId2 = args[5];
+			if (!tb.BeginChanges().GroupAction(slot, ctx, groupName, actionId2).Apply())
+				throw new Exception("could not set toolbar slot " + slot + " to group '" + groupName + "' " + actionId2);
 		}
 
 		void RunConstruct(Args args)
@@ -263,7 +256,7 @@ namespace SETestKitBridge
 						slim.FixBones(0f, amount);
 						break;
 					default:
-						throw new Exception("unknown construct mode '" + mode + "' (use weld, grind, dismount, site or fixbones)");
+						throw new Mistake("unknown construct mode '" + mode + "' (use weld, grind, dismount, site or fixbones)");
 				}
 			}
 		}
@@ -281,10 +274,7 @@ namespace SETestKitBridge
 		{
 			if (Same(args[0], "exit"))
 			{
-				IMyCockpit exitCockpit = SingleTerminal(Find(args[1]), args[1]) as IMyCockpit;
-				if (exitCockpit == null)
-					throw new Exception("'" + args[1] + "' is not a cockpit");
-				exitCockpit.RemovePilot();
+				FindBlock<IMyCockpit>(args[1]).RemovePilot();
 				resumeAt = tick + 2;
 				return;
 			}
@@ -292,9 +282,7 @@ namespace SETestKitBridge
 			string rotText = args.Option("rot", null);
 			string rollText = args.Option("roll", null);
 			string forText = args.Option("for", null);
-			IMyShipController sc = SingleTerminal(Find(args[0]), args[0]) as IMyShipController;
-			if (sc == null)
-				throw new Exception("'" + args[0] + "' is not a cockpit or ship controller");
+			IMyShipController sc = FindBlock<IMyShipController>(args[0]);
 			var cockpit = sc as IMyCockpit;
 			if (cockpit != null && !cockpit.IsOccupied)
 			{
@@ -348,7 +336,7 @@ namespace SETestKitBridge
 		void RunWaypoint(Args args)
 		{
 			string wpName = args.Option("name", "WP");
-			IMyTerminalBlock block = SingleTerminal(Find(args[0]), args[0]);
+			IMyTerminalBlock block = FindBlock<IMyTerminalBlock>(args[0]);
 			string op = args[1].ToLowerInvariant();
 			var rc = block as IMyRemoteControl;
 			var fm = block as IMyFlightMovementBlock;
@@ -434,7 +422,7 @@ namespace SETestKitBridge
 				}
 				throw new Exception(block.CustomName + " does not have Follow Player selected");
 			}
-			throw new Exception("unknown waypoint action '" + op + "' (use add, clear, play, stop, record or follow)");
+			throw new Mistake("unknown waypoint action '" + op + "' (use add, clear, play, stop, record or follow)");
 		}
 
 		void RunGridOp(Args args)
@@ -521,7 +509,7 @@ namespace SETestKitBridge
 				resumeAt = tick + 2;
 				return;
 			}
-			throw new Exception("unknown gridop '" + op + "' (use split, merge, jump, deform or force)");
+			throw new Mistake("unknown gridop '" + op + "' (use split, merge, jump, deform or force)");
 		}
 
 		void RunProject(Args args)
@@ -529,9 +517,7 @@ namespace SETestKitBridge
 			string offText = args.Option("offset", null);
 			string rotText = args.Option("rot", null);
 			bool instant = args.Flag("instant");
-			IMyProjector proj = SingleTerminal(Find(args[0]), args[0]) as IMyProjector;
-			if (proj == null)
-				throw new Exception("'" + args[0] + "' is not a projector");
+			IMyProjector proj = FindBlock<IMyProjector>(args[0]);
 			if (Same(args[1], "build"))
 			{
 				if (!proj.IsProjecting || proj.ProjectedGrid == null)
@@ -569,7 +555,7 @@ namespace SETestKitBridge
 					ob = (MyObjectBuilder_CubeGrid)prefab.CubeGrids[0].Clone();
 			}
 			if (ob == null)
-				throw new Exception("no grid, blueprint or prefab '" + source + "' to project");
+				throw new Mistake("no grid, blueprint or prefab '" + source + "' to project");
 			Vector3I? off = offText == null ? (Vector3I?)null : Vector3I.Round(Vector(offText));
 			Vector3I? rot = rotText == null ? (Vector3I?)null : Vector3I.Round(Vector(rotText));
 			proj.SetProjectedGrid(ob);
@@ -596,21 +582,25 @@ namespace SETestKitBridge
 		void RunInvoke(Args args)
 		{
 			string actionId = args.Option("action", null);
-			IMyTerminalBlock block = SingleTerminal(Find(args[0]), args[0]);
-			string arg = args.Count > 1 ? args[1] : "";
+			IMyTerminalBlock block = FindBlock<IMyTerminalBlock>(args[0]);
+			string arg = args.Count > 1 ? string.Join(" ", args.From(1)) : "";
 			if (!string.IsNullOrEmpty(actionId))
 			{
 				ITerminalAction act = block.GetActionWithName(actionId);
 				if (act == null)
-					throw new Exception("no action '" + actionId + "' on " + block.CustomName);
+					throw new Mistake("no action '" + actionId + "' on " + block.CustomName);
 				act.Apply(block, new List<TerminalActionParameter> { TerminalActionParameter.Get(arg) });
 				return;
 			}
 			var pb = block as IMyProgrammableBlock;
 			if (pb != null)
 			{
-				if (Same(arg, "--recompile")) pb.Recompile();
-				else pb.Run(arg, UpdateType.Mod);
+				if (Same(arg, "--recompile")) { pb.Recompile(); return; }
+				if (!MyAPIGateway.Session.SessionSettings.EnableIngameScripts)
+					throw new Exception("in-game scripts are disabled (set world EnableIngameScripts=true)");
+				if (pb.HasCompileErrors)
+					throw new Exception(block.CustomName + " has compile errors");
+				pb.Run(arg, UpdateType.Mod);
 				return;
 			}
 			var cam = block as IMyCameraBlock;
@@ -658,16 +648,6 @@ namespace SETestKitBridge
 				return;
 			}
 			throw new Exception(block.CustomName + " does not support invoke (use press or action=)");
-		}
-
-		static IMyTerminalBlock SingleTerminal(Target target, string text)
-		{
-			if (target.Blocks == null || target.Blocks.Count == 0)
-				throw new Exception("'" + text + "' is not a block");
-			var block = target.Blocks[0].FatBlock as IMyTerminalBlock;
-			if (block == null)
-				throw new Exception(NameOf(target.Blocks[0]) + " has no terminal");
-			return block;
 		}
 
 		// ---- value readers & writers ---------------------------------------------------------------

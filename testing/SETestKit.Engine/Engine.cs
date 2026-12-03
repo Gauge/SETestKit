@@ -32,7 +32,6 @@ namespace SETestKit.Testing
     {
         internal const ulong PlayerId = 76561190000000001;
         internal static string Data;
-        internal static Action<string> Step = text => { };
 
         /// <summary>data: the folder with Saves, Mods and Storage. Without one, a temporary folder.</summary>
         internal static void Start(string data = null, ulong userId = PlayerId, string userName = "Player", bool dedicated = false)
@@ -62,7 +61,6 @@ namespace SETestKit.Testing
             ParallelTasks.Parallel.Scheduler = new Later();
             Platform();
 
-            Step("settings");
             SpaceEngineersGame.SetupBasicGameInfo();
             SpaceEngineersGame.SetupPerGameSettings();
             MyFinalBuildConstants.APP_VERSION = Sandbox.Game.MyPerGameSettings.BasicGameInfo.GameVersion.Value;
@@ -90,11 +88,9 @@ namespace SETestKit.Testing
             MyTexts.LoadTexts(texts);
             MyTexts.LoadTexts(Path.Combine(texts, "CoreTexts"));
 
-            Step("types");
             Assemblies();
             MyGlobalTypeMetadata.Static.Init(false);
 
-            Step("game");
             var game = (MySandboxGame)RuntimeHelpers.GetUninitializedObject(typeof(SpaceEngineersGame));
             Fill(game);
             MySandboxGame.Static = game;
@@ -102,7 +98,7 @@ namespace SETestKit.Testing
             game.UpdateThread = Thread.CurrentThread;
             game.SessionCompatHelper = (MySessionCompatHelper)Activator.CreateInstance(Sandbox.Game.MyPerGameSettings.CompatHelperType);
             MyFakes.PRECISE_SIM_SPEED = true;   // the other way counts ticks in a second of the clock on the wall
-            typeof(Sandbox.Engine.Platform.Game).GetField("m_targetMs", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, 1000 / 60f);
+            typeof(Sandbox.Engine.Platform.Game).GetField("m_targetMs", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, 1000 / 60f);
             Havok.HkBaseSystem.Init(1 << 24, s => { }, false, new MyCriticalSection_Mutex());
             if (!dedicated)
             {
@@ -127,6 +123,7 @@ namespace SETestKit.Testing
         {
             ulong size;
             Files.Refresh();
+            Clock.Begin();
             Later.Loading = true;
             var checkpoint = MyLocalCache.LoadCheckpoint(path, out size);
             if (hosted || Network.Dedicated)
@@ -146,6 +143,7 @@ namespace SETestKit.Testing
             else
                 MySession.Load(path, checkpoint, size, false);
             Later.Loading = false;
+            Clock.End();
             if (!Network.Dedicated)
                 Screens.Loaded();
         }
@@ -153,16 +151,19 @@ namespace SETestKit.Testing
         internal static void LoadMultiplayer(MyObjectBuilder_World world, MyMultiplayerBase multiplayer)
         {
             Files.Refresh();
+            Clock.Begin();
             Later.Loading = true;
             MyFakes.SHOW_FACTIONS_GUI = false;
             MySession.LoadMultiplayer(world, multiplayer);
             Later.Loading = false;
+            Clock.End();
             Screens.Loaded();
         }
 
         internal static void Unload()
         {
-            MySession.Static.Unload();
+            if (MySession.Static != null)
+                MySession.Static.Unload();
             MySession.Static = null;
             if (MyMultiplayer.Static != null)
                 MyMultiplayer.Static.Dispose();
@@ -177,13 +178,14 @@ namespace SETestKit.Testing
                 MyGameService.Update();
                 MyNetworkMonitor.Update();
                 MyNetworkReader.Process();
-                Later.Work();
+                Later.EndTick();
                 MyNetworkWriter.SendAll();
             }
         }
 
         internal static void Tick()
         {
+            Clock.Begin();
             using (Havok.HkAccessControl.PushState(Havok.HkAccessControl.AccessState.Exclusive))
             {
                 MySandboxGame.Static.ProcessInvoke();
@@ -216,10 +218,11 @@ namespace SETestKit.Testing
                     Sounds.Static.Tick();
                 }
                 Particles.Tick();
-                Later.Work();
+                Later.EndTick();
                 if (Network.Active)
                     MyNetworkWriter.SendAll();
             }
+            Clock.End();
         }
 
         /// <summary>What the game object's field initialisers would do: its constructor starts too much.</summary>
@@ -257,7 +260,7 @@ namespace SETestKit.Testing
         static void Assemblies()
         {
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
-                typeof(MyPlugins).GetField(part.Item1, BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, Assembly.Load(part.Item2));
+                typeof(MyPlugins).GetField(part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
         }
     }
 }

@@ -12,12 +12,12 @@ code on the world it saved.
 Prints failures and one line of totals; the whole record is in out/setk/scenarios.txt. A game that was already
 up is left up. Exit 1 on any failure.
 """
-import re
 import time
 
 from . import sim
 from .common import Fail, read_text, write_text
 from .control import Control, mode, report
+
 
 def find(live, names):
     folder = live.ctx.path(live.ctx.cfg('live', 'scenarios', 'tests/live/scenarios'))

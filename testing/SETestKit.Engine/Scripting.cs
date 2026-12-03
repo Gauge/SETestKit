@@ -6,10 +6,13 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using Sandbox.Game.World;
 using VRage;
 using VRage.FileSystem;
@@ -24,13 +27,14 @@ using VRage.Utils;
 namespace SETestKit.Testing
 {
     /// <summary>
-    /// Compiles mods and programmable blocks with the game's own compiler, with line numbers for exceptions.
+    /// Compiles mods and programmable blocks with the game's own compiler, with line numbers for exceptions and the time of
+    /// day from Clock.
     /// Compiled assemblies are cached in memory and in the temporary folder by source hash; each load creates a fresh
     /// assembly instance. It does not check the whitelist: setk check does.
     /// </summary>
     internal sealed class Scripting : IVRageScripting
     {
-        const int CacheFormatVersion = 1;
+        const int CacheFormatVersion = 2;
 
         static readonly ConcurrentDictionary<string, (byte[] code, byte[] symbols)> MemoryCache = new ConcurrentDictionary<string, (byte[] code, byte[] symbols)>(StringComparer.Ordinal);
         static string binaryStamp;
@@ -38,9 +42,6 @@ namespace SETestKit.Testing
         IVRageScripting real;
         Action pendingInitialize;
         string[] preprocessorSymbols = Array.Empty<string>();
-
-        /// <summary>Ready-made assemblies by mod folder: what a unit test hands over instead of scripts to compile.</summary>
-        internal static readonly Dictionary<string, Assembly> Compiled = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
 
         IVRageScripting Raw()
         {
@@ -102,25 +103,88 @@ namespace SETestKit.Testing
             Initialized();
             var compilation = MyScriptCompiler.Static.CreateCompilation(name, list, true);
             compilation = compilation.WithOptions(compilation.Options.WithConcurrentBuild(false));
+            compilation = GameTime(compilation);
             if (target == MyApiTarget.Mod)
                 foreach (SyntaxTree tree in compilation.SyntaxTrees)
                     compilation = compilation.ReplaceSyntaxTree(tree, ProtoTagRewriter.Rewrite(compilation, tree));
             using (var code = new MemoryStream())
             using (var symbols = new MemoryStream())
             {
-                var result = compilation.Emit(code, symbols, options: new Microsoft.CodeAnalysis.Emit.EmitOptions(debugInformationFormat: Microsoft.CodeAnalysis.Emit.DebugInformationFormat.PortablePdb));
-                foreach (Diagnostic problem in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
+                var result = Emit(compilation, code, symbols);
+                bool whole = result.Success;
+                for (int i = 0; i < 20 && !result.Success && name.Contains("SETestKitBridge"); i++)
                 {
-                    var place = problem.Location.GetMappedLineSpan();
-                    messages.Add(new Message(true, place.Path + "(" + (place.StartLinePosition.Line + 1) + "): " + problem.GetMessage()));
+                    compilation = Without(compilation, result.Diagnostics);
+                    code.SetLength(0);
+                    symbols.SetLength(0);
+                    result = Emit(compilation, code, symbols);
                 }
+                foreach (Diagnostic problem in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
+                    messages.Add(new Message(true, Text(problem)));
                 if (!result.Success)
                     return Task.FromResult<Assembly>(null);
                 byte[] codeBytes = code.ToArray();
                 byte[] symbolBytes = symbols.ToArray();
-                SaveCached(key, codeBytes, symbolBytes);
+                if (whole)      // else it says what is missing at every start
+                    SaveCached(key, codeBytes, symbolBytes);
                 return Task.FromResult(Assembly.Load(codeBytes, symbolBytes));
             }
+        }
+
+        static CSharpCompilation GameTime(CSharpCompilation compilation)
+        {
+            compilation = compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Clock).Assembly.Location));
+            foreach (SyntaxTree tree in compilation.SyntaxTrees)
+            {
+                var reads = tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>().Where(m => m.Name.Identifier.Text == "UtcNow" || m.Name.Identifier.Text == "Now").ToList();
+                if (reads.Count == 0)
+                    continue;
+                SemanticModel model = compilation.GetSemanticModel(tree);
+                var changes = reads.Where(m => model.GetSymbolInfo(m).Symbol?.ContainingType.ToString() == "System.DateTime")
+                    .Select(m => new TextChange(m.Expression.Span, "global::" + typeof(Clock).FullName));
+                compilation = compilation.ReplaceSyntaxTree(tree, tree.WithChangedText(tree.GetText().WithChanges(changes)));
+            }
+            return compilation;
+        }
+
+        static Microsoft.CodeAnalysis.Emit.EmitResult Emit(CSharpCompilation compilation, Stream code, Stream symbols)
+        {
+            return compilation.Emit(code, symbols, options: new Microsoft.CodeAnalysis.Emit.EmitOptions(debugInformationFormat: Microsoft.CodeAnalysis.Emit.DebugInformationFormat.PortablePdb));
+        }
+
+        static string Text(Diagnostic problem)
+        {
+            var place = problem.Location.GetMappedLineSpan();
+            return place.Path + "(" + (place.StartLinePosition.Line + 1) + "): " + problem.GetMessage();
+        }
+
+        /// <summary>
+        /// The kit's own mod without what a game update took from it, so that the rest still works. A command or value is not
+        /// registered; another method says so when it is called. What that breaks goes in the next round.
+        /// </summary>
+        static CSharpCompilation Without(CSharpCompilation compilation, IEnumerable<Diagnostic> problems)
+        {
+            foreach (var inFile in problems.Where(p => p.Severity == DiagnosticSeverity.Error && p.Location.IsInSource).GroupBy(p => p.Location.SourceTree))
+            {
+                SyntaxNode root = inFile.Key.GetRoot();
+                var text = inFile.Key.GetText();
+                var changes = new Dictionary<TextSpan, string>();
+                foreach (Diagnostic problem in inFile)
+                {
+                    var around = root.FindNode(problem.Location.SourceSpan).AncestorsAndSelf().ToList();
+                    var body = around.LastOrDefault(n => n is BlockSyntax && n.Parent is BaseMethodDeclarationSyntax);
+                    bool registers = body != null && Regex.IsMatch(body.ToString(), "\\b(On|Adds)\\(\"");
+                    SyntaxNode part = body == null ? around.FirstOrDefault(n => n is MemberDeclarationSyntax || n is UsingDirectiveSyntax) : registers ? around[around.IndexOf(body) - 1] : body;
+                    if (part == null || changes.ContainsKey(part.Span))
+                        continue;
+                    Console.WriteLine("SETestKit: the bridge goes without " + Path.GetFileName(Text(problem)));
+                    changes[part.Span] = (part == body ? "{ throw new System.Exception(" + SymbolDisplay.FormatLiteral("not with this version of the game: " + problem.GetMessage(), true) + "); }" : "")
+                        + new string('\n', part.ToString().Count(c => c == '\n'));
+                }
+                var outer = changes.Where(c => !changes.Keys.Any(k => k != c.Key && k.Contains(c.Key))).Select(c => new TextChange(c.Key, c.Value));
+                compilation = compilation.ReplaceSyntaxTree(inFile.Key, inFile.Key.WithChangedText(text.WithChanges(outer)));
+            }
+            return compilation;
         }
 
         string CacheKey(MyApiTarget target, string name, Script[] scripts)
@@ -228,11 +292,8 @@ namespace SETestKit.Testing
             foreach (MyObjectBuilder_Checkpoint.ModItem mod in session.Mods)
             {
                 var context = (MyModContext)mod.GetModContext();
-                Assembly ready;
-                if (Compiled.TryGetValue(mod.Name, out ready))
-                    manager.AddAssembly(context, MyStringId.GetOrCompute(ready.FullName), ready);
                 string scripts = Path.Combine(mod.GetPath(), "Data", "Scripts");
-                if (ready != null || !Directory.Exists(scripts))
+                if (!Directory.Exists(scripts))
                     continue;
                 foreach (string folder in Directory.GetDirectories(scripts).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {

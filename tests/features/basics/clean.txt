@@ -1,9 +1,16 @@
 # clear puts back what a scenario changed, not only what it built.
 expect world GameMode=Creative
 set world GameMode=Survival
+watch on
+set world events:damage=on
+build cln LargeBlockArmorBlock
+damage cln/LargeBlockArmorBlock[0] 50
+summon safezone szc at=space size=20
+summon safezone szc at=space size=20
 move player space
 char player kill
 until player dead=true within=5
 clear
 expect world GameMode=Creative
+expect world events=none events.count=0 events:damage=none events.count:damage=0 safezones=0
 expect player dead=false health=100

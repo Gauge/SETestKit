@@ -1,6 +1,7 @@
 using System;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
+using Sandbox.ModAPI.Interfaces.Terminal;
 using SETestKitFeatures;
 using VRage.Game.Components;
 using VRage.Game.Entity;
@@ -16,6 +17,8 @@ namespace SETestKit
 	{
 		int ticks;
 		string memory = "none";
+		DateTime started;
+		volatile int worked;
 
 		public override void LoadData()
 		{
@@ -73,6 +76,26 @@ namespace SETestKit
 					frame.Add(new MySprite(SpriteType.TEXTURE, "SquareSimple", size: new Vector2(200, 20), color: Color.Red));
 					frame.Add(MySprite.CreateText(text, "Debug", Color.White));
 				}
+			});
+			Adds<IMySession>("stopwatch", "seconds since it was set, by DateTime.UtcNow", world => (DateTime.UtcNow - started).TotalSeconds, (world, text) => started = DateTime.UtcNow);
+			Adds<IMySession>("worked", "how often the work was done", world => worked);
+			On("work", "work", "0.2 s of background work", words =>
+			{
+				DateTime from = DateTime.UtcNow;
+				MyAPIGateway.Parallel.StartBackground(() =>
+				{
+					while ((DateTime.UtcNow - from).TotalSeconds < 0.2) { }
+					worked++;
+				});
+				return null;
+			});
+			On("late", "late <id>", "registers a button for every battery, as a mod does once its first block is there", words =>
+			{
+				var late = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlButton, IMyBatteryBlock>(words[0]);
+				late.Title = MyStringId.GetOrCompute(words[0]);
+				late.Action = b => { };
+				MyAPIGateway.TerminalControls.AddControl<IMyBatteryBlock>(late);
+				return null;
 			});
 			On("shout", "shout <word>", "prints it in capitals", words => words[0].ToUpper());
 		}

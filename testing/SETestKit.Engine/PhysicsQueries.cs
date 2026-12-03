@@ -165,10 +165,6 @@ namespace SETestKit.Testing
             return handle;
         }
 
-        public static IntPtr HkSimpleShapePhantom_GetShape(IntPtr instance) { return Memory.Get<IntPtr>(instance, "Shape"); }
-
-        public static void HkSimpleShapePhantom_SetTransform(IntPtr instance, Matrix matrix) { Memory.Set(instance, "Transform", matrix); }
-
         static void ClearPhantomOverlaps(WorldState state, Body leaving)
         {
             PhantomCallbackShape ownCallback = PhantomCallbackOf(leaving);
@@ -772,7 +768,7 @@ namespace SETestKit.Testing
                     continue;
                 if (bodyShape is UniformGridShape || bodyShape is MeshShape)
                 {
-                    CastShapeAgainstVoxelOrMesh(queryPrimitives, startTransform, start, sweep, startBounds, body, bodyShape, bodyMatrix, ref bestT, ref bestBody, ref bestKey, ref bestNormal);
+                    CastShapeAgainstVoxelOrMesh(queryPrimitives, startTransform, start, sweep, startBounds, body, bodyShape, bodyMatrix, ref bestT, ref bestBody, ref bestKey);
                     if (bestT == 0f)
                         break;
                     continue;
@@ -867,8 +863,16 @@ namespace SETestKit.Testing
                 hit = RayHitCapsule(localFrom, localDir, primitive.PointA, primitive.PointB, primitive.Radius, out fraction, out localNormal);
             else if (primitive.Kind == ShapeType.Cylinder)
                 hit = RayHitCylinder(localFrom, localDir, primitive.PointA, primitive.PointB, primitive.Radius, out fraction, out localNormal);
-            else if (primitive.Kind == ShapeType.ConvexVertices)
-                hit = RayHitBox(localFrom - primitive.Bounds.Center, localDir, Vector3.Max(primitive.Bounds.HalfExtents, new Vector3(0.005f)), out fraction, out localNormal);
+            else if (primitive.Kind == ShapeType.ConvexVertices && primitive.Vertices != null && primitive.Vertices.Length > 0)
+            {
+                Vector3 min = primitive.Vertices[0], max = primitive.Vertices[0];
+                for (int i = 1; i < primitive.Vertices.Length; i++)
+                {
+                    min = Vector3.Min(min, primitive.Vertices[i]);
+                    max = Vector3.Max(max, primitive.Vertices[i]);
+                }
+                hit = RayHitBox(localFrom - (min + max) * 0.5f, localDir, Vector3.Max((max - min) * 0.5f, new Vector3(0.005f)), out fraction, out localNormal);
+            }
             else
                 return false;
 
@@ -1184,33 +1188,36 @@ namespace SETestKit.Testing
                 Vector3 next = SupportWorld(in a, worldA, direction) - SupportWorld(in b, worldB, -direction);
                 if (Vector3.Dot(next, direction) < 0f)
                     return false;
-
-                if (count == 1)
-                {
-                    s1 = s0; s0 = next; count = 2;
-                    Vector3 ab = s1 - s0;
-                    Vector3 ao = -s0;
-                    if (Vector3.Dot(ab, ao) > 0f)
-                        direction = Vector3.Cross(Vector3.Cross(ab, ao), ab);
-                    else
-                    {
-                        count = 1;
-                        direction = ao;
-                    }
-                }
-                else if (count == 2)
-                {
-                    s2 = s1; s1 = s0; s0 = next; count = 3;
-                    UpdateTriangle(ref s0, ref s1, ref s2, ref count, ref direction);
-                }
-                else
-                {
-                    s3 = s2; s2 = s1; s1 = s0; s0 = next; count = 4;
-                    if (UpdateTetrahedron(ref s0, ref s1, ref s2, ref s3, ref count, ref direction))
-                        return true;
-                }
+                if (GjkAdvance(next, ref s0, ref s1, ref s2, ref s3, ref count, ref direction))
+                    return true;
             }
             return false;
+        }
+
+        static bool GjkAdvance(Vector3 next, ref Vector3 s0, ref Vector3 s1, ref Vector3 s2, ref Vector3 s3, ref int count, ref Vector3 direction)
+        {
+            if (count == 1)
+            {
+                s1 = s0; s0 = next; count = 2;
+                Vector3 ab = s1 - s0;
+                Vector3 ao = -s0;
+                if (Vector3.Dot(ab, ao) > 0f)
+                    direction = Vector3.Cross(Vector3.Cross(ab, ao), ab);
+                else
+                {
+                    count = 1;
+                    direction = ao;
+                }
+                return false;
+            }
+            if (count == 2)
+            {
+                s2 = s1; s1 = s0; s0 = next; count = 3;
+                UpdateTriangle(ref s0, ref s1, ref s2, ref count, ref direction);
+                return false;
+            }
+            s3 = s2; s2 = s1; s1 = s0; s0 = next; count = 4;
+            return UpdateTetrahedron(ref s0, ref s1, ref s2, ref s3, ref count, ref direction);
         }
 
         static void UpdateTriangle(ref Vector3 a, ref Vector3 b, ref Vector3 c, ref int count, ref Vector3 direction)
@@ -1523,7 +1530,7 @@ namespace SETestKit.Testing
         }
 
         static void CastShapeAgainstVoxelOrMesh(Primitive[] queryPrimitives, Matrix startTransform, Vector3 start, Vector3 sweep, BoundingBox startBounds,
-            Body body, Shape bodyShape, Matrix bodyMatrix, ref float bestT, ref Body bestBody, ref uint bestKey, ref Vector3 bestNormal)
+            Body body, Shape bodyShape, Matrix bodyMatrix, ref float bestT, ref Body bestBody, ref uint bestKey)
         {
             bool CheckAt(float t)
             {
@@ -1597,31 +1604,8 @@ namespace SETestKit.Testing
                 Vector3 next = SupportWorld(in primitive, primWorld, direction) - TriangleSupport(a, b, c, -direction);
                 if (Vector3.Dot(next, direction) < 0f)
                     return false;
-
-                if (count == 1)
-                {
-                    s1 = s0; s0 = next; count = 2;
-                    Vector3 ab = s1 - s0;
-                    Vector3 ao = -s0;
-                    if (Vector3.Dot(ab, ao) > 0f)
-                        direction = Vector3.Cross(Vector3.Cross(ab, ao), ab);
-                    else
-                    {
-                        count = 1;
-                        direction = ao;
-                    }
-                }
-                else if (count == 2)
-                {
-                    s2 = s1; s1 = s0; s0 = next; count = 3;
-                    UpdateTriangle(ref s0, ref s1, ref s2, ref count, ref direction);
-                }
-                else
-                {
-                    s3 = s2; s2 = s1; s1 = s0; s0 = next; count = 4;
-                    if (UpdateTetrahedron(ref s0, ref s1, ref s2, ref s3, ref count, ref direction))
-                        return true;
-                }
+                if (GjkAdvance(next, ref s0, ref s1, ref s2, ref s3, ref count, ref direction))
+                    return true;
             }
             return false;
         }

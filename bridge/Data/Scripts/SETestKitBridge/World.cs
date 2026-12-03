@@ -36,6 +36,7 @@ namespace SETestKitBridge
 		readonly Dictionary<string, List<string>> eventLogs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 		readonly HashSet<string> eventRecording = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		readonly HashSet<string> eventHooked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		readonly HashSet<string> triggers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		partial void AddWorld()
 		{
@@ -231,7 +232,7 @@ namespace SETestKitBridge
 			Adds("sprint", "whether the character can sprint",
 				(item, arg) => { var ch = item as IMyCharacter; return ch == null ? null : (object)ch.CanSprint; });
 
-			Adds("speeddebuff", "character movement speed debuff multiplier", null,
+			Adds("speeddebuff", "sets character movement speed debuff multiplier (write-only)", null,
 				(item, arg, text) =>
 				{
 					var ch = item as IMyCharacter;
@@ -324,7 +325,7 @@ namespace SETestKitBridge
 				});
 
 			// ---- ownership, damage modifiers, seating, environment probes ------------------------------
-			Adds("dmgmod", "general damage multiplier on a character, grid or block",
+			Adds("dmgmod", "general damage multiplier on a character (writable on character, grid or block)",
 				(item, arg) =>
 				{
 					var ch = item as IMyCharacter;
@@ -475,7 +476,20 @@ namespace SETestKitBridge
 					if (gunObj != null) return (double)gunObj.GetTotalAmmunitionAmount();
 					var ch = item as IMyCharacter;
 					var hand = ch != null ? ch.EquippedTool as IMyGunObject<MyDeviceBase> : null;
-					return hand != null ? (object)(double)hand.GetTotalAmmunitionAmount() : null;
+					if (hand == null) return null;
+					int total = hand.GetAmmunitionAmount();
+					var held = ch.EquippedTool as IMyHandheldGunObject<MyDeviceBase>;
+					var wid = held == null ? null : held.PhysicalItemDefinition as MyWeaponItemDefinition;
+					MyWeaponDefinition wdef = wid == null ? null : MyDefinitionManager.Static.GetWeaponDefinition(wid.WeaponDefinitionId);
+					if (wdef != null && wdef.AmmoMagazinesId != null)
+						foreach (MyDefinitionId magId in wdef.AmmoMagazinesId)
+						{
+							MyAmmoMagazineDefinition mag = MyDefinitionManager.Static.GetAmmoMagazineDefinition(magId);
+							if (mag != null) total += (int)Amount(ch, magId) * mag.Capacity;
+						}
+					else
+						total = hand.GetTotalAmmunitionAmount();
+					return (double)total;
 				},
 				(item, arg, text) =>
 				{
@@ -899,7 +913,7 @@ namespace SETestKitBridge
 				(item, arg) =>
 				{
 					if (!(item is IMySession)) return null;
-					List<IMyGps> list = MyAPIGateway.Session.GPS.GetGpsList(LocalPlayerId());
+					List<IMyGps> list = MyAPIGateway.Session.GPS.GetGpsList(PlayerId());
 					return list.Count == 0 ? "none" : string.Join(",", list.ConvertAll(g => g.Name));
 				});
 
@@ -907,13 +921,13 @@ namespace SETestKitBridge
 				(item, arg) =>
 				{
 					if (!(item is IMySession)) return null;
-					IMyGps found = FindGps(LocalPlayerId(), arg);
+					IMyGps found = FindGps(PlayerId(), arg);
 					return found == null ? "none" : Text(found.Coords);
 				},
 				(item, arg, text) =>
 				{
 					if (!(item is IMySession)) return false;
-					long pid = LocalPlayerId();
+					long pid = PlayerId();
 					IMyGps existing = FindGps(pid, arg);
 					if (Same(text, "remove") || Same(text, "none"))
 					{
@@ -1023,8 +1037,26 @@ namespace SETestKitBridge
 					string arg = args.Count > 2 ? args[2] : "";
 					if (op == "respawn")
 					{
-						IMyPlayer player = MyAPIGateway.Session.Player;
-						if (player == null) throw new Exception("there is no local player");
+						IMyPlayer player = null;
+						if (Same(args[0], "player"))
+							player = MyAPIGateway.Session.Player;
+						else
+						{
+							int joined;
+							if (args[0].StartsWith("client") && int.TryParse(args[0] == "client" ? "1" : args[0].Substring(6), out joined) && joined > 0)
+							{
+								var players = new List<IMyPlayer>();
+								MyAPIGateway.Players.GetPlayers(players, p => p.SteamUserId == MyAPIGateway.Multiplayer.ServerId + (ulong)joined);
+								if (players.Count > 0) player = players[0];
+							}
+							else
+							{
+								var targetCh = Find(args[0]).Entity as IMyCharacter;
+								if (targetCh == null) throw new Exception("'" + args[0] + "' is not a player character");
+								player = PlayerOf(targetCh);
+							}
+						}
+						if (player == null) throw new Absent("no player '" + args[0] + "'");
 						MatrixD spot = Site(string.IsNullOrEmpty(arg) ? "here" : arg, 2, true);
 						WaitFor(() => // a dead one comes back by themselves: see Paused
 						{
@@ -1058,13 +1090,13 @@ namespace SETestKitBridge
 				"spawns a bot, floating item, meteor, meteor shower, spawn group, safe zone, asteroid or planet",
 				args =>
 				{
-					args.Need(2);
-					string kind = args[0].ToLowerInvariant();
-					string name = args[1];
 					string at = args.Option("at", "here");
 					string sizeText = args.Option("size", "");
 					string faction = args.Option("faction", "");
 					string gridName = args.Option("grid", "");
+					args.Need(2);
+					string kind = args[0].ToLowerInvariant();
+					string name = args[1];
 					string type = args.Count > 2 ? args[2] : "";
 					Summon(kind, name, type, at, sizeText, faction, gridName);
 				});
@@ -1105,20 +1137,24 @@ namespace SETestKitBridge
 				"creates or removes an area trigger for events:trigger",
 				args =>
 				{
+					string at = args.Option("at", "here");
+					float radius = (float)Number(args.Option("radius", "10"));
 					args.Need(2);
 					string op = args[0].ToLowerInvariant();
 					string name = args[1];
-					string at = args.Option("at", "here");
-					float radius = (float)Number(args.Option("radius", "10"));
 					if (op == "add")
 					{
 						Vector3D pos = Site(at, 1, false).Translation;
 						MyVisualScriptLogicProvider.CreateAreaTriggerOnPosition(pos, radius, name);
+						triggers.Add(name);
 					}
 					else if (op == "remove")
+					{
 						MyVisualScriptLogicProvider.RemoveTrigger(name);
+						triggers.Remove(name);
+					}
 					else
-						throw new Exception("trigger action must be add or remove");
+						throw new Mistake("trigger action must be add or remove");
 				});
 		}
 
@@ -1129,7 +1165,7 @@ namespace SETestKitBridge
 			switch (op)
 			{
 				case "consume":
-					if (string.IsNullOrEmpty(arg)) throw new Exception("usage: char <target> consume <ConsumableItem>");
+					if (string.IsNullOrEmpty(arg)) throw new Mistake("usage: char <target> consume <ConsumableItem>");
 					MyDefinitionId cid = Item(arg.IndexOf('/') < 0 ? "ConsumableItem/" + arg : arg);
 					var inv = ch.GetInventory(0) as MyInventoryBase;
 					if (inv == null) throw new Exception("character has no inventory");
@@ -1138,27 +1174,53 @@ namespace SETestKitBridge
 					resumeAt = tick + 2;
 					return;
 				case "equip":
-					if (string.IsNullOrEmpty(arg)) throw new Exception("usage: char <target> equip <PhysicalGunObject>");
+					if (string.IsNullOrEmpty(arg)) throw new Mistake("usage: char <target> equip <PhysicalGunObject>");
 					MyDefinitionId gid = Item(arg.IndexOf('/') < 0 ? "PhysicalGunObject/" + arg : arg);
 					if (Amount(ch, gid) < 1) Give(ch, gid, 1);
 					long pid = PlayerIdOf(ch);
 					MyVisualScriptLogicProvider.SetToolbarSlotToItem(0, gid, pid);
 					MyVisualScriptLogicProvider.SwitchToolbarToSlot(0, pid);
-					WaitFor(() => ch.EquippedTool != null, 5, "equip " + arg);
+					WaitFor(() =>
+					{
+						var hand = ch.EquippedTool as IMyHandheldGunObject<MyDeviceBase>;
+						return hand != null && hand.PhysicalItemDefinition != null && hand.PhysicalItemDefinition.Id == gid;
+					}, 5, "equip " + arg);
 					return;
 				case "shoot":
 					var gun = ch.EquippedTool as IMyGunObject<MyDeviceBase>;
 					if (gun == null) throw new Exception("character has no equipped tool or weapon");
 					MyShootActionEnum mode = Same(arg, "secondary") ? MyShootActionEnum.SecondaryAction : MyShootActionEnum.PrimaryAction;
+					long shooter = PlayerIdOf(ch);
+					MyGunStatusEnum status = MyGunStatusEnum.OK;
+					bool shot = false;
 					gun.BeginShoot(mode);
-					gun.Shoot(mode, (Vector3)ch.GetHeadMatrix(true).Forward, null);
+					if (gun.CanShoot(mode, shooter, out status))
+					{
+						gun.Shoot(mode, (Vector3)ch.GetHeadMatrix(true).Forward, null);
+						shot = true;
+					}
 					int leftShoot = Math.Max(1, ticks) - 1;
 					if (leftShoot > 0)
 					{
 						WaitFor(() =>
 						{
-							if (leftShoot <= 0) { gun.EndShoot(mode); return true; }
-							gun.Shoot(mode, (Vector3)ch.GetHeadMatrix(true).Forward, null);
+							if (leftShoot <= 0 || ch.IsDead)
+							{
+								gun.EndShoot(mode);
+								if (!shot)
+									throw new Exception("cannot shoot: " + status);
+								return true;
+							}
+							if (gun.CanShoot(mode, shooter, out status))
+							{
+								gun.Shoot(mode, (Vector3)ch.GetHeadMatrix(true).Forward, null);
+								shot = true;
+							}
+							else if (status == MyGunStatusEnum.BurstLimit)
+							{
+								gun.EndShoot(mode);
+								gun.BeginShoot(mode);
+							}
 							leftShoot--;
 							return false;
 						}, Math.Max(5, ticks / (double)Hz + 2), "hand tool shoot");
@@ -1166,6 +1228,8 @@ namespace SETestKitBridge
 					else
 					{
 						gun.EndShoot(mode);
+						if (!shot)
+							throw new Exception("cannot shoot: " + status);
 						resumeAt = tick + 2;
 					}
 					return;
@@ -1178,7 +1242,7 @@ namespace SETestKitBridge
 					}
 					return;
 				case "use":
-					if (string.IsNullOrEmpty(arg)) throw new Exception("usage: char <target> use <block> [ticks=1]");
+					if (string.IsNullOrEmpty(arg)) throw new Mistake("usage: char <target> use <block> [ticks=1]");
 					Target target = Find(arg);
 					IMyEntity useEnt = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock : target.Entity;
 					if (useEnt == null) throw new Exception("'" + arg + "' has no interactive object");
@@ -1267,6 +1331,10 @@ namespace SETestKitBridge
 				case "once":
 					var g1 = fat as IMyUserControllableGun;
 					if (g1 == null) throw new Exception(NameOf(slim) + " is not a weapon");
+					var gunObj = fat as IMyGunObject<MyDeviceBase>;
+					MyGunStatusEnum gunStatus;
+					if (gunObj != null && !gunObj.CanShoot(MyShootActionEnum.PrimaryAction, fat.OwnerId, out gunStatus))
+						throw new Exception("cannot fire " + NameOf(slim) + ": " + gunStatus);
 					g1.ShootOnce();
 					return;
 				case "reload":
@@ -1288,10 +1356,10 @@ namespace SETestKitBridge
 				case "projectile":
 					string ammoName = string.IsNullOrEmpty(arg) ? "LargeCaliber" : arg;
 					MyAmmoDefinition aDef = MyDefinitionManager.Static.GetAmmoDefinition(new MyDefinitionId(typeof(MyObjectBuilder_AmmoDefinition), ammoName));
-					if (aDef == null) throw new Exception("no ammo definition '" + ammoName + "'");
+					if (aDef == null) throw new Mistake("no ammo definition '" + ammoName + "'");
 					string weaponSub = Same(ammoName, "SmallCaliber") ? "AutomaticRifleGun" : "GatlingGun";
 					MyWeaponDefinition wDef = MyDefinitionManager.Static.GetWeaponDefinition(new MyDefinitionId(typeof(MyObjectBuilder_WeaponDefinition), weaponSub));
-					if (wDef == null) throw new Exception("no weapon definition '" + weaponSub + "'");
+					if (wDef == null) throw new Mistake("no weapon definition '" + weaponSub + "'");
 					Vector3D origin = fat.WorldMatrix.Translation + fat.WorldMatrix.Forward * 2.5;
 					MyAPIGateway.Projectiles.Add(wDef, aDef, origin, Vector3.Zero, (Vector3)fat.WorldMatrix.Forward,
 						(MyEntity)fat, (MyEntity)fat, (MyEntity)fat, null);
@@ -1330,12 +1398,13 @@ namespace SETestKitBridge
 					long botEntId = sp.SpawnBot(botId, spot.Translation, spot.Forward, spot.Up, name, tag, null, null, null, squadId);
 					if (botEntId == 0 || !MyAPIGateway.Entities.TryGetEntityById(botEntId, out made) || made == null)
 						throw new Exception("game refused to spawn bot '" + botType + "' (check TotalBotLimit or faction tag)");
+					Discard(name);
 					named[name] = made;
 					resumeAt = tick + 2;
 					return;
 
 				case "item":
-					if (string.IsNullOrEmpty(type)) throw new Exception("usage: summon item <name> <Type/Subtype> [at=<place>] [size=1]");
+					if (string.IsNullOrEmpty(type)) throw new Mistake("usage: summon item <name> <Type/Subtype> [at=<place>] [size=1]");
 					MyDefinitionId itemId = Item(type);
 					var ob = MyObjectBuilderSerializer.CreateNewObject(itemId) as MyObjectBuilder_PhysicalObject;
 					if (ob == null) throw new Exception("'" + type + "' cannot be spawned as a floating object");
@@ -1346,6 +1415,7 @@ namespace SETestKitBridge
 					WaitFor(() =>
 					{
 						if (spawned == null) return false;
+						Discard(name);
 						named[name] = spawned;
 						return true;
 					}, 5, "floating object " + name);
@@ -1355,6 +1425,7 @@ namespace SETestKitBridge
 					spot = Site(at, 5, false);
 					made = MyMeteor.SpawnRandom(spot.Translation, (Vector3)spot.Forward);
 					if (made == null) throw new Exception("game refused to spawn meteor");
+					Discard(name);
 					named[name] = made;
 					WaitFor(() => made.InScene || made.Closed, 5, "meteor spawn");
 					return;
@@ -1367,7 +1438,7 @@ namespace SETestKitBridge
 					return;
 
 				case "spawngroup":
-					if (string.IsNullOrEmpty(type)) throw new Exception("usage: summon spawngroup <name> <SpawnGroupSubtype> [at=<place>]");
+					if (string.IsNullOrEmpty(type)) throw new Mistake("usage: summon spawngroup <name> <SpawnGroupSubtype> [at=<place>]");
 					spot = Site(at, 40, true);
 					var before = new HashSet<long>();
 					foreach (IMyCubeGrid g in Grids()) before.Add(g.EntityId);
@@ -1378,6 +1449,7 @@ namespace SETestKitBridge
 						{
 							if (!before.Contains(g.EntityId))
 							{
+								Discard(name);
 								named[name] = g;
 								return true;
 							}
@@ -1392,6 +1464,7 @@ namespace SETestKitBridge
 					made = MySessionComponentSafeZones.CrateSafeZone(spot, MySafeZoneShape.Sphere, MySafeZoneAccess.Blacklist,
 						null, null, radius, true, true, Vector3.One, "", 0L, name);
 					if (made == null) throw new Exception("game refused to create safe zone");
+					Discard(name);
 					named[name] = made;
 					resumeAt = tick + 2;
 					return;
@@ -1401,6 +1474,7 @@ namespace SETestKitBridge
 					spot = Site(at, astRad + 10, true);
 					made = MyAPIGateway.Session.VoxelMaps.CreateProceduralVoxelMap(1, astRad, MatrixD.CreateTranslation(spot.Translation));
 					if (made == null) throw new Exception("game refused to create asteroid");
+					Discard(name);
 					named[name] = made;
 					resumeAt = tick + 2;
 					return;
@@ -1411,6 +1485,7 @@ namespace SETestKitBridge
 					spot = Site(at, 100, false);
 					made = MyAPIGateway.Session.VoxelMaps.SpawnPlanet(planetType, diameter, 1, spot.Translation);
 					if (made == null) throw new Exception("game refused to spawn planet '" + planetType + "'");
+					Discard(name);
 					named[name] = made;
 					resumeAt = tick + 5;
 					return;
@@ -1587,20 +1662,28 @@ namespace SETestKitBridge
 			return block;
 		}
 
-		static long LocalPlayerId()
+		void RemoveTriggers()
 		{
-			IMyPlayer p = MyAPIGateway.Session.Player;
-			if (p == null) throw new Exception("there is no local player");
-			return p.IdentityId;
+			foreach (string name in triggers)
+				MyVisualScriptLogicProvider.RemoveTrigger(name);
+			triggers.Clear();
+		}
+
+		static IMyPlayer PlayerOf(IMyCharacter ch)
+		{
+			IMyPlayer p = MyAPIGateway.Players.GetPlayerControllingEntity(ch);
+			if (p != null) return p;
+			IMyPlayer local = MyAPIGateway.Session.Player;
+			if (local != null && local.Character == ch) return local;
+			var players = new List<IMyPlayer>();
+			MyAPIGateway.Players.GetPlayers(players, x => x.Character == ch);
+			return players.Count > 0 ? players[0] : null;
 		}
 
 		static long PlayerIdOf(IMyCharacter ch)
 		{
-			IMyPlayer p = MyAPIGateway.Players.GetPlayerControllingEntity(ch);
-			if (p != null) return p.IdentityId;
-			IMyPlayer local = MyAPIGateway.Session.Player;
-			if (local != null && local.Character == ch) return local.IdentityId;
-			return 0L;
+			IMyPlayer p = PlayerOf(ch);
+			return p != null ? p.IdentityId : 0L;
 		}
 
 		static Vector3D HerePos()

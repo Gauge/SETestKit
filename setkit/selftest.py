@@ -3,7 +3,7 @@
   always   ini parsing; folder links; screenshots; world building from a synthetic save; lint finds each
            planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names;
            taking turns; nothing left in the Mods folder; every command, value and setting has a scenario or a text
-  default  also: the test library's own tests; every scenario of tests/features in the engine; setk new scaffolds a mod into
+  default  also: the test library's own tests; every scenario of tests/features in the engine, some on a game that changed; setk new scaffolds a mod into
            out/selftest, whose tests, lint, check and scenario pass, and fail when it throws; init reads it back; check catches a
            whitelist violation; mutate kills a mutant
   --quick  skip those (no dotnet builds)
@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import control, faults, how, live as livegame, png, scenarios, screen, world
+from . import control, faults, how, live as livegame, png, scenarios, screen, update, world
 from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -79,9 +79,9 @@ def check(ok, what, detail=''):
         print('\n'.join('       ' + line for line in str(detail).splitlines()[:15]))
 
 
-def setk(*args, cwd=None):
+def setk(*args, cwd=None, **more):
     """Runs setk as its own process, so each test sees what a person would."""
-    env = {k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}
+    env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, **more)
     p = subprocess.run([sys.executable, str(KIT / 'setk')] + [str(a) for a in args], cwd=cwd and str(cwd), env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.returncode, p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
@@ -286,19 +286,38 @@ def test_library():
 
 
 def test_engine():
-    print('the engine (setk sim test on tests/features)')
+    print('the engine (tests/features)')
     features = KIT / 'tests/features'
-    code, out = setk('sim', 'test', cwd=features)
-    done = re.search(r'^(\d+) of (\d+) scenarios passed', out, re.M)
-    check(code == 0 and done and int(done.group(2)) > 100, 'every scenario that needs no picture passes', out)
+    code, out = setk('update', cwd=features)
+    done = re.search(r'all (\d+) scenarios pass', out)
+    check(code == 0 and done and int(done.group(1)) > 100, 'every scenario that needs no picture passes', out)
     code, out = setk('do', 'status', cwd=features)
-    check(code == 0 and out.startswith('sim=1 '), 'setk do reaches it', out)
+    check(code == 0 and re.search('^sim=1 ', out, re.M), 'setk do reaches it', out)
     for command in ('fails nonsense', 'fails build b NoSuchBlock', 'fails remove nothing', 'fails set world nosuch=1', 'expect nothing exists=true'):
         code, out = setk('sim', 'do', command, cwd=features)
         check(code == 1 and 'passed' not in out, 'a name that does not exist fails a test: ' + command, out)
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)
+
+
+def test_update(work):
+    print('a game update (builds a made-up next version of the game)')
+    real, game, features = Path(Context(KIT).bin64), work / 'game/Bin64', KIT / 'tests/features'
+    shutil.copytree(real, game)
+    link_folder(game.parent / 'Content', real.parent / 'Content')
+    code, out = heavy(['dotnet', update.build(real), '--next', real, game])
+    check(code == 0, 'the game changes', out)
+    code, out = setk('sim', 'test', 'power', 'keys', 'physics', 'movement', 'screens', cwd=features, SETK_BIN64=str(game))
+    setk('sim', 'down', cwd=features)
+    check('did not build' in read_text(update.found(game, '.txt')) and update.state(game).get('use') == 'adapted', 'the engine no longer builds', read_text(update.found(game, '.txt')))
+    check('4 of 5 scenarios passed' in out and 'screen.gentex' in out, 'it works all the same, but for what is gone', out)
+    (game / 'Sandbox.Graphics.dll').unlink()
+    code, out = setk('sim', 'do', 'expect player exists=true', cwd=work / 'SetkSelftest', SETK_BIN64=str(game))
+    check(code == 2 and 'passed' not in out and 'does not run on the installed game' in out, 'a game it cannot run on: commands fail and say so', out)
+    for file in update.HOME.glob('*.*'):
+        if file.stem != update.game(real):
+            remove(file)
 
 
 def test_scaffold(work, live):
@@ -380,5 +399,6 @@ def main(argv):
         test_library()
         test_engine()
         test_scaffold(work, '--live' in argv)
+        test_update(work)
     print('\nselftest: %d passed, %d failed' % (passed, failed))
     return 1 if failed else 0

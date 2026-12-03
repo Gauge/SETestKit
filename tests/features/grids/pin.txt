@@ -12,3 +12,4 @@ expect a speed>0 within=2
 build b LargeBlockArmorBlock@0,0,0 at=0,0,0 station noplate
 expect b com=0,0,0
 place b LargeBlockArmorBlock@2,0,0
+until b com!=0,0,0 within=2

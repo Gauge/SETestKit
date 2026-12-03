@@ -151,6 +151,19 @@ namespace SETestKitBridge
 		/// <summary>What a block's terminal showed when it was last open: the only time mods add controls to it.</summary>
 		public static readonly Dictionary<long, List<IMyTerminalControl>> Shown = new Dictionary<long, List<IMyTerminalControl>>();
 		public static readonly Dictionary<long, List<IMyTerminalAction>> ShownActions = new Dictionary<long, List<IMyTerminalAction>>();
+		static readonly Dictionary<long, int> RegisteredThen = new Dictionary<long, int>();
+
+		public static void Saw(IMyTerminalBlock block, List<IMyTerminalControl> controls)
+		{
+			Shown[block.EntityId] = controls;
+			RegisteredThen[block.EntityId] = Registered(block).Count;
+		}
+
+		/// <summary>Whether what the terminal showed is all there is: not once a mod has registered more controls.</summary>
+		public static bool Known(IMyTerminalBlock block)
+		{
+			return Shown.ContainsKey(block.EntityId) && RegisteredThen[block.EntityId] == Registered(block).Count;
+		}
 
 		/// <summary>The terminal has never been open and may have more than is known: the queue opens it and runs the command again.</summary>
 		public class NeverOpened : Exception
@@ -162,14 +175,16 @@ namespace SETestKitBridge
 		/// <summary>The exception for something a block does not have, as far as is known.</summary>
 		public static Exception Unknown(IMyTerminalBlock block, string message)
 		{
-			return block == null || Shown.ContainsKey(block.EntityId) ? (Exception)new Mistake(message) : new NeverOpened(block, message);
+			return block == null || Known(block) ? (Exception)new Mistake(message) : new NeverOpened(block, message);
 		}
 
 		public static List<IMyTerminalControl> All(IMyTerminalBlock block)
 		{
-			List<IMyTerminalControl> shown;
-			if (Shown.TryGetValue(block.EntityId, out shown))
-				return shown;
+			return Known(block) ? Shown[block.EntityId] : Registered(block);
+		}
+
+		static List<IMyTerminalControl> Registered(IMyTerminalBlock block)
+		{
 			var found = new List<IMyTerminalControl>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (Kind kind in Kinds)
@@ -185,9 +200,6 @@ namespace SETestKitBridge
 
 		public static List<IMyTerminalAction> ActionsOf(IMyTerminalBlock block)
 		{
-			List<IMyTerminalAction> shown;
-			if (ShownActions.TryGetValue(block.EntityId, out shown))
-				return shown;
 			var found = new List<IMyTerminalAction>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (Kind kind in Kinds)
@@ -198,6 +210,9 @@ namespace SETestKitBridge
 					if (!string.IsNullOrEmpty(action.Id) && seen.Add(action.Id))
 						found.Add(action);
 			}
+			List<IMyTerminalAction> shown;
+			if (ShownActions.TryGetValue(block.EntityId, out shown))
+				found.AddRange(shown.FindAll(a => !string.IsNullOrEmpty(a.Id) && seen.Add(a.Id)));
 			return found;
 		}
 

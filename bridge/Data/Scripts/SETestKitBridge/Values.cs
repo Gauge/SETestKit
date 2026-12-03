@@ -26,7 +26,7 @@ namespace SETestKitBridge
 	{
 		const string BlockValues = "name type subtype id cell owner integrity built enabled working functional detail data status "
 			+ "charge fill input output items volume item:<Type/Subtype> storage:<guid>";
-		const string EntityValues = "name id pos speed mass gravity altitude static blocks size health oxygen energy items item:<Type/Subtype> storage:<guid>";
+		const string EntityValues = "name id pos speed mass gravity altitude static blocks size owner items item:<Type/Subtype> storage:<guid>";
 
 		static object ReadValue(object item, string name)
 		{
@@ -64,7 +64,6 @@ namespace SETestKitBridge
 		static object ReadEntity(IMyEntity entity, string name, string key)
 		{
 			var grid = entity as IMyCubeGrid;
-			var character = entity as IMyCharacter;
 			switch (key)
 			{
 				case "name": return entity.DisplayName;
@@ -87,13 +86,6 @@ namespace SETestKitBridge
 						var all = new List<IMySlimBlock>();
 						grid.GetBlocks(all);
 						return (double)all.Count;
-				}
-			if (character != null)
-				switch (key)
-				{
-					case "health": return (double)character.Integrity;
-					case "oxygen": return (double)character.GetSuitGasFillLevel(MyResourceDistributorComponent.OxygenId);
-					case "energy": return (double)character.SuitEnergyLevel;
 				}
 			return Field(Xml(SavedForm(entity)), name) ?? Missing(entity, name, EntityValues);
 		}
@@ -200,10 +192,16 @@ namespace SETestKitBridge
 		void SetValue(object item, string name, string value)
 		{
 			string key = name.ToLowerInvariant(), argument;
+			bool serverOnly = false;
 			foreach (Value known in Registered(name, out argument))
-				if (known.Write != null && (server || known.FromMod) && known.Write(item, argument, value))
+			{
+				if (known.Write == null)
+					continue;
+				if (!server && !known.FromMod) { serverOnly = true; continue; }
+				if (known.Write(item, argument, value))
 					return;
-			if (!server && (!(item is IMySlimBlock) || key.Contains(":") || key == "fill"))
+			}
+			if (!server && (serverOnly || !(item is IMySlimBlock) || key.Contains(":") || key == "fill"))
 				throw OnlyServer("set " + name);
 			if (item is IMySession)
 			{
@@ -212,7 +210,7 @@ namespace SETestKitBridge
 				return;
 			}
 			if (item is MyDefinitionBase)
-				throw new Exception("definitions are changed in the mod's .sbc files, then setk live reload");
+				throw new Exception("definitions are changed in the mod's .sbc files, then setk sim reload or setk live reload");
 			var block = item as IMySlimBlock;
 			IMyEntity entity = block != null ? block.FatBlock : (IMyEntity)item;
 			if (entity == null)
@@ -264,7 +262,7 @@ namespace SETestKitBridge
 				{
 					case "Boolean": property.AsBool().SetValue(terminal, Bool(value)); break;
 					case "Single": property.AsFloat().SetValue(terminal, (float)Number(value)); break;
-					case "Int64": property.As<long>().SetValue(terminal, (long)Number(value)); break;
+					case "Int64": property.As<long>().SetValue(terminal, Long(value)); break;
 					case "StringBuilder": property.As<StringBuilder>().SetValue(terminal, new StringBuilder(value)); break;
 					case "Color": Vector3D c = Vector(value); property.AsColor().SetValue(terminal, new Color((int)c.X, (int)c.Y, (int)c.Z)); break;
 					default: throw new Exception("'" + name + "' holds a " + property.TypeName + ", which cannot be set here");

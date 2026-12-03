@@ -87,7 +87,7 @@ namespace SETestKitBridge
 				return player == null ? null : player.Character;
 			}
 			int joined;
-			if (name.StartsWith("client") && int.TryParse(name == "client" ? "1" : name.Substring(6), out joined))
+			if (name.StartsWith("client") && int.TryParse(name == "client" ? "1" : name.Substring(6), out joined) && joined > 0)
 			{
 				var players = new List<IMyPlayer>();
 				MyAPIGateway.Players.GetPlayers(players, p => p.SteamUserId == MyAPIGateway.Multiplayer.ServerId + (ulong)joined);
@@ -149,19 +149,19 @@ namespace SETestKitBridge
 			}
 
 			int index = -1, open = filter.LastIndexOf('[');
-			if (open > 0 && filter.EndsWith("]") && int.TryParse(filter.Substring(open + 1, filter.Length - open - 2), out index))
+			bool indexed = open > 0 && filter.EndsWith("]") && int.TryParse(filter.Substring(open + 1, filter.Length - open - 2), out index);
+			if (indexed)
 				filter = filter.Substring(0, open);
-			else
-				index = -1;
 
 			// The game numbers names ("Battery", "Battery 2"), so a plain word means all of them.
-			List<IMySlimBlock> found = filter[0] == '=' ? all.FindAll(b => Same(NameOf(b), filter.Substring(1)))
+			bool exact = filter.Length > 0 && filter[0] == '=';
+			List<IMySlimBlock> found = exact ? all.FindAll(b => Same(NameOf(b), filter.Substring(1)))
 				: all.FindAll(b => Same(b.BlockDefinition.Id.SubtypeName, filter));
-			if (found.Count == 0)
+			if (found.Count == 0 && !exact)
 				found = all.FindAll(b => Has(NameOf(b), filter) || Has(b.BlockDefinition.Id.SubtypeName, filter) || Has(TypeOf(b), filter));
-			if (index < 0)
+			if (!indexed)
 				return found;
-			return index < found.Count ? new List<IMySlimBlock> { found[index] } : new List<IMySlimBlock>();
+			return index >= 0 && index < found.Count ? new List<IMySlimBlock> { found[index] } : new List<IMySlimBlock>();
 		}
 
 		static string TypeOf(IMySlimBlock block) { return block.BlockDefinition.Id.TypeId.ToString().Replace("MyObjectBuilder_", ""); }

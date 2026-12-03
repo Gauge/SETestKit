@@ -21,6 +21,7 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
       sim.py              the same for the engine                               tests.py    setk test
       control.py          setk do: sends commands to the bridge                 steps.py    those of its commands that are not the bridge's
       screen.py           keys, clicks, screenshots                             selftest.py
+      update.py           builds the engine, and checks it after game updates (below)
       scenarios.py        the scenarios, in either                              how.py      setk how
       world.py            builds the test world from a save                     common.py   setk.ini, paths, builds, the lock
     bridge/             the mod that runs the commands in the game (below)
@@ -34,18 +35,28 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
 ## Checking a change
 
     ./setk selftest --quick                         seconds, no builds
-    ./setk selftest                                 also the test library, the engine, and a scaffolded mod: 3 minutes
-    cd tests/features && ../../setk test [name]         in the engine: a minute for all
+    ./setk selftest                                 also the test library, the engine, a game update, and a scaffolded mod: 4 minutes
+    cd tests/features && ../../setk test [name]         in the engine: 2 minutes for all
     cd tests/features && ../../setk live test [name]    in the game: 4 minutes for all. Each must pass in both
     cd bridge && ../setk check                      compiles the bridge with the game's script whitelist
 
 ## The engine
 
-The game's own assemblies in a plain .NET 9 process. What is missing is replaced, not imitated: native wrappers (`Natives.cs`), Havok by BepuPhysics (`Physics*.cs`), Windows and .NET Framework differences (`Platform.cs`, `Patches.cs`), the null renderer (`Screens.cs`, `Particles.cs`). `Host.cs` is the loop: time passes only while a command runs. A joined player is a second process (`Guest.cs`) that ticks when the server does, with the game's own replication over `Network*.cs`.
+The game's own assemblies in a plain .NET 9 process. What is missing is replaced, not imitated: native wrappers (`Natives.cs`), Havok by BepuPhysics (`Physics*.cs`), Windows and .NET Framework differences (`Platform.cs`, `Patches.cs`), the null renderer (`Screens.cs`, `Particles.cs`). `Host.cs` is the loop: time passes only while a command runs, by the mods' clock too (`Clock.cs`). A joined player is a second process (`Guest.cs`) that ticks when the server does, with the game's own replication over `Network*.cs`.
 
 - A difference from the game is a bug: fix the cause for every mod, never a special case for one.
 - Never make the engine own, unlock or skip what the game checks for (DLC, skins, developer keys, Steam).
 - Where it stands: `output.txt` and `game.log` in `out/sim/<mod>-<hash>/`, a player's in `players/` there. A hang: `dotnet-stack report -p <pid>`.
+
+## Game updates
+
+The engine is built with the game's private members, so an update can break it. `setk update help` says what happens then and how to repair it. What keeps it going:
+
+- `Changes.cs` finds what is gone or new, and writes an engine that does without it. It and `Program.cs` may not use the game's types.
+- A patch that no longer fits is skipped, and so is a bridge command that no longer compiles: both are named in `output.txt`. Do not make one depend on another.
+- Tests run on the newest game only, by the user's decision: players have no other. `out/game/fitted` is the code of the last game all scenarios passed on, to build and compare with, never to run.
+- `Next.cs` makes a game update up for the selftest. When a real one breaks something in a new way, add that way.
+- New code: prefer members that mods may use, then public ones. Nothing the engine can do without may stop it: `?.` after reflection. `Idle.Of<T>` fits any version of an interface.
 
 ## The bridge
 
@@ -53,7 +64,7 @@ C# 6, and only what the game's mod whitelist allows (setk check, setk decompile 
 
 - Prefer a value to a command: `Adds("name", "explanation", read, write)` works in get, set, expect and until at once. Saved fields are readable without any code.
 - A command does one thing: `On("verb", "usage", "explanation", args => ...)`. Both texts are plain one-line strings; `setk do help` reads them from the source.
-- Say nothing on success. Fail by throwing, with what would have worked: `Close(wanted, names)`.
+- Say nothing on success. Fail by throwing, with what would have worked: `Close(wanted, names)`. What is wrong with the command itself (usage, unknown names) is a `Mistake`: `fails` never passes on one.
 - When the game does it later, hold the next command: `WaitFor(() => done, seconds, "what")` or `resumeAt = tick + n`.
 - What a command leaves behind, `clear` must undo (`Clean.cs`).
 - Helpers: `Find` (targets), `Items` (what a target holds), `Site` (places), `BlockDefinition`, `Item`, `Give`, `Number`, `Bool`, `Vector`, `Choice<T>`, `Some`, `NameOf`.

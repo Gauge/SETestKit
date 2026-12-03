@@ -18,13 +18,13 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
   click <x> <y> [button]   click in the game window
   status        what is running, which log, which world
 
-LT_MOD=local (default: this repository) | workshop (the published copy, via Mods/LT.<id>) |
-none (no mod: the control run). LT_BRIDGE=0 leaves out the bridge mod
-that setk do talks to; LT_BRIDGE_DIR uses another copy of it. LT_IDLE (30): minutes without a command after
-which a game left up is stopped. LT_SETTLE (10): seconds
-a world without the bridge gets to settle. LIVE_CONTINUE_Y (5139): the height of the menu's Continue button, in
-ten-thousandths of the screen. LT_PROFILE, LT_SOURCE, LT_SAVES and LT_OFFLINE_ID choose the save profile
-and source world. LIVE_* variables: the top of game_linux.py and game_windows.py.
+LT_MOD               local (default: this repository), workshop (the published copy) or none (no mod: the control run)
+LT_BRIDGE=0          without the mod that setk do talks to; LT_BRIDGE_DIR: another copy of it
+LT_IDLE (30)         minutes without a command after which a game left up is stopped
+LT_SETTLE (10)       seconds a world without the bridge gets to settle
+LIVE_CONTINUE_Y (5139)   the height of the menu's Continue button, in ten-thousandths of the screen
+LT_PROFILE, LT_SOURCE, LT_SAVES, LT_OFFLINE_ID   the save profile and source world
+LIVE_*               the top of game_linux.py and game_windows.py
 """
 import hashlib
 import os
@@ -567,7 +567,7 @@ class Live:
 
 
 def main(argv):
-    if not argv or argv[0] in ('help', '-h', '--help'):
+    if not argv:
         print(__doc__)
         return 0
     command, args = argv[0], argv[1:]

@@ -8,7 +8,7 @@
               fails because of it.
 4. TEST       setk test                             lint, whitelist, unit tests, all scenarios: run it after every change
               setk test <name>                      one scenario
-5. THE GAME   only for what can only be seen or heard: setk how live
+5. THE GAME   only for how things look: setk how live
 
 FIND OUT      setk how <feature>           how to test it: battery, turret, lcd, storage, multiplayer, performance, ...
               setk do help <word>          the commands and values that match; without a word, how commands are written

@@ -20,6 +20,7 @@ usage: setk <command> [args]        new here? setk guide
     new <Name> [--folder f]    a new MDK2 mod with tests and a setk.ini, beside this kit
     doctor                     what the kit needs on this machine, and what is missing
     decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
+    update                     after a game update: is the engine all right on the new game?
     workshop <id>              a Steam Workshop item's title, tags and description
     selftest                   the kit's own tests
 """
@@ -28,7 +29,7 @@ import sys
 
 from .common import Fail
 
-COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'decompile', 'workshop', 'selftest',
+COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'selftest',
                                      'guide', 'how')}
 COMMANDS['test'] = ('tests', 'main')
 COMMANDS['do'] = ('control', 'main')
@@ -43,9 +44,13 @@ def main(argv):
     if argv[0] not in COMMANDS:
         print(__doc__, file=sys.stderr)
         return 2
-    module, function = COMMANDS[argv[0]]
+    name, function = COMMANDS[argv[0]]
+    module = importlib.import_module('setkit.' + name)
+    if argv[1:2] in (['-h'], ['--help'], ['help']) and argv[0] != 'do':
+        print(module.__doc__.strip())
+        return 0
     try:
-        return getattr(importlib.import_module('setkit.' + module), function)(argv[1:])
+        return getattr(module, function)(argv[1:])
     except Fail as e:
         print('setk: %s' % e, file=sys.stderr)
         return 2

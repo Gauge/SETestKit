@@ -50,24 +50,25 @@ namespace SETestKit.Testing
         {
             for (int i = 0; i < 50; i++) work();  // compiled and its caches filled
             double least = double.MaxValue;
-            for (int i = 0; i < Rounds * (Counts ? 1 : 20); i++)
+            bool counts = Counts;   // opens this thread's counter
+            for (int i = 0; i < Rounds * (counts ? 1 : 20); i++)
             {
-                double start = Read();
+                double start = Read(counter);
                 work();
-                least = Math.Min(least, Read() - start);
+                least = Math.Min(least, Read(counter) - start);
             }
             return least;
         }
 
-        static readonly int counter = Open();
-        static bool Counts => counter >= 0;
+        [ThreadStatic] static int counter;
+        static bool Counts => (counter != 0 ? counter : counter = Open()) > 0;
         static string Unit => Counts ? "instructions" : "ns";
         static string Machine => $".NET {Environment.Version.Major} {RuntimeInformation.ProcessArchitecture}"
             + (Vector512.IsHardwareAccelerated ? " 512" : Vector256.IsHardwareAccelerated ? " 256" : "") + (Counts ? "" : " timed");
 
-        static double Read()
+        static double Read(int counter)
         {
-            if (!Counts)
+            if (counter < 0)
                 return Stopwatch.GetTimestamp() * 1e9 / Stopwatch.Frequency;
             long count = 0;
             read(counter, ref count, 8);

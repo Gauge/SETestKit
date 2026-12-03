@@ -28,9 +28,6 @@ namespace SETestKit.Testing
         {
             public IntPtr At;
             public Action<IntPtr, IntPtr> OnContact;
-            public Action<IntPtr, IntPtr> OnCollisionAdded;
-            public Action<IntPtr, IntPtr> OnCollisionRemoved;
-            public int Limit;
         }
 
         sealed class BreakOffExtension
@@ -92,7 +89,6 @@ namespace SETestKit.Testing
             public readonly Dictionary<int, Body> ByStaticHandle = new Dictionary<int, Body>();
             public readonly Dictionary<(CollidableReference, CollidableReference), (int, int)> ChildIndices = new Dictionary<(CollidableReference, CollidableReference), (int, int)>();
             public readonly List<FrameContact> FrameContacts = new List<FrameContact>();
-            public float CurrentDt = 1f / 60f;
             public bool InContactCallback;
 
             public Body FindBody(CollidableReference reference)
@@ -715,7 +711,6 @@ namespace SETestKit.Testing
             if (dt <= 0f)
                 return;
             SimulationState state = EnsureSimulation(world);
-            state.CurrentDt = dt;
             state.FrameContacts.Clear();
             state.ChildIndices.Clear();
 
@@ -1082,6 +1077,7 @@ namespace SETestKit.Testing
         }
 
         static readonly ConcurrentDictionary<IntPtr, BreakOffBatch> ActiveBreakOffBatches = new ConcurrentDictionary<IntPtr, BreakOffBatch>();
+        static readonly IntPtr BreakOffBatchHandle = Memory.New();
 
         static void DispatchBreakOffContacts(WorldState world, SimulationState state)
         {
@@ -1118,7 +1114,7 @@ namespace SETestKit.Testing
                 list.Add((value.Contact, key.Other, value.Key, value.Direction));
             }
 
-            IntPtr batchHandle = Memory.New();
+            IntPtr batchHandle = BreakOffBatchHandle;
             for (int b = 0; b < bodyOrder.Count; b++)
             {
                 Body target = bodyOrder[b];
@@ -1210,20 +1206,12 @@ namespace SETestKit.Testing
             {
                 At = Memory.New(),
                 OnContact = BindTwoPointers(onContact),
-                OnCollisionAdded = BindTwoPointers(collisionAdded),
-                OnCollisionRemoved = BindTwoPointers(collisionRemoved),
-                Limit = callbackLimit,
             };
             ContactListeners[listener.At] = listener;
             return listener.At;
         }
 
-        public static void HkContactListener_SetCallbackLimit(IntPtr instance, int value)
-        {
-            ContactListener listener;
-            if (ContactListeners.TryGetValue(instance, out listener))
-                listener.Limit = value;
-        }
+        public static void HkContactListener_SetCallbackLimit(IntPtr instance, int value) { }
 
         public static void HkEntity_SetContactListener(IntPtr instance, IntPtr listenerHandle, bool value)
         {
@@ -1240,7 +1228,6 @@ namespace SETestKit.Testing
             {
                 body.ContactListeners.Remove(listener);
             }
-            body.ContactPointCallbackEnabled = body.ContactListeners.Count > 0;
         }
 
         public static void HkCollisionEvent_GetOffsets(out int bodyPointerOffset) { bodyPointerOffset = 0; }

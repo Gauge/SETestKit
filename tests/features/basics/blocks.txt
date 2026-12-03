@@ -7,5 +7,8 @@ expect a/Battery[0] enabled=true
 expect a/Battery[1] enabled=false working=false within=2
 press a/Battery[1] OnOff_On
 expect a/Battery[1] enabled=true
+expect a/Battery[-1] count=0
+set a/Battery[0] name="=Foo 2"
+expect "a/=Foo" exists=false
 remove a
 expect a exists=false within=2

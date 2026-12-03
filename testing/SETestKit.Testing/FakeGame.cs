@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Xml.Serialization;
 using ProtoBuf.Meta;
@@ -124,7 +125,6 @@ namespace SETestKit.Testing
                 .Returns("get_MultiplayerActive", true)
                 .Returns("get_MyId", myId)
                 .Returns("get_ServerId", serverId)
-                .On("IsServerPlayer", a => isServer)
                 .On("RegisterSecureMessageHandler", a => { Add(secureHandlers, a); return null; })
                 .On("UnregisterSecureMessageHandler", a => { Remove(secureHandlers, a); return null; })
                 .On("RegisterMessageHandler", a => { Add(legacyHandlers, a); return null; })
@@ -191,7 +191,7 @@ namespace SETestKit.Testing
         void Run(object[] a)
         {
             Action work = a.Length > 0 ? a[0] as Action : null;
-            Action callback = a.Length > 1 ? a[1] as Action : null;
+            Action callback = a.Skip(1).OfType<Action>().FirstOrDefault();
             if (work == null) throw new NotImplementedException("Parallel: only Action overloads are faked; add an On(...) for this one");
             Action both = () => { work(); callback?.Invoke(); };
             if (DeferBackground) Background.Enqueue(both); else both();

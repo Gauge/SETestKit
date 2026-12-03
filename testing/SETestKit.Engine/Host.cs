@@ -183,11 +183,10 @@ namespace SETestKit.Testing
                     Hands.Both.AddChar(letter);
             else if (words[0] == "click")
                 Hands.Both.Click(int.Parse(rest[0]), int.Parse(rest[1]), int.Parse(rest[2]));
-            else
-            {
-                Hands.Both.Press(rest[0]);
+            else if (Hands.Both.Press(rest[0]))
                 time = Math.Max(1, int.Parse(rest[1]) * 60 / 1000);
-            }
+            else
+                File.WriteAllText(Path.Combine(data, "refused.txt"), "no such key: " + rest[0]);
             return time + 2;
         }
 

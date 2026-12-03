@@ -63,19 +63,20 @@ namespace SETestKit.Testing
         /// <summary>Carries messages, and runs InvokeOnGameThread work, until nothing is left. Returns how many arrived.</summary>
         public int Deliver(int limit = 10000)
         {
-            int carried = 0;
+            int carried = 0, arrived = 0;
             do
             {
                 while (wire.Count > 0)
                 {
                     if (++carried > limit)
                         throw new InvalidOperationException($"still sending after {limit} messages: machines are answering each other forever (channel {wire.Peek().Message.Channel})");
-                    Arrive(wire.Dequeue());
+                    if (Arrive(wire.Dequeue()))
+                        arrived++;
                 }
                 foreach (var machine in Machines) machine.Inside(machine.Game.Pump);
             }
             while (wire.Count > 0);
-            return carried;
+            return arrived;
         }
 
         public void Dispose() { wire.Clear(); players.Clear(); }
@@ -102,23 +103,26 @@ namespace SETestKit.Testing
                 wire.Enqueue(new Packet(from, to, message with { Data = (byte[])message.Data.Clone() }));
         }
 
-        void Arrive(Packet packet)
+        bool Arrive(Packet packet)
         {
             var (from, to, message) = packet;
+            bool meant = message.Via != "to" || message.To == to.Id;
             if (to != Server)
             {
-                if (players.Contains(to) && (message.Via != "to" || message.To == to.Id))
+                meant &= players.Contains(to);
+                if (meant)
                     to.Receive(message, Server.Id, true);
-                return;
+                return meant;
             }
             if (!players.Contains(from))
-                return;
-            if (message.Via != "to" || message.To == Server.Id)
+                return false;
+            if (meant)
                 Server.Receive(message, from.Id, false);
             if (message.Via == "others")
                 players.Where(p => p != from).ToList().ForEach(p => Post(Server, p, message));
             else if (message.Via == "to")
                 Post(Server, from, message);
+            return meant;
         }
     }
 }

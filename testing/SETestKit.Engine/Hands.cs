@@ -15,14 +15,17 @@ namespace SETestKit.Testing
         {
             { "ctrl", new[] { MyKeys.LeftControl, MyKeys.Control } }, { "shift", new[] { MyKeys.LeftShift, MyKeys.Shift } },
             { "alt", new[] { MyKeys.LeftAlt, MyKeys.Alt } }, { "Return", new[] { MyKeys.Enter } }, { "BackSpace", new[] { MyKeys.Back } },
+            { "esc", new[] { MyKeys.Escape } }, { "slash", new[] { MyKeys.OemQuestion } }, { "equal", new[] { MyKeys.OemPlus } },
+            { "minus", new[] { MyKeys.OemMinus } }, { "period", new[] { MyKeys.OemPeriod } }, { "comma", new[] { MyKeys.OemComma } },
+            { "prior", new[] { MyKeys.PageUp } }, { "page_up", new[] { MyKeys.PageUp } }, { "next", new[] { MyKeys.PageDown } }, { "page_down", new[] { MyKeys.PageDown } },
         };
 
         readonly HashSet<MyKeys> down = new HashSet<MyKeys>();
         readonly List<char> typed = new List<char>();
         MyMouseState mouse;
 
-        /// <summary>chord: keys joined by +, named as setk live key names them.</summary>
-        internal void Press(string chord)
+        /// <summary>chord: keys joined by +, named as setk live key names them. False when there is no such key.</summary>
+        internal bool Press(string chord)
         {
             foreach (string name in chord.Split('+'))
             {
@@ -33,8 +36,9 @@ namespace SETestKit.Testing
                 else if (Enum.TryParse(name.Length == 1 && char.IsDigit(name[0]) ? "D" + name : name, true, out key))
                     down.Add(key);
                 else
-                    throw new ArgumentException("no key " + name);
+                    return false;
             }
+            return true;
         }
 
         internal void Click(int x, int y, int button)

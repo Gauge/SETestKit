@@ -44,7 +44,6 @@ namespace SETestKit.Testing
         internal static ulong UserId = Engine.PlayerId;
         internal static string UserName = "Player";
         internal static ulong ServerId = Engine.PlayerId;
-        internal static int Port;
         internal static bool ServerAlive = true;
         internal static long ServerSimTicks;
 
@@ -84,6 +83,7 @@ namespace SETestKit.Testing
             internal BinaryWriter Writer;
             internal readonly object WriteLock = new object();
             internal volatile bool Alive = true;
+            internal volatile bool Stopped;
             internal volatile bool Busy = true;
             internal volatile bool InLobby;
             internal readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
@@ -117,7 +117,7 @@ namespace SETestKit.Testing
 
         // ---- Server hub -------------------------------------------------------------------------
 
-        internal static int StartServer(bool dedicated, string portFile)
+        internal static void StartServer(bool dedicated, string portFile)
         {
             Stop();
             Active = true;
@@ -138,12 +138,10 @@ namespace SETestKit.Testing
 
             listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
-            Port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            File.WriteAllText(portFile, (dedicated ? "dedicated " : "hosted ") + Port);
+            File.WriteAllText(portFile, (dedicated ? "dedicated " : "hosted ") + ((IPEndPoint)listener.LocalEndpoint).Port);
 
             var accept = new Thread(AcceptLoop) { IsBackground = true, Name = "NetHubAccept" };
             accept.Start();
-            return Port;
         }
 
         internal static bool HasWork()
@@ -178,7 +176,11 @@ namespace SETestKit.Testing
             foreach (PeerLink peer in active)
             {
                 peer.Done.Reset();
-                SendFrame(peer, Tag.Step, w => w.Write(simTicks));
+                SendFrame(peer, Tag.Step, w =>
+                {
+                    w.Write(simTicks);
+                    w.Write(Clock.UtcNow.Ticks);
+                });
             }
             foreach (PeerLink peer in active)
             {
@@ -254,7 +256,7 @@ namespace SETestKit.Testing
             catch (ObjectDisposedException) { }
             finally
             {
-                if (peer != null)
+                if (peer != null && !peer.Stopped)
                 {
                     peer.Alive = false;
                     peer.Busy = false;
@@ -454,7 +456,6 @@ namespace SETestKit.Testing
             ServerSimTicks = 0;
             clientStep.Reset();
             leaving = false;
-            Port = port;
             Peer.Reset();
 
             clientSocket = new TcpClient();
@@ -601,8 +602,8 @@ namespace SETestKit.Testing
                 }
                 case Tag.Step:
                 {
-                    if (body.Length >= 8)
-                        ServerSimTicks = BitConverter.ToInt64(body, 0);
+                    ServerSimTicks = BitConverter.ToInt64(body, 0);
+                    Clock.Follow(new DateTime(BitConverter.ToInt64(body, 8), DateTimeKind.Utc));
                     clientStep.Set();
                     break;
                 }
@@ -676,6 +677,7 @@ namespace SETestKit.Testing
             {
                 foreach (PeerLink peer in peers)
                 {
+                    peer.Stopped = true;
                     peer.Alive = false;
                     peer.Done.Set();
                     try { peer.Socket.Close(); } catch { }
@@ -685,6 +687,10 @@ namespace SETestKit.Testing
             try { clientSocket?.Close(); } catch { }
             clientSocket = null;
             clientOut = null;
+            Callbacks.Clear();
+            drainTicks = 0;
+            pendingLobbyJoin = null;
+            pendingServerConnect = null;
         }
 
         // ---- Framing helpers --------------------------------------------------------------------

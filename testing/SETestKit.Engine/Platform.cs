@@ -7,7 +7,7 @@ using VRage.FileSystem;
 
 namespace SETestKit.Testing
 {
-    /// <summary>Any interface of the game, doing nothing: results are 0, "" or another one of these. Set(...) overrides members.</summary>
+    /// <summary>Any interface of the game, doing nothing: results are 0, "" or another one of these. Of(...) overrides members.</summary>
     public class Idle : DispatchProxy
     {
         static readonly MethodInfo Creator = typeof(DispatchProxy).GetMethods().First(m => m.Name == "Create" && m.GetGenericArguments().Length == 2);

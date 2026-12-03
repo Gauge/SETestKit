@@ -5,8 +5,8 @@
 Time passes only while a command runs, far faster than in the game. setk do starts it by itself; with setk live up it
 talks to the real game instead. Each mod has its own: several can run at once, beside the game too.
 
-What it cannot do: pictures and sound. Scenarios with shot or looks, or that say "# needs the game", are left to
-setk live test.
+It makes no pictures, but knows which sounds play, what LCDs show, and what glows (setk how sound). Scenarios with shot or
+looks, or that say "# needs the game", are left to setk live test.
 
 SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
 """
@@ -19,33 +19,14 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import control, world
-from .common import KIT, WINDOWS, Context, Fail, _lock, alone, build_errors, dotnet_build, link_folder, niceness, read_text, remove, write_text
+from . import control, update, world
+from .common import KIT, WINDOWS, Context, Fail, _lock, alone, link_folder, niceness, read_text, remove, write_text
 from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
 
 COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy', 'say', 'key', 'click')
 GROUND = 61996.8    # metres from the planet's centre to the ground where the player stands
 USER = '76561190000000001'    # the engine's player: the game keeps a world, and what mods write in it, in a folder of that name
-PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
-
-
-def newest(bin64):
-    """When the engine's code or the game last changed."""
-    parts = [p for d in ('SETestKit.Engine', 'SETestKit.Sim') for p in (KIT / 'testing' / d).glob('*.cs*')]
-    return max(p.stat().st_mtime for p in parts + [KIT / 'testing' / 'SETestKit.props', Path(bin64) / 'Sandbox.Game.dll'])
-
-
-def program(bin64):
-    """The engine's program, built when it or the game changed."""
-    made = PROGRAM / 'bin' / 'Debug' / 'net9.0' / 'SETestKit.Sim.dll'
-    with alone(KIT / 'out' / 'sim' / 'build', 'building the engine'):
-        if not made.is_file() or made.stat().st_mtime < newest(bin64):
-            code, out = dotnet_build(PROGRAM, env={'SETK_BIN64': str(bin64)})
-            if code:
-                raise Fail('the engine did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
-            os.utime(made)
-    return made
 
 
 class Engine(Game):
@@ -53,13 +34,13 @@ class Engine(Game):
     low = True
 
     def __init__(self, ctx, player=''):
-        self.bin64 = Path(ctx.bin64)
+        self.ctx, self.bin64 = ctx, Path(ctx.bin64)
         self.library = self.bin64.parents[2]
         home = KIT / 'out' / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
         self.mods = home / 'Mods'
         self.mods.mkdir(parents=True, exist_ok=True)
         self.roaming = self.state = home / 'players' / player if player else home
-        self.alive, self.pid, self.port = self.roaming / 'alive', self.roaming / 'pid', self.roaming / 'port'
+        self.alive, self.pid, self.port, self.made = (self.roaming / name for name in ('alive', 'pid', 'port', 'made'))
 
     def running(self):
         """The engine holds a lock on a file for as long as it lives."""
@@ -77,16 +58,24 @@ class Engine(Game):
         """The engine writes it, with the port players join at."""
         return read_text(self.port).split()[0] if self.running() and self.port.is_file() else 'offline'
 
+    def version(self):
+        """Of the kit's engine and the game."""
+        return '%s %s %s' % (update.sources(), update.game(self.bin64), update.state(self.bin64).get('use'))
+
     def start(self, *arguments):
+        program, note = update.settle(self.ctx)
+        if note and '--client' not in arguments:
+            print(note)
         prefix, flags = niceness(env('SETK_NICE', '10'))
         detached = {'creationflags': flags | 0x00000208} if WINDOWS else {'start_new_session': True}
         self.roaming.mkdir(parents=True, exist_ok=True)
         for old in (self.newest_log(), self.roaming / 'paused.txt', self.port):
             remove(old)
         with open(self.roaming / 'output.txt', 'wb') as out:
-            started = subprocess.Popen(prefix + ['dotnet', str(program(self.bin64)), str(self.roaming), *map(str, arguments)], cwd=str(self.roaming),
+            started = subprocess.Popen(prefix + ['dotnet', str(program), str(self.roaming), *map(str, arguments)], cwd=str(self.roaming),
                                        env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdin=subprocess.DEVNULL, stdout=out, stderr=out, **detached)
         self.pid.write_text(str(started.pid), encoding='utf-8')
+        write_text(self.made, self.version())
         while not self.running():
             if started.poll() is not None:
                 raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:])
@@ -117,8 +106,14 @@ class Engine(Game):
         (self.roaming / 'input.tmp').replace(place)
         while place.is_file():
             if not self.running():
+                remove(place)
                 raise Fail('the engine stopped during: %s' % text)
             time.sleep(.01)
+        refused = self.roaming / 'refused.txt'
+        if refused.is_file():
+            said = read_text(refused)
+            remove(refused)
+            raise Fail(said)
 
     def key(self, chord, hold=200): self.use('key %s %s' % (chord, hold))
     def type(self, text): self.use('type ' + text)
@@ -247,12 +242,12 @@ class Sim(Live):
         return late and 'the mod or the engine is in an endless loop'
 
     def sources(self):
-        return '%s %s' % (super().sources(), newest(self.game.bin64))
+        return '%s %s' % (super().sources(), self.game.version())
 
     @staticmethod
     def old(engine):
-        """Whether the kit's engine changed since this one started."""
-        return newest(engine.bin64) > engine.pid.stat().st_mtime
+        """Whether the kit's engine or the game changed since this one started."""
+        return not engine.made.is_file() or read_text(engine.made) != engine.version()
 
     def reload(self):
         if self.game.running() and self.old(self.game):
@@ -308,6 +303,7 @@ class Sim(Live):
             print('already up')
             return
         begun = time.time()
+        update.settle(self.ctx)     # before deploy notes what it loads
         self.link_dependencies()
         if self.world.is_dir():
             world.set_mods(self.world, self.world_mods())
@@ -337,7 +333,7 @@ def needs_engine(file):
 
 
 def main(argv):
-    if not argv or argv[0] in ('help', '-h', '--help'):
+    if not argv:
         print(__doc__)
         return 0
     if argv[0] == 'do':

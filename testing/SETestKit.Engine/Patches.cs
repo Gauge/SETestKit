@@ -37,7 +37,10 @@ namespace SETestKit.Testing
         internal static void Apply()
         {
             Assembly.Load("SixLabors.ImageSharp");      // Harmony finds types by name only in what is loaded
-            new Harmony("SETestKit").PatchAll(typeof(Patches).Assembly);
+            var harmony = new Harmony("SETestKit");
+            foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(Patches).Assembly))
+                try { harmony.CreateClassProcessor(type).Patch(); }
+                catch (Exception e) { Console.WriteLine("SETestKit: the patch " + type.FullName + " does not fit this game: " + (e.InnerException ?? e).Message); }
         }
 
         /// <summary>.NET refuses characters and names that the game writes: the .NET Framework did not check them.</summary>
@@ -133,6 +136,13 @@ namespace SETestKit.Testing
                 __result = __instance.GetValueForPositionCacheless(face, ref texcoord, out localNormal) + __instance.Radius;
                 return false;
             }
+        }
+
+        /// <summary>For the menu that Escape opens.</summary>
+        [HarmonyPatch(typeof(Sandbox.Game.Screens.Helpers.MyGuiControlNews), "DownloadNews")]
+        static class NoNews
+        {
+            static bool Prefix() { return false; }
         }
 
         /// <summary>There is no main menu, and main-menu preloading would bypass the base-game definition cache on reload.</summary>

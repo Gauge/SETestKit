@@ -342,7 +342,7 @@ namespace SETestKit.Testing
         public void EnableHeartbeats(bool enable) { }
         public void BrowserUpdateUserData(ulong userId, string playerName, int score) { }
         public bool RequestGroupStatus(ulong userId, ulong groupId) { return false; }
-        public bool UserHasLicenseForApp(ulong steamId, uint appId) { return true; }
+        public bool UserHasLicenseForApp(ulong steamId, uint appId) { return false; }
         public bool WaitStart(int timeOut) { return true; }
         public void SetServerModTemporaryDirectory() { }
         public void SetGameReady(bool state) { }

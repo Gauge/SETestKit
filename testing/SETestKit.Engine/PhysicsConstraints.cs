@@ -510,7 +510,7 @@ namespace SETestKit.Testing
 
                 Quaternion basisA = BuildTwistBasis(axisA, prismatic.AxisAPerp);
                 Quaternion basisB = BuildTwistBasis(SafeNormalize(prismatic.AxisB, Vector3.Up), prismatic.AxisBPerp);
-                Quaternion relRot = Quaternion.Normalize(Quaternion.Conjugate(basisB) * basisA);
+                Quaternion relRot = Quaternion.Normalize(basisA * Quaternion.Conjugate(basisB));
                 var angLock = new AngularServo
                 {
                     TargetRelativeRotationLocalA = ToNum(relRot),

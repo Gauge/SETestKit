@@ -10,8 +10,8 @@ expect pbg/ProgrammableBlock pb.errors=true
 set pbg/ProgrammableBlock "pb.code=public void Main(string a) { var p = Me.GetProperty(a); Me.CustomData = p == null ? a : p.Id; Storage = a; }"
 expect pbg/ProgrammableBlock pb.errors=false
 
-pb pbg/ProgrammableBlock ping42
+invoke pbg/ProgrammableBlock ping42
 expect pbg/ProgrammableBlock data=ping42 pb.storage=ping42
 
-pb pbg/ProgrammableBlock OnOff
+invoke pbg/ProgrammableBlock OnOff
 expect pbg/ProgrammableBlock data=OnOff pb.storage=OnOff

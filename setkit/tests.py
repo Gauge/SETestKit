@@ -73,9 +73,6 @@ def unit(ctx, arguments):
 
 
 def main(argv):
-    if argv and argv[0] in ('help', '-h', '--help'):
-        print(__doc__)
-        return 0
     ctx = Context().need_mod()
     options = [a for a in argv if a.startswith('-')]
     if options and not ctx.cfg('tests', 'command'):

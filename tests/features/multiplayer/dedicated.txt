@@ -8,3 +8,7 @@ set base/Battery ChargeMode=2
 client expect base/Battery ChargeMode=2 within=5
 client set base/Battery ChargeMode=1
 expect base/Battery ChargeMode=1 within=5
+expect client0 exists=false
+expect client faction=none
+set client balance=7777
+expect client balance=7777 within=5

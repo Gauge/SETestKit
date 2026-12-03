@@ -44,8 +44,6 @@ namespace SETestKit.Testing
             sealed class TypeInfo
             {
                 public string Name;
-                public int Parent;
-                public FieldInfo[] OwnFields;
                 public FieldInfo[] AllFields;
             }
 
@@ -419,7 +417,7 @@ namespace SETestKit.Testing
                 if (parent > 0 && parent < types.Count)
                     all.AddRange(types[parent].AllFields);
                 all.AddRange(own);
-                var info = new TypeInfo { Name = name, Parent = parent, OwnFields = own, AllFields = all.ToArray() };
+                var info = new TypeInfo { Name = name, AllFields = all.ToArray() };
                 types.Add(info);
                 typesByName[name] = info;
             }

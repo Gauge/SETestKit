@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using SETestKit.Testing;
 
 namespace SETestKit.Tests
@@ -14,6 +15,11 @@ namespace SETestKit.Tests
             double a = Cost.Of(() => Work(10000)), b = Cost.Of(() => Work(10000)), more = Cost.Of(() => Work(11000));
             Assert.InRange(b / a, 0.99, 1.01);
             Assert.InRange(more / a, 1.08, 1.12);
+            double other = 0;
+            var thread = new Thread(() => other = Cost.Of(() => Work(10000)));
+            thread.Start();
+            thread.Join();
+            Assert.InRange(other / a, 0.99, 1.01);
         }
     }
 }

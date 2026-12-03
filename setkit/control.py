@@ -35,7 +35,7 @@ from . import steps
 from .common import KIT, Context, Fail, alone, read_text, remove, write_text
 from .live import Live
 
-BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
+BLUEPRINT = re.compile(r'^\s*(spawn|project)\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
 CLIENT = re.compile(r'^\s*client(\d*)\s+(\S.*)$', re.I)
 OUTSIDE = {'reload', 'upgrade', 'leave', *steps.STEPS}    # not the bridge's
 
@@ -88,11 +88,13 @@ class Control:
         self.frozen = False
 
     def blueprint(self, line, storage):
-        """Hands the bridge the blueprint a spawn names: a file, or one of the player's. Else it is a prefab."""
+        """Hands the bridge the blueprint a spawn or project names: a file, or one of the player's. Else it is a prefab."""
         m = BLUEPRINT.match(line)
         if not m:
             return line
-        name, source, rest = m.group(1), m.group(2).strip('"'), m.group(3)
+        verb, name, source, rest = m.group(1), m.group(2), m.group(3).strip('"'), m.group(4)
+        if verb.lower() == 'project' and source.lower() == 'build':
+            return line
         files = [self.live.ctx.path(source)] if source.lower().endswith('.sbc') else [
             p / 'bp.sbc' for p in sorted((self.live.game.roaming / 'Blueprints').glob('*/*')) if p.name.lower() == source.lower()]
         found = next((f for f in files if f.is_file()), None)
@@ -102,7 +104,7 @@ class Control:
             return line
         short = re.sub(r'[^\w-]', '_', Path(source).stem)
         shutil.copyfile(found, storage / ('bp-%s.sbc' % short))
-        return 'spawn %s %s%s' % (name, short, rest)
+        return '%s %s %s%s' % (verb, name, short, rest)
 
     @staticmethod
     def patience(lines):

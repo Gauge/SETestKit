@@ -7,8 +7,15 @@ expect world events=none
 modmsg 424242 hello_mod
 expect world events~modmsg:424242:hello_mod
 
+watch modmsg 9007199254740993
+modmsg 9007199254740993 hello_64
+expect world events~modmsg:9007199254740993:hello_64
+
 netmsg 42421 hello_srv server
 expect world events~hello_srv within=2
+
+netmsg 42421 hello raw world server
+expect world events~"hello raw world" within=2
 
 netmsg 42421 hello_self self
 expect world events~hello_self within=2

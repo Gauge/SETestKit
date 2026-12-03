@@ -46,12 +46,18 @@ namespace SETestKitBridge
 			});
 			On("remove", "remove <target> ...", "deletes grids, blocks or characters", args =>
 			{
-				Target first = Find(args[0]);
+				args.Need(1);
 				foreach (string name in args.Words)
 					Remove(Find(name));
 			});
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
+				pilotTick = null;
+				StopWatching();
+				watched.Clear();
+				eventRecording.Clear();
+				eventLogs.Clear();
+				RemoveTriggers();
 				foreach (string name in new List<string>(named.Keys))
 					Discard(name);
 				RemoveNew();
@@ -76,7 +82,7 @@ namespace SETestKitBridge
 				foreach (string change in args.From(1))
 					fields[change.Substring(0, Math.Max(0, change.IndexOf('=')))] = change.Substring(change.IndexOf('=') + 1);
 				if (fields.Count == 0 || fields.ContainsKey(""))
-					throw new Exception("usage: rebuild <blocks> <saved field>=<new> ...");
+					throw new Mistake("usage: rebuild <blocks> <saved field>=<new> ...");
 				Target target = Find(args[0]);
 				if (target.Blocks == null)
 					throw new Exception("name the blocks: " + args[0] + "/<block>");
@@ -84,7 +90,7 @@ namespace SETestKitBridge
 					Rebuild(block, fields);
 			});
 			On("press", "press <blocks> <action or button>", "a toolbar action or a terminal button, the mod's own included. A hidden or greyed-out button fails", args => Press(Find(args[0]), args[1]));
-			On("move", "move <target> <place>", "teleports a grid or the player", args => Move(Find(args[0]), args[1]));
+			On("move", "move <target> <place>", "teleports a grid, which keeps facing as it did, or the player", args => Move(Find(args[0]), args[1]));
 			On("mark", "mark <name> <place>", "remembers a place and the way it faces. It is then a place like any other, so start+0,0,-1000 is 1000 m ahead of it", args =>
 				marks[args[0]] = Site(args[1], 0, false));
 			Adds("distance:", "metres from a place: distance:start, distance:rover, distance:start+0,0,-1000", (item, place) =>
@@ -94,10 +100,18 @@ namespace SETestKitBridge
 			});
 			On("pin", "pin <target>", "holds it in place: forces act on it but do not move it", args =>
 			{
-				IMyEntity held = Find(args[0]).Entity;
-				pinned[held] = held.WorldMatrix;
+				Target target = Find(args[0]);
+				if (target.Blocks != null || target.Entity == null)
+					throw new Exception("only grids and characters can be pinned");
+				pinned[target.Entity] = target.Entity.WorldMatrix;
 			});
-			On("unpin", "unpin <target>", "lets it move again", args => pinned.Remove(Find(args[0]).Entity));
+			On("unpin", "unpin <target>", "lets it move again", args =>
+			{
+				Target target = Find(args[0]);
+				if (target.Blocks != null || target.Entity == null)
+					throw new Exception("only grids and characters can be unpinned");
+				pinned.Remove(target.Entity);
+			});
 			On("damage", "damage <target> <amount> [type=Bullet]", "damages blocks or a character", args =>
 			{
 				string type = args.Option("type", "Bullet");
@@ -112,9 +126,14 @@ namespace SETestKitBridge
 			});
 
 			// check
-			On("expect", "expect <target> <value>=<wanted> ... [within=5]", "passes or fails, and carries on. Also != < <= > >= ~ (contains) !~, and a name alone for true; exists and count= work on any target", args => Expect(false, args));
+			On("expect", "expect <target> <value>=<wanted> ... [within=0]", "passes or fails, and carries on. Also != < <= > >= ~ (contains) !~, and a name alone for true; exists and count= work on any target", args => Expect(false, args));
 			On("until", "until <target> <value>=<wanted> ... [within=60]", "waits for it; what follows is not run if it never happens", args => Expect(true, args));
-			On("fails", "fails <command>", "passes when the game or the mod refuses that command, such as press on a greyed-out button. A name that does not exist is not refused: it is an error", args => Fails(current.Text.Substring(6)));
+			On("fails", "fails <command>", "passes when the game or the mod refuses that command, such as press on a greyed-out button. A name that does not exist is not refused: it is an error", args =>
+			{
+				if (current.Text.Length <= 6)
+					throw new Mistake("usage: fails <command>");
+				Fails(current.Text.Substring(6));
+			});
 
 			// time
 			On("wait", "wait <seconds>", "game seconds", args => { resumeAt = tick + (int)(Seconds(args[0]) * Hz); });
@@ -186,9 +205,10 @@ namespace SETestKitBridge
 			if (item is MyDefinitionBase)
 				return " " + Short(((MyDefinitionBase)item).Id) + " mod=" + DefinitionValue((MyDefinitionBase)item, "mod");
 			var block = item as IMySlimBlock;
-			string[] names = block == null
-				? (item is IMyCharacter ? new[] { "pos", "health", "oxygen", "energy", "items" } : new[] { "name", "blocks", "mass", "speed", "static", "pos" })
-				: new[] { "type", "subtype" };
+			string[] names = block != null ? new[] { "type", "subtype" }
+				: item is IMyCharacter ? new[] { "pos", "health", "oxygen", "energy", "items" }
+				: item is IMyCubeGrid ? new[] { "name", "blocks", "mass", "speed", "static", "pos" }
+				: new[] { "name", "id", "pos" };
 			string text = "";
 			foreach (string name in names)
 				text += " " + name + "=" + Text_(ReadValue(item, name));
@@ -293,7 +313,7 @@ namespace SETestKitBridge
 			{
 				var slim = item as IMySlimBlock;
 				var block = slim == null ? null : slim.FatBlock as IMyTerminalBlock;
-				if (block != null && PlayerAlive() && !Terminal.Shown.ContainsKey(block.EntityId))
+				if (block != null && PlayerAlive() && !Terminal.Known(block))
 					throw new Terminal.NeverOpened(block, "");
 				Listed("more values", new List<string>(values.Keys), word);
 				Listed("values", new List<string>((slim != null ? BlockValues : item is IMyEntity ? EntityValues : "").Split(' ')), word);
@@ -368,7 +388,7 @@ namespace SETestKitBridge
 
 		void Move(Target target, string place)
 		{
-			if (target.Blocks != null)
+			if (target.Blocks != null || target.Entity == null)
 				throw new Exception("only whole grids and characters move");
 			MatrixD to = Site(place, target.Entity.WorldVolume.Radius, true);
 			target.Entity.Teleport(to);
@@ -394,11 +414,16 @@ namespace SETestKitBridge
 		{
 			if (Same(name, "player"))
 			{
-				MyAPIGateway.Session.SetCameraController(VRage.Game.MyCameraControllerEnum.Entity, MyAPIGateway.Session.Player.Character);
+				IMyPlayer player = MyAPIGateway.Session.Player;
+				if (player == null || player.Character == null)
+					throw new Exception("the player has no character");
+				MyAPIGateway.Session.SetCameraController(VRage.Game.MyCameraControllerEnum.Entity, player.Character);
 				return;
 			}
 			Target target = Find(name);
 			IMyEntity entity = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock : target.Entity;
+			if (entity == null)
+				throw new Exception("'" + name + "' cannot be viewed");
 			Vector3D center = entity.WorldAABB.Center;
 			MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(center);
 			Vector3D up = planet != null ? Vector3D.Normalize(center - planet.PositionComp.GetPosition()) : entity.WorldMatrix.Up;

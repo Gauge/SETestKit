@@ -67,3 +67,10 @@ remove box
 until box exists=false within=2
 voxel revert hole+0,-18,0 radius=24
 remove hole
+
+# A character dropped above the planet enters Falling and returns to Standing on landing
+move player ground+0,15,0
+set player jetpack=false
+until player movement=Falling within=3
+until player movement=Standing within=8
+set player jetpack=true

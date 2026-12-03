@@ -12,3 +12,8 @@ expect g/Light Radius=12 Intensity=4
 expect g/LCD screen.text!=Hello
 set g/LCD screen.text=Hello
 expect g/LCD screen.text=Hello
+remove target
+build cargo LargeBlockArmorBlock*5@0,3,0 LargeBlockLargeContainer@4,0,0 at=g/Camera+-12.5,-2.5,-15 station noplate
+until g/Camera scanrange>25 within=5
+invoke g/Camera 25
+expect g/Camera raycast~Grid

@@ -335,7 +335,7 @@ namespace SETestKitBridge
 			MyAPIGateway.Players.GetAllIdentites(identities, i => Same(i.DisplayName, text));
 			if (identities.Count > 0)
 				return identities[0].IdentityId;
-			throw new Exception("no owner '" + text + "': player, nobody, pirate, a faction tag, a player's name or an identity id");
+			throw new Mistake("no owner '" + text + "': player, nobody, pirate, a faction tag, a player's name or an identity id");
 		}
 
 		/// <summary>owner[,share]: who it belongs to and who may use it (All, Faction, None). Without a share, as it was.</summary>
@@ -408,7 +408,10 @@ namespace SETestKitBridge
 				if (!marks.TryGetValue(name, out m))
 				{
 					Target target = Find(name);
-					m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
+					IMyEntity entity = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock : target.Entity;
+					if (entity == null)
+						throw new Exception("'" + name + "' has no position");
+					m = entity.WorldMatrix;
 				}
 				if (plus >= 0)
 					offset = Vector(at.Substring(plus + 1));
