@@ -92,7 +92,13 @@ namespace SETestKit.Testing
             path = Find(path);
             if (mode == FileMode.Open && !File.Exists(path))
                 return null;
-            try { return File.Open(path, mode, access, share); }
+            try
+            {
+                // In one piece: the game relies on reads that never return less than it asked for.
+                if (mode == FileMode.Open && access == FileAccess.Read)
+                    return new MemoryStream(File.ReadAllBytes(path), false);
+                return File.Open(path, mode, access, share);
+            }
             catch (Exception) { return null; }
         }
 
