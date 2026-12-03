@@ -5,7 +5,7 @@ folder names, in order), turns spectator on and autosave off, applies session se
 source world lacks them), and copies extra files in, such as a mod's config under Storage/.
 
 A grids file defines grids(kit), returning the test grids built with kit.grid(...) and kit.block(...):
-see the Kit class below and the README. Entity ids are drawn from a fixed seed, so a world is the same
+see the Kit class below. Entity ids are drawn from a fixed seed, so a world is the same
 every time it is built, on every system.
 """
 import importlib.util

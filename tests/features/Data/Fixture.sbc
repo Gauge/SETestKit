@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The game's own definitions, with plants that grow fast, and station services that work outside a station. -->
+<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<EntityComponents>
+		<EntityComponent xsi:type="MyObjectBuilder_FarmPlotLogicDefinition">
+			<Id>
+				<TypeId>FarmPlotLogic</TypeId>
+				<SubtypeId>Default</SubtypeId>
+			</Id>
+			<PowerConsumption>0.02</PowerConsumption>
+			<SeedsRequired>1</SeedsRequired>
+			<WhitelistedSeeds>
+				<SeedId>
+					<TypeId>SeedItem</TypeId>
+					<SubtypeId>Fruit</SubtypeId>
+				</SeedId>
+				<SeedId>
+					<TypeId>SeedItem</TypeId>
+					<SubtypeId>Grain</SubtypeId>
+				</SeedId>
+				<SeedId>
+					<TypeId>SeedItem</TypeId>
+					<SubtypeId>Mushrooms</SubtypeId>
+				</SeedId>
+				<SeedId>
+					<TypeId>SeedItem</TypeId>
+					<SubtypeId>Vegetables</SubtypeId>
+				</SeedId>
+			</WhitelistedSeeds>
+			<PlantGrowthMinutes>0.05</PlantGrowthMinutes>
+			<ItemGatherSound>PlayGatherBush</ItemGatherSound>
+			<ItemGatherParticleEffect>GatherPlant</ItemGatherParticleEffect>
+			<ResourceSinkGroup>Factory</ResourceSinkGroup>
+			<ConsumedResourceId>
+				<TypeId>GasProperties</TypeId>
+				<SubtypeId>Water</SubtypeId>
+			</ConsumedResourceId>
+			<DamagePerMinuteWithoutWater>10</DamagePerMinuteWithoutWater>
+			<HealthLossPerThreeSecondsInExtremeTemp>50</HealthLossPerThreeSecondsInExtremeTemp>
+			<ParticleEffectScaling>0.1</ParticleEffectScaling>
+			<ParticleEffectUpPositionShift>0.2</ParticleEffectUpPositionShift>
+			<ScaleParticleEffectByModelSize>true</ScaleParticleEffectByModelSize>
+		</EntityComponent>
+		<EntityComponent xsi:type="MyObjectBuilder_RepairServiceComponentDefinition">
+			<Id>
+				<TypeId>RepairServiceComponent</TypeId>
+				<SubtypeId>ServicesTerminal</SubtypeId>
+			</Id>
+			<BaseCostPerBlock>100</BaseCostPerBlock>
+			<FriendlyReputationDiscountMin>0.0</FriendlyReputationDiscountMin>
+			<FriendlyReputationDiscountMax>0.1</FriendlyReputationDiscountMax>
+			<WorksOutsideStation>true</WorksOutsideStation>
+		</EntityComponent>
+		<EntityComponent xsi:type="MyObjectBuilder_SalvageServiceComponentDefinition">
+			<Id>
+				<TypeId>SalvageServiceComponent</TypeId>
+				<SubtypeId>ServicesTerminal</SubtypeId>
+			</Id>
+			<WorksOutsideStation>true</WorksOutsideStation>
+		</EntityComponent>
+	</EntityComponents>
+	<SpawnGroups>
+		<!-- Empty, so the game warns about it: world def.warnings -->
+		<SpawnGroup>
+			<Id>
+				<TypeId>SpawnGroupDefinition</TypeId>
+				<SubtypeId>FixtureEmpty</SubtypeId>
+			</Id>
+			<DisplayName>FixtureEmpty</DisplayName>
+			<Frequency>0.0001</Frequency>
+			<Prefabs />
+			<Voxels />
+		</SpawnGroup>
+	</SpawnGroups>
+</Definitions>

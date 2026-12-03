@@ -1,13 +1,19 @@
 """setk init [dir] [--force]: write a setk.ini for an existing mod, guessing what it can from the
 repository: an MDK2 project (a .csproj using Mal.Mdk2, at the root or one folder down) or a plain mod
 (Data/ at the root), the Workshop id (modinfo.sbmi), a live-test probe and the test command. Review the
-result: the sections it could not guess are left commented.
+result: the sections it could not guess are left commented. Also writes, when there is none yet, a first scenario
+that builds every block of the mod, and AGENTS.md and CLAUDE.md, which tell AI about the kit.
 """
+import os
 import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
+from xml.etree import ElementTree
 
-from .common import Fail, mdk_project, read_text, write_text
+from .common import KIT, Fail, mdk_project, read_text, write_text
+from .lint import definition_id
 
 SKIP = {'bin', 'obj', 'out', '.git'}
 
@@ -37,6 +43,30 @@ def find_probe(root, project):
     return None
 
 
+def blocks(content):
+    """{cube size: [what setk do calls each block the mod defines]}"""
+    found = {}
+    for path in sorted((content / 'Data').rglob('*.sbc')):
+        try:
+            tree = ElementTree.parse(path)
+        except ElementTree.ParseError:
+            continue  # setk lint reports it
+        for el in tree.iter():
+            size, ident = el.findtext('CubeSize'), definition_id(el)
+            if size and ident and el.findtext('BlockPairName'):
+                found.setdefault(size.strip(), {})[ident[1] or ident[0] + '/'] = True
+    return {size: list(names) for size, names in found.items()}
+
+
+def first_scenario(name, content):
+    lines = ['# %s loads without errors, and each of its blocks can be built and runs.' % name, 'expect world def.errors=none']
+    for size, names in sorted(blocks(content).items()):
+        for i in range(0, len(names), 20):
+            grid = size.lower() + (str(i // 20 + 1) if i else '')
+            lines += ['build %s %s' % (grid, ' '.join('"%s"' % n if ' ' in n else n for n in names[i:i + 20])), 'expect %s exists=true' % grid]
+    return '\n'.join(lines + ['wait 3', ''])
+
+
 def main(argv):
     force = '--force' in argv
     argv = [a for a in argv if a != '--force']
@@ -57,17 +87,18 @@ def main(argv):
             workshop = (ids[0], sbmi.relative_to(root).as_posix())
             break
     probe = find_probe(root, project)
+    # Tests and tests are one folder on Windows, two on Linux.
+    tests_folder = next((p.name for p in sorted(root.iterdir()) if p.is_dir() and p.name.lower() == 'tests'), 'tests')
     if (root / 'tools/validate.py').is_file():
         tests = 'python tools/validate.py'
     elif (root / 'tools/validate.sh').is_file():
         tests = 'bash tools/validate.sh'
-    elif list(root.glob('tests/*/*.csproj')) or list(root.glob('*.sln*')):
-        tests = 'dotnet test'
     else:
-        tests = None
+        projects = sorted(root.glob(tests_folder + '/*/*Test*.csproj'))
+        tests = 'dotnet test ' + projects[0].parent.relative_to(root).as_posix() if projects else None
 
     lines = ['; setk.ini for %s, written by setk init %s. Paths are relative to this file.' % (name, time.strftime('%Y-%m-%d')),
-             "; Every key is documented in SETestKit's README.md.",
+             "; Every key: setk how setk.ini",
              '[mod]', 'name = %s' % name]
     if project:
         lines += ['project = %s              ; MDK2: setk live packs it to Mods/<project name>' % project]
@@ -79,7 +110,7 @@ def main(argv):
               "; errors = <regex for the mod's own error lines>", '',
               '[world]', 'name = %sLive' % re.sub('[^A-Za-z0-9]', '', name),
               'source = ToastyBugs             ; a save in your profile to copy the planet and player from',
-              '; grids = tests/live/grids.py   ; the test grids (README: Grids)', '; set = TrashRemovalEnabled=false', '',
+              '; grids = tests/live/grids.py   ; setk how grids.py', '; set = TrashRemovalEnabled=false', '',
               '[mods]', '; extra = OtherMod=../OtherMod  ; local mods loaded beside this one',
               '; workshop = 1234567890         ; workshop dependencies (subscribed once)', '']
     if probe:
@@ -87,14 +118,31 @@ def main(argv):
                   "mode = %s                  ; inject: into the mod's script folder; mod: a mod of its own" % probe[1],
                   'tag = %s' % (probe[2] or name + 'Probe'), 'timeout = 180']
     else:
-        lines += ['; [probe]                       ; setk live e2e needs one (README: Probes)', '; dir = tests/live/probe',
+        lines += ['; [probe]                       ; setk how probe', '; dir = tests/live/probe',
                   '; mode = inject', '; tag = %sProbe' % name]
+    if tests_folder != 'tests':
+        lines += ['', '[live]', 'scenarios = %s/live/scenarios' % tests_folder, 'commands = %s/live/commands' % tests_folder]
     lines += ['', '[tests]', 'command = %s' % tests if tests else '; command = dotnet test        ; what setk test and mutate run']
     write_text(out, '\n'.join(lines) + '\n')
+    scenarios = root / tests_folder / 'live/scenarios'
+    first = not any(scenarios.rglob('*.txt'))
+    if first:
+        content = (root / project).parent / 'Content' if project else root
+        write_text(scenarios / 'loads.txt', first_scenario(name, content if content.is_dir() else root))
+    notes = [root / 'AGENTS.md', root / 'CLAUDE.md']
+    told = not any(f.exists() for f in notes)
+    if told:
+        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it in the real game with SETestKit: run `setk guide` (or `%s guide`).\n'
+                   % (name, Path(os.path.relpath(KIT / 'setk', root)).as_posix()))
+        write_text(notes[1], '@AGENTS.md\n')
 
     print('wrote %s' % out)
     print('  ' + ('MDK2 project %s' % project if project else 'plain mod (no MDK2 project found)'))
     print('  ' + ('workshop %s' % workshop[0] if workshop else 'no workshop id (modinfo.sbmi not found)'))
     print('  ' + ('probe %s (%s, tag %s)' % probe if probe else 'no probe found'))
-    print('next: setk lint, setk check')
+    print('  ' + ('AGENTS.md and CLAUDE.md point to setk guide' if told else
+                  'add to %s: test in the game with SETestKit, run setk guide' % next(f.name for f in notes if f.exists())))
+    if shutil.which('git') and subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', 'setk.ini'], stderr=subprocess.DEVNULL).returncode == 0:
+        print('  git ignores setk.ini: add !setk.ini to .gitignore')
+    print('next: setk lint; setk check%s' % ('; setk live test (tests/live/scenarios/loads.txt)' if first else ''))
     return 0

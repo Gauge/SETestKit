@@ -6,6 +6,7 @@ set room/OxygenTank fill=50
 until room airtight.busy=false within=10
 until room/AirVent airtight=true within=10
 until room rooms>=1 within=10
+expect room airtight:1,1,1=true airtight:1,4,1=false
 # Depressurize sealed room into half-full tank (airtight room in depressurize stays Depressurizing at 0%)
 set room/AirVent Depressurize=true
 until room/AirVent vent.status=Depressurizing pressure<1 within=15

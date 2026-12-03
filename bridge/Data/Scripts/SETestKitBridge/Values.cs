@@ -7,6 +7,7 @@ using Sandbox.Game.Entities;
 using Sandbox.Game.EntityComponents;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces;
+using Sandbox.ModAPI.Interfaces.Terminal;
 using VRage;
 using VRage.Game;
 using VRage.Game.Components;
@@ -173,7 +174,7 @@ namespace SETestKitBridge
 			var names = new List<string>(known.Split(' '));
 			names.AddRange(values.Keys);
 			names.AddRange(FieldNames(Xml(SavedForm(item))));
-			throw new Exception("no value '" + name + "' on " + Label(item) + "; close to it: " + Close(name, names) + " (props lists all)");
+			throw Terminal.Unknown(TerminalBlockOf(item), "no value '" + name + "' on " + Label(item) + "; close to it: " + Close(name, names) + " (props lists all)");
 		}
 
 		static object ReadWorld(IMySession session, string name, string key)
@@ -254,7 +255,7 @@ namespace SETestKitBridge
 			{
 				ITerminalProperty property = Property(terminal, name);
 				if (property == null)
-					throw new Exception("cannot set '" + name + "' on " + NameOf(block) + "; it has " + Some(PropertyNames(terminal), 30));
+					throw Terminal.Unknown(terminal, "cannot set '" + name + "' on " + NameOf(block) + "; it has " + Some(PropertyNames(terminal), 30));
 				switch (property.TypeName)
 				{
 					case "Boolean": property.AsBool().SetValue(terminal, Bool(value)); break;
@@ -271,15 +272,20 @@ namespace SETestKitBridge
 		{
 			var properties = new List<ITerminalProperty>();
 			block.GetProperties(properties);
-			return properties.Find(p => Same(p.Id, name));
+			return properties.Find(p => Same(p.Id, name)) ?? Terminal.All(block).Find(c => Same(c.Id, name)) as ITerminalProperty;
 		}
 
 		static List<string> PropertyNames(IMyTerminalBlock block)
 		{
 			var properties = new List<ITerminalProperty>();
-			if (block != null)
-				block.GetProperties(properties);
-			return properties.ConvertAll(p => p.Id);
+			if (block == null)
+				return new List<string>();
+			block.GetProperties(properties);
+			List<string> names = properties.ConvertAll(p => p.Id);
+			foreach (IMyTerminalControl control in Terminal.All(block))
+				if (control is ITerminalProperty && !names.Contains(control.Id))
+					names.Add(control.Id);
+			return names;
 		}
 
 		// ---- conditions ----------------------------------------------------------------------------
@@ -295,7 +301,8 @@ namespace SETestKitBridge
 				if (at <= 0)
 					throw new Exception("'" + text + "' is not a condition: name=value, also != < <= > >= and ~ (contains)");
 				int length = at + 1 < text.Length && text[at + 1] == '=' && text[at] != '=' && text[at] != '~' ? 2 : 1;
-				return new Condition { Text = text, Name = text.Substring(0, at), Operator = text.Substring(at, length), Value = text.Substring(at + length) };
+				int value = at + length + (text[at] == '=' && at + 1 < text.Length && text[at + 1] == '=' ? 1 : 0); // == is =
+				return new Condition { Text = text, Name = text.Substring(0, at), Operator = text.Substring(at, length), Value = text.Substring(value) };
 			}
 
 			public bool Holds(object actual)

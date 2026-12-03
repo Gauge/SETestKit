@@ -1,0 +1,6 @@
+# Values and commands a mod adds for its own tests
+build f LargeBlockBatteryBlock
+expect f/Battery shout=BATTERY
+shout hello
+set world presses=5
+expect world presses=5

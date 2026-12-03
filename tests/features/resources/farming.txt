@@ -14,7 +14,7 @@ farm fm/FarmPlot clear
 expect fm/FarmPlot farm=empty
 # Algae farm produces under daytime sun
 set world time=12
-until fm/Algae algae.rate>0 within=10
+until fm/Algae algae.rate>0 within=30
 set world daylength=120
 # Food processor crafts MealPack_KelpCrisp from Algae
 expect fm/FoodProcessor inv:1.ConsumableItem/MealPack_KelpCrisp=0

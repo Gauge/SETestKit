@@ -1,4 +1,4 @@
-"""setk test                                        run the mod's tests ([tests] command in setk.ini)
+"""setk test [args]                                 run the mod's tests ([tests] command in setk.ini): the result, or what failed
 setk mutate <file> <find> <replace> [-- <command>]
 
 A mutation check: does the test suite notice when this code is wrong? Replaces the first exact
@@ -14,7 +14,13 @@ import shutil
 import signal
 from pathlib import Path
 
-from .common import Context, Fail, run_configured
+from .common import Context, Fail, run_configured, write_text
+
+
+# What build and test tools say whatever happens.
+CHATTER = re.compile(r'\s*($|Determining projects|All projects are|Restored |Test run for|VSTest version|Microsoft \(R\)|Copyright|Starting test'
+                     r'|A total of|Results File|WARNING: Overwriting|\S+ -> \S+$|Build succeeded|Time Elapsed|\d+ Warning\(s\)|\d+ Error\(s\))')
+SHOWN = 60
 
 
 def command(ctx):
@@ -38,8 +44,15 @@ def interrupt(*_):
 def test(argv):
     ctx = Context().need_mod()
     code, output = run(' '.join([command(ctx)] + argv), ctx.root)
-    print(output.rstrip())
-    return 1 if code else 0
+    log = ctx.state / 'test.log'
+    write_text(log, output)
+    lines = list(dict.fromkeys(line.rstrip() for line in output.splitlines() if not CHATTER.match(line)))
+    nothing = re.search(r'No test (matches|is available)', output) and not re.search(r'Passed: +[1-9]', output)
+    if code or nothing:  # dotnet test calls it a success when no test ran
+        print('\n'.join(lines[:SHOWN] + (['+%d more lines: %s' % (len(lines) - SHOWN, log)] if len(lines) > SHOWN else [])))
+    else:
+        print(lines[-1] if lines else 'passed')
+    return 1 if code or nothing else 0
 
 
 def main(argv):

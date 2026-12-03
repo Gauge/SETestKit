@@ -148,8 +148,28 @@ namespace SETestKitBridge
 			For<SpaceEngineers.Game.ModAPI.IMyVirtualMass>(),
 		};
 
+		/// <summary>What a block's terminal showed when it was last open: the only time mods add controls to it.</summary>
+		public static readonly Dictionary<long, List<IMyTerminalControl>> Shown = new Dictionary<long, List<IMyTerminalControl>>();
+		public static readonly Dictionary<long, List<IMyTerminalAction>> ShownActions = new Dictionary<long, List<IMyTerminalAction>>();
+
+		/// <summary>The terminal has never been open and may have more than is known: the queue opens it and runs the command again.</summary>
+		public class NeverOpened : Exception
+		{
+			public readonly IMyTerminalBlock Block;
+			public NeverOpened(IMyTerminalBlock block, string message) : base(message) { Block = block; }
+		}
+
+		/// <summary>The exception for something a block does not have, as far as is known.</summary>
+		public static Exception Unknown(IMyTerminalBlock block, string message)
+		{
+			return block == null || Shown.ContainsKey(block.EntityId) ? new Exception(message) : new NeverOpened(block, message);
+		}
+
 		public static List<IMyTerminalControl> All(IMyTerminalBlock block)
 		{
+			List<IMyTerminalControl> shown;
+			if (Shown.TryGetValue(block.EntityId, out shown))
+				return shown;
 			var found = new List<IMyTerminalControl>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (Kind kind in Kinds)
@@ -165,6 +185,9 @@ namespace SETestKitBridge
 
 		public static List<IMyTerminalAction> ActionsOf(IMyTerminalBlock block)
 		{
+			List<IMyTerminalAction> shown;
+			if (ShownActions.TryGetValue(block.EntityId, out shown))
+				return shown;
 			var found = new List<IMyTerminalAction>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (Kind kind in Kinds)

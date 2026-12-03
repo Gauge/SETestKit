@@ -1,5 +1,5 @@
 """setk live <command>: boot Space Engineers into the mod's test world and report what the game made of
-the mod. The mod is described by its setk.ini (README.md, "setk.ini"). Commands:
+the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
 
   up            deploy, build the world if missing, boot, load it (waits for the load gate)
   down          stop the game, give the player back their graphics settings and LastSession,
@@ -22,10 +22,11 @@ the mod. The mod is described by its setk.ini (README.md, "setk.ini"). Commands:
 LT_MOD=local (default: this repository) | workshop (the published copy, via Mods/LT.<id>) |
 none (no mod: the control run). LT_PROBE=1 adds the probe to up. LT_BRIDGE=0 leaves out the bridge mod
 that setk do talks to; LT_BRIDGE_DIR uses another copy of it. LT_IDLE (30): minutes without a command after
-which a game left up is stopped. LT_PROFILE, LT_SOURCE, LT_SAVES and LT_OFFLINE_ID choose the save profile
+which a game left up is stopped. LT_SETTLE (10): seconds
+a world without the bridge gets to settle. LIVE_CONTINUE_Y (5139): the height of the menu's Continue button, in
+ten-thousandths of the screen. LT_PROFILE, LT_SOURCE, LT_SAVES and LT_OFFLINE_ID choose the save profile
 and source world. LIVE_* variables: the top of game_linux.py and game_windows.py.
 """
-import filecmp
 import hashlib
 import os
 import re
@@ -37,7 +38,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import faults, world
-from .common import (APP, KIT, WINDOWS, Context, Fail, build_errors, dotnet_build, is_link, link_folder, read_text, remove,
+from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, is_link, link_folder, read_text, remove,
                      wait_for_load)
 from .game import env, game
 
@@ -95,9 +96,11 @@ class Live:
         self.last = self.profile / 'LastSession.sbl'
         self.kept = self.game.state / 'LastSession.user.sbl'
         self.with_bridge = env('LT_BRIDGE', '1') == '1'
+        self.busy = self.game.state / 'busy'    # held by the setk that is using the game
         self.used = self.game.state / 'used'    # touched by every command: how long a game has sat idle
         self.loaded = self.game.state / 'world'  # the world the game was started with
         self.seen = self.game.state / 'seen'    # how much of the log has been reported
+        self.added = self.game.state / 'added'  # what runs put in the Mods folder that does not belong there
 
     # --- mods ----------------------------------------------------------------------------------------
 
@@ -122,7 +125,37 @@ class Live:
         for name, path in links:
             if not path.is_dir():
                 raise Fail('%s is not at %s (a Workshop item: subscribe once)' % (name, path))
+            if name == BRIDGE or not os.path.lexists(self.mods / name):
+                self.note(self.mods / name)
             link_folder(self.mods / name, path)
+
+    def note(self, place, text=b''):
+        """Remembers a link, a file (by its content) or the mod's folder, for take_out."""
+        with open(self.added, 'a', encoding='utf-8') as f:
+            f.write('%s\t%s\n' % (place, hashlib.sha256(text).hexdigest() if text else ''))
+
+    def put(self, source, place):
+        """Adds test code to a mod."""
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_bytes(source.read_bytes())
+        self.note(place, source.read_bytes())
+
+    def take_out(self):
+        """Takes everything noted out of the Mods folder again, whichever mod it was for: mods are published from there."""
+        for line in read_text(self.added).splitlines() if self.added.is_file() else []:
+            place, _, content = line.partition('\t')
+            place = Path(place)
+            if self.mods not in place.parents:
+                continue
+            if is_link(place) or (not content and place.is_dir()):
+                remove(place)
+            elif content and place.is_file() and hashlib.sha256(place.read_bytes()).hexdigest() == content:
+                place.unlink()
+                for parent in place.parents:
+                    if parent == self.mods or any(parent.iterdir()):
+                        break
+                    parent.rmdir()
+        remove(self.added)
 
     @staticmethod
     def script_folder(mod):
@@ -151,26 +184,7 @@ class Live:
         else:
             remove(dest)
         for source, relative in self.probe_files():
-            (dest / relative).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, dest / relative)
-
-    def undeploy_probe(self):
-        """Takes the probe back out, so the Mods folder never holds test code once the game is down (the
-        mod is published from there). Removes only files identical to the probe's own."""
-        if not self.probe_dir or not self.script_folder(self.probe_dir):
-            return
-        dest = self.mods / (self.folder if self.inject else self.tag)
-        if is_link(dest) or not dest.is_dir():
-            return
-        for source, relative in self.probe_files():
-            f = dest / relative
-            if f.is_file() and filecmp.cmp(source, f, shallow=False):
-                f.unlink()
-                for parent in list(relative.parents)[:-1]:
-                    if not any((dest / parent).iterdir()):
-                        (dest / parent).rmdir()
-        if not self.inject and not any(dest.iterdir()):
-            dest.rmdir()
+            self.put(source, dest / relative)
 
     def command_files(self):
         """(source, place) of the mod's own setk do commands, compiled into it for the run (probe/ModCommands.cs)."""
@@ -180,17 +194,11 @@ class Live:
         for f in [KIT / 'probe' / 'ModCommands.cs'] + mine if scripts else []:
             yield f, dest / 'Data' / 'Scripts' / scripts / 'SETestKitCommands' / f.name
 
-    def undeploy_commands(self):
-        """Out again before anything is published from there. Removes only files identical to the sources."""
-        for source, place in self.command_files():
-            if place.is_file() and filecmp.cmp(source, place, shallow=False):
-                place.unlink()
-                if not any(place.parent.iterdir()):
-                    place.parent.rmdir()
-
     def deploy(self):
         if self.which == 'local':
             dest = self.mods / self.folder
+            if self.ctx.cfg('mod', 'keep') == 'no':
+                self.note(dest)
             remove(dest)
             if self.project:
                 # As an environment variable MSBuild reads as a property: a Mods path with spaces survives.
@@ -213,8 +221,7 @@ class Live:
             self.deploy_probe()
         if self.with_bridge and self.which == 'local':
             for source, place in self.command_files():
-                place.parent.mkdir(exist_ok=True)
-                shutil.copyfile(source, place)
+                self.put(source, place)
         return 'deployed %s' % ', '.join(self.world_mods())
 
     # --- world and session -----------------------------------------------------------------------------
@@ -280,11 +287,7 @@ class Live:
         self.game.stop()
         self.restore_last()
         remove(self.kept)
-        self.undeploy_probe()
-        self.undeploy_commands()
-        for name in (BRIDGE, 'LT.%s' % self.workshop_id):  # the published version, when a run used it
-            if is_link(self.mods / name):
-                remove(self.mods / name)
+        self.take_out()
         remove(self.bridge_storage())
 
     # --- the bridge (setk do) ------------------------------------------------------------------------
@@ -362,10 +365,13 @@ class Live:
         """Stops a game nobody has asked anything of for a while (started by up, in the background)."""
         idle = 60 * float(env('LT_IDLE', '30'))
         mine = self.loaded.stat().st_mtime  # written at each start: a later game has its own watch
-        while self.game.running() and self.loaded.stat().st_mtime == mine:
-            if time.time() - self.used.stat().st_mtime > idle:
-                self.stop()
-                return
+        while self.loaded.stat().st_mtime == mine:
+            with alone(self.busy, 'watch', 0) as free:
+                # Also when it was closed or crashed: its test code is still in the Mods folder.
+                if free and self.loaded.stat().st_mtime == mine and (
+                        not self.game.running() or time.time() - self.used.stat().st_mtime > idle):
+                    self.stop()
+                    return
             time.sleep(30)
 
     def start_watch(self):
@@ -579,6 +585,13 @@ def main(argv):
     if command not in known or len(args) < needs.get(command, 0):
         raise Fail('usage: setk live %s (setk live help)' % '|'.join(known))
     live = Live()
+    if command in ('watch', 'status', 'errors', 'log', 'probe'):  # these only look, or wait for their own moment
+        return run(live, command, args)
+    with alone(live.busy, 'setk live %s in %s' % (' '.join(argv), live.ctx.root)):
+        return run(live, command, args)
+
+
+def run(live, command, args):
     if command == 'up':
         live.up()
     elif command == 'down':
@@ -590,6 +603,7 @@ def main(argv):
         live.link_dependencies()
         print(live.build_world())
     elif command == 'deploy':
+        live.with_bridge = live.with_bridge and live.game.running()  # no test code for a game that is not there
         print(live.deploy())
     elif command == 'e2e':
         return live.e2e()

@@ -186,7 +186,7 @@ class LinuxGame(Game):
         return self.width, self.height
 
     def click(self, x, y, button=1): self._xse('click', x, y, button)
-    def key(self, chord, hold=60): self._xse('key', chord, hold)
+    def key(self, chord, hold=200): self._xse('key', chord, hold)
     def type(self, text): self._xse('type', text)
 
     def frame(self):

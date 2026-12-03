@@ -1,5 +1,5 @@
 # Definition fields the game does not export, load errors, mods and DLCs
-expect world def.errors=none
+expect world def.errors=none def.warnings~FixtureEmpty
 expect world dlcs~DecorativeBlocks
 expect world mods.detail~SETestKitBridge
 

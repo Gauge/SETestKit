@@ -1,0 +1,12 @@
+# Station services: repair and salvage (the fixture lets them work outside a station)
+set player balance=10000000
+build s ServicesTerminal LargeBlockBatteryBlock
+until s/Battery working=true within=5
+build broken LargeBlockBatteryBlock LargeBlockArmorBlock*3 at=s+10,0,0 noplate
+expect broken/Armor[0] integrity=100
+damage broken/Armor[0] 500
+expect broken/Armor[0] integrity<100
+service s/ServicesTerminal repair broken
+expect broken/Armor[0] integrity=100 within=5
+service s/ServicesTerminal salvage broken
+expect broken exists=false within=5

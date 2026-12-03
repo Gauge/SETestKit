@@ -1,0 +1,15 @@
+# Commands that only print: they must run, and change nothing
+build a LargeBlockBatteryBlock*2
+status
+grids
+blocks a
+blocks a/Battery
+get a/Battery working charge
+get a
+props a/Battery charge
+props world Game
+props player
+get world dlc:DecorativeBlocks
+echo done
+expect a/Battery count=2
+expect world ui.screen=none

@@ -52,6 +52,8 @@ namespace SETestKitBridge
 				if (at > 0) { Cell = Vector3I.Round(Vector(text.Substring(at + 1))); text = text.Substring(0, at); }
 				int star = text.LastIndexOf('*');
 				if (star > 0) { Count = (int)Number(text.Substring(star + 1)); text = text.Substring(0, star); }
+				if (Count < 1)
+					throw new Exception(text + "*" + Count + ": how many must be 1 or more");
 				Block = text;
 			}
 		}
@@ -125,7 +127,12 @@ namespace SETestKitBridge
 					made.Blocks.Add(Vector3I.Round(Vector(cell)));
 				grid.BlockGroups.Add(made);
 			}
+			int wanted = builders.Count;
 			Add(name, new List<MyObjectBuilder_CubeGrid> { grid }, options);
+			var placed = new List<IMySlimBlock>();
+			((IMyCubeGrid)named[name]).GetBlocks(placed);
+			if (placed.Count < wanted)
+				throw new Exception("only " + placed.Count + " of " + wanted + " blocks fit: some are in the same cell");
 			// Only a block the game builds gets its top part (rotor head, piston top, wheel).
 			foreach (Sandbox.ModAPI.IMyMechanicalConnectionBlock block in ((IMyCubeGrid)named[name]).GetFatBlocks<Sandbox.ModAPI.IMyMechanicalConnectionBlock>())
 				if (block.Top == null)
@@ -189,6 +196,7 @@ namespace SETestKitBridge
 			MyAPIGateway.Entities.RemapObjectBuilderCollection(builders);
 
 			IMyEntity made = null;
+			Discard(name);
 			foreach (MyObjectBuilder_EntityBase builder in builders)
 			{
 				IMyEntity entity = MyAPIGateway.Entities.CreateFromObjectBuilderAndAdd(builder);

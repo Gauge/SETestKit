@@ -1,0 +1,135 @@
+# What setk how searches. One line per game feature: name and search words | scenarios in tests/features | what the scenario does not show.
+# "No script can" means exactly that: use the screen (key, click, type, shot, looks), a command of the mod's own, or an offline test.
+
+# ---- always true
+every test, general, timing, stale value, ticks | | Most blocks, stats and production update every 100 ticks (1.7 s), trash and forageables every 600: use until or within=, never a bare expect after a change.
+every test, general, creative, survival, mode | basics/settings | Creative skips fuel, ammo, charge, components, hunger and most damage: set world GameMode=Survival before testing any of them.
+every test, general, distance, far, tier, simulation | | Grids far from the player update less often or not at all. Build near the player, or move player first.
+every test, general, admin, owner, permission, access | grids/ownership_pcu_paint_groups | The test player is an admin: terminal access, safe zones, PCU and block limits never refuse them. build gives blocks to the player and shares them with all: pass owner= and share= to test access.
+every test, general, settings read only at load | basics/settings | Need save; reload: WorldSizeKm, SolarRadiationIntensity, ProceduralDensity, Deposits*, EnableEconomy, TradeFactionsCount, StationsDistance*, BlockLimitsEnabled, TotalPCU, ResetOwnership, SimplifiedSimulation, Scenario, EnableMatchComponent, inventory multipliers (or rebuild the block).
+every test, general, reload, definitions changed at runtime | modding/definitions | Definitions a mod edits in code stay edited across reloads in the same game process unless it restores them in UnloadData.
+
+# ---- grids
+looking around, print, list, status | basics/answers | What is there: status, grids, blocks a, get a/Battery, props a/Battery.
+block placement, place, build, orientation, symmetry, cube builder | grids/place grids/conveyor_orient | AddBlock skips PCU, limits, symmetry and mount point checks. No script can place by hand or mirror.
+mount points, neighbours, support | grids/place grids/split_merge | build adds an armour plate under blocks unless noplate. Removing the last link splits the grid a tick later.
+construction stages, welding by hand, grinding by hand, components, stockpile, integrity | grids/construct | Below CriticalIntegrityRatio a block stops working; below OwnershipIntegrityRatio it loses its owner. In Survival missing components silently cap welding.
+ship welder, ship grinder, ship drill, ship tools | grids/ship_tools resources/tools | A grinder never grinds its own grid, and grinds enemy blocks at HackSpeedMultiplier. Creative welds for free. Drills need EnableVoxelDestruction.
+projector, blueprint projection | grids/projector | Loads in the background. Drops the projection when unpowered or the grid size differs (and opens a dialog).
+blueprint, prefab, spawn grid | grids/spawn basics/blocks | SpawnPrefab and SetProjectedGrid finish on later ticks: until <grid> exists=true.
+block damage, damage handler, before damage, after damage | basics/damage grids/deform_damage modding/events | Silent no damage: DestructibleBlocks=false, a safe zone, an immune grid, a creative character. Handlers run lowest priority number first.
+damage modifiers, immune grid, friendly fire, indestructible | world/damage_modifiers | SetGridImmune and SetGridDestructible(false) drop the damage before integrity changes.
+deformation, bones, dent | grids/deform_damage | An offset over 0.7 of the cell destroys the block instead. FixBones(0, amount) resets bones.
+explosion, warhead, blast, detonate | world/warheads_explosions grids/deform_damage | Damage applies on the next tick. Detonate needs it armed; impact needs over 5 m/s.
+grid split, detach | grids/split_merge | The part that comes off is a new grid with a new entity id.
+grid merge, merge block | grids/merge_block grids/split_merge | One of the two grids is closed. Needs game time to pull together.
+station, ship, static, dynamic, convert | grids/static_dynamic | Changes on a later tick. Becoming a station is refused above 0.01 m/s. build makes stations: pass ship for anything that must move.
+connector, docking, trade mode | grids/connector resources/connectors_collectors | Connect does nothing until Connectable. Connected grids are one Logical and Physical group, not one Mechanical group (IsSameConstructAs is false).
+landing gear, magnetic plate, lock | grids/landing_gear | Needs contact for some ticks. Static does not lock to static.
+piston | grids/piston | The top is a grid of its own.
+rotor, hinge, motor | grids/rotor_hinge | The terminal's Velocity is in rpm, TargetVelocityRad in rad/s.
+wheel, suspension | grids/wheels | Needs ground and gravity. The cockpit's handbrake wins.
+door, hangar door | grids/doors | Opening takes game time.
+grid physics, mass, centre of mass, force, collision, speed limit, pin | grids/physics grids/pin | Static grids have mass 0. AddForce does nothing without a position. pin stops all movement.
+gravity, artificial gravity, gravity generator, artificial mass, space ball | grids/gravity | Artificial gravity fades from 0 g to 0.5 g of natural gravity and is then gone: test in space. AllowGravityDrives is off by default.
+thruster, thrust damage, gyroscope | grids/thruster_gyro | Atmospheric and ion thrust depend on the air, hydrogen thrust on a piped tank. Gyro overrides are in rpm.
+cockpit, seat, pilot, ship controls | grids/pilot | The game zeroes scripted movement input every frame: pilot works around it.
+remote control, autopilot, waypoints | grids/remote_control | One waypoint needs FlightMode=OneWay. Needs thrust on all six sides and a gyro.
+AI blocks, AI flight, AI basic, recorder, offensive, defensive | grids/ai_blocks | Game bug in 1.211: IMyFlightMovementBlock.AddWaypoint throws. Use the recorder or basic block. One active task block per grid. All need a working flight block.
+event controller | grids/event_controller | Blocks added by script are lost on save: use rebuild.
+timer, toolbar, button panel, hotbar | grids/timer_toolbar world/hand_tools | The character's own toolbar exists only for the local player.
+sensor | grids/sensor | Scans every 10 ticks. Property names have spaces: "Detect Large Ships".
+programmable block, ingame script, PB API | grids/programmable_block modding/pb | Does nothing, silently, while EnableIngameScripts=false. Storage is written on save or recompile, not after each run.
+antenna, beacon, laser antenna, broadcast, transponder, action relay | grids/comms | Receivers refresh every 100 ticks. A laser antenna needs time to turn and a clear line.
+jump drive | grids/jump_drive | Refused in natural gravity, on stations, and below the minimum distance.
+camera, raycast | grids/camera_light_lcd | Raycast range starts at 0 and charges at 2 km/s.
+light, searchlight, spotlight | grids/camera_light_lcd | What it lights up: view, then looks.
+LCD, text surface, sprites, screen of a block | grids/camera_light_lcd modding/screens basics/screen | Sprites cannot be read back: view <lcd> from=Backward, then looks.
+ownership, share mode, access | grids/ownership_pcu_paint_groups grids/place | HasPlayerAccess(0) is true for unowned blocks. Owners are identity ids, not Steam ids.
+PCU, block limits | grids/ownership_pcu_paint_groups | Limits per player are not readable, and AddBlock ignores them.
+paint, colour, skin | grids/ownership_pcu_paint_groups | Saturation and value are offsets from -1 to 1. Skins need to be owned and apply later.
+block group | grids/ownership_pcu_paint_groups | Make them with build group=. No script can add one to a living grid.
+subgrids, grid groups, same construct | grids/connector grids/piston grids/rotor_hinge | Mechanical: pistons, rotors, hinges, wheels. Logical adds connectors.
+upgrade module, refinery upgrade | grids/upgrades_misc resources/upgrades | Must touch an upgrade port, turned the right way.
+parachute, sound block, emotion, exhaust, heat vent | grids/upgrades_misc resources/heat_vent | Heat vents are only decoration.
+
+# ---- resources
+power, electricity, overload, priority | resources/power | Recomputed on the next tick.
+battery, charge, recharge | resources/battery | In Creative batteries never discharge and refill themselves.
+reactor, uranium | resources/reactor |
+solar panel, oxygen farm, sun, occlusion | resources/solar resources/oxygen_farm | Takes about 2 s to notice the sun or a new block in front. An oxygen farm only produces into a tank with room.
+wind turbine | resources/wind | Stations only, in air. Takes about 1.5 s to settle.
+hydrogen engine | resources/hydrogen_engine | It is not an IMyGasTank. The large prototech reactor is a hydrogen engine too.
+gas tank, oxygen tank, hydrogen tank, bottle, O2/H2 generator, ice | resources/gas_tanks | build makes full tanks: fill=0 first. A generator only runs with somewhere to put the gas.
+air vent, airtight, room pressure, oxygen in a room | resources/airtightness world/weather_sun_hazards | Needs EnableOxygen and EnableOxygenPressurization. Computed in the background: until airtight:..., then 1.5 s more for the pressure.
+conveyor, pull item, transfer | resources/conveyors grids/conveyor_orient | The first PullItem on a new network returns 0. Different owners block transfers.
+sorter, drain all | resources/sorters | One way only, by how it is turned.
+collector, connector throw out | resources/connectors_collectors |
+inventory, items, volume, cargo | resources/inventories basics/items | Refineries and assemblers have inventory 0 for input and 1 for output.
+refinery, ore, ingots | resources/refinery | In Creative it consumes no ore.
+assembler, blueprint, production queue, disassemble | resources/assembler | Blueprint ids are not item ids (ConstructionComponent makes Construction). The queue is capped by MaxProductionQueueLength.
+survival kit | resources/survival_kit world/cryo_medical | Ore recipes ignore AssemblerEfficiencyMultiplier. Healing needs the F key: key f.
+farm plot, algae farm, irrigation, water, food processor, seeds, harvest | resources/farming resources/harvest world/farm_tools_trash | Growth takes 20 minutes: shorten PlantGrowthMinutes in a test mod. Heat, cold or no water kills the plant.
+food, hunger, consumable, eat | resources/survival_stats world/character_survival | FoodConsumptionRate is 0 by default. There is no food stat in Creative.
+radiation, immunity, hazard, solar radiation | resources/survival_stats world/character_survival world/weather_sun_hazards | Off by default: SolarRadiationIntensity is 0 and needs a reload. EnableRadiation=false also turns off storm damage. Bots are never affected.
+survival buffs | resources/survival_buffs world/character_survival | Lost on death, and off in Creative.
+forageable, pick plants | | No script can make or pick one.
+ore detector, ore markers | resources/tools | Range reads as percent. Markers exist only on the HUD.
+hand tools, welder, grinder, drill, rifle, hand weapon, reload | resources/tools world/hand_tools | Recoil, spread and aim are visible only.
+store block, vending machine, trade, buy, sell | resources/economy | Store sales to a player need the screen. A vending machine sells one at a time to the local player.
+contract | resources/economy | Conditions are checked every 100 ticks.
+economy station, NPC trading station | | Stations appear only when a world is created with EnableEconomy.
+station services, repair, salvage, grid storage | modding/services | Repairs only the player's own grids. Works only at an economy station unless the definition says WorksOutsideStation. Grid storage has no mod API.
+bank, balance, credits | resources/factions resources/economy | Changes arrive a tick later.
+faction, reputation, war, peace | resources/factions world/factions_ownership | Turrets, AI and bots attack at reputation -500 or less.
+research, progression | resources/research | Only welding by hand unlocks blocks.
+
+# ---- characters and the world
+health, oxygen, hydrogen, jetpack, suit energy, temperature, movement, sprint | world/character_stats | In Creative nothing drains.
+death, backpack, respawn | world/character_survival basics/clean | No script can drive the respawn menu. The bridge brings a dead player back when it opens, after 5 s.
+medical room, cryo chamber, heal | world/cryo_medical | Cryo needs power and oxygen.
+ship weapon, gatling, missile, railgun, cannon, ammo, projectile | world/ship_weapons | Railguns charge first. InfiniteAmmo hides ammo bugs. OnMissileCollided can fire more than once.
+turret, targeting, decoy, target dummy, subsystem | world/turrets_targeting | Shoots only at hostile owners: owner= a hostile NPC and share=None.
+custom turret controller | world/custom_turret | Tools must be on the subgrid and added with AddTool.
+EMP | world/emp |
+target locking | world/target_locking | Locks for a seated pilot only. No script can lock with the crosshair.
+NPC, bot, wolf, spider, animal | world/bots_npcs | Nothing appears over TotalBotLimit. Natural spawning cannot be forced.
+drone, encounter, cargo ship, pirate, spawn group, unknown signal, grid claim | world/drones_spawngroups_claims | Natural spawning cannot be forced: summon spawngroup. A claim takes 120 minutes: set its progress.
+planet, atmosphere, wind | world/weather_sun_hazards modding/definitions | SpawnPlanet takes the corner, not the centre.
+asteroid, voxel, dig, crater, terrain | world/voxels |
+weather, lightning, sun, time of day, night | world/weather_sun_hazards | Weather changes gradually.
+fog, skybox, environment definition | basics/screen | Read once when the world loads. Visible only: looks.
+meteor | world/meteors |
+safe zone | world/safezones | A safe zone block works on stations only. Admins are exempt.
+trash removal | world/farm_tools_trash | The bridge turns it off: set world TrashRemovalEnabled=true to test it.
+floating object, dropped item, cargo bag | world/floating_objects world/character_survival | Over MaxFloatingObjects they are removed. Inside rock they vanish after 5 ticks.
+GPS | world/gps | Changes need ModifyGps, without UpdateHash first. GetGpsList takes the identity id.
+visual scripting, trigger, campaign, scenario | world/triggers_vs | Scripts of a scenario load only with that scenario's world.
+
+# ---- what a mod adds
+session component | modding/definitions basics/persist | Draw and HandleInput never run on a dedicated server.
+game logic component, block logic | modding/subparts | UpdateOnceBeforeFrame runs a tick after Init.
+chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
+chat output, notification, HUD, objective line, mission screen | modding/particles modding/events basics/screen | Text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
+network messages, multiplayer, sync, MySync | modding/messages | Test with FakeNetwork (setk how FakeNetwork). In single player messages to the server come back at once and messages to others go nowhere.
+mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
+file storage, settings file, config | modding/storage | Each mod sees only its own files: look in the world's Storage/<mod>_<script folder>/, or start with a file (setk how setk.ini, copy).
+mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Never synced to clients.
+saving, reload, persistence, upgrade from the published version | basics/persist basics/saved | upgrade in a scenario saves with the published version and loads with your code.
+terminal controls, slider, checkbox, button, combobox, listbox, actions | modding/terminal modding/mod_controls basics/blocks | Read and set them by id; controls the mod adds as the terminal opens work too. A combobox takes its number. No script can use a listbox: terminal <block>, then click.
+commands of a mod, internals, test commands | modding/mod_commands | setk how ModCommands
+custom info, detail panel | modding/definitions | Some mods refresh it only with the terminal open.
+events, entity added, hooks | modding/events | OnEntityAdd misses what is already in the world when a mod subscribes in BeforeStart.
+definitions, sbc, cube block, item, blueprint, weapon, ammo | modding/definitions basics/items | A broken file is skipped whole and opens a dialog: expect world def.errors=none.
+textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint, then looks.
+subparts, animation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
+billboards, draw, transparent geometry | basics/screen | Can only be seen: looks.
+keyboard, mouse, input handling | basics/screen | key, click and type reach the game as real input.
+sound | | No script can hear it. Test the decision to play offline, and the definition with def.errors.
+particles | modding/particles | Not created when the camera is further away than DistanceMax.
+localisation, translation | modding/localisation | A missing key returns the key itself.
+sandbox variables | basics/settings | Shared by all mods, saved with the world.
+LCD app, text surface script | modding/screens | Runs only while the LCD is in view.
+DLC | modding/definitions | Ownership cannot be faked.
+mod dependencies, load order | modding/definitions | The later mod in the list wins a definition both have.
+whitelist, prohibited, MDK01 | | setk check. Not allowed: Sandbox.Game.World.*, *.SessionComponents.*, MyCharacter, MyAudio, MyHud, reflection. Use TryGet for components known by interface.

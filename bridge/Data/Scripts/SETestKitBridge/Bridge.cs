@@ -37,7 +37,7 @@ namespace SETestKitBridge
 		readonly StringBuilder answer = new StringBuilder();
 		Line current;
 		string request;
-		bool server, ready, reloading;
+		bool server, ready, reloading, again; // again: run the current line once more
 		int tick, resumeAt;
 
 		// A condition being waited for: returns true when it is settled.
@@ -171,6 +171,8 @@ namespace SETestKitBridge
 		public override void LoadData()
 		{
 			values.Clear();
+			Terminal.Shown.Clear();
+			Terminal.ShownActions.Clear();
 			settingsWere.Clear();
 			AddBasics();
 			AddGrids();
@@ -202,6 +204,7 @@ namespace SETestKitBridge
 				MyAPIGateway.Session.SessionSettings.TrashRemovalEnabled = false;
 				if (playing)
 					startedAt = MyAPIGateway.Session.Player.Character.WorldMatrix;
+				RememberOriginal();
 				Write(ReadyFile, "ready");
 				ready = true;
 			}
@@ -210,15 +213,23 @@ namespace SETestKitBridge
 			{
 				bool settled;
 				try { settled = waiting(); }
-				catch (Exception e) { Stop(Reason(e)); settled = true; }
+				catch (Exception e)
+				{
+					if (TryWithTerminal(e))
+						return;
+					Stop(Reason(e));
+					settled = true;
+				}
 				if (!settled)
 					return;
 				waiting = null;
 			}
 
-			while (pending.Count > 0 && waiting == null && tick >= resumeAt && !reloading)
+			while ((again || pending.Count > 0) && waiting == null && tick >= resumeAt && !reloading)
 			{
-				current = pending.Dequeue();
+				if (!again)
+					current = pending.Dequeue();
+				again = false;
 				int before = answer.Length;
 				try
 				{
@@ -226,10 +237,14 @@ namespace SETestKitBridge
 					if (answer.Length == before && waiting == null)
 						Result("ok", "");
 				}
-				catch (Exception e) { Stop(Reason(e)); }
+				catch (Exception e)
+				{
+					if (!TryWithTerminal(e))
+						Stop(Reason(e));
+				}
 			}
 
-			if (pending.Count > 0 || waiting != null || tick < resumeAt)
+			if (again || pending.Count > 0 || waiting != null || tick < resumeAt)
 				return;
 			if (request != null)
 				Finish();
@@ -342,7 +357,7 @@ namespace SETestKitBridge
 			return value;
 		}
 
-		/// <summary>Words separated by spaces; "double quotes" keep spaces, anywhere in a word.</summary>
+		/// <summary>Words separated by spaces; "double quotes" keep spaces, anywhere in a word. \n is a new line.</summary>
 		static List<string> Words(string line)
 		{
 			var words = new List<string>();
@@ -360,7 +375,7 @@ namespace SETestKitBridge
 				else { word.Append(c); any = true; }
 			}
 			if (any) words.Add(word.ToString());
-			return words;
+			return words.ConvertAll(w => w.Replace("\\n", "\n"));
 		}
 
 		/// <summary>The first few names, then how many more there are.</summary>

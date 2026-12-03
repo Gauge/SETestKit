@@ -795,26 +795,6 @@ namespace SETestKitBridge
 					return true;
 				});
 
-			Adds("encounter", "global encounter registration on a grid (set off to unregister)",
-				(item, arg) =>
-				{
-					var grid = item as IMyCubeGrid;
-					if (grid == null) return null;
-					IMyGlobalEncounterComponent ge;
-					if (!grid.Components.TryGet(out ge) || !ge.RegisteredAsEncounter) return "none";
-					return ge.EncounterId + " " + ge.SpawnGroupName;
-				},
-				(item, arg, text) =>
-				{
-					var grid = item as IMyCubeGrid;
-					if (grid == null) return false;
-					IMyGlobalEncounterComponent ge;
-					if (!grid.Components.TryGet(out ge)) throw new Exception("grid has no global encounter component");
-					if (Same(text, "off") || Same(text, "false")) ge.UnregisterFromEncounter();
-					else throw new Exception("set encounter=off to unregister");
-					return true;
-				});
-
 			// ---- world environment, time, GPS, counts, voxels, events ----------------------------------
 			Adds("weather", "weather at the player (set subtype name or clear)",
 				(item, arg) =>

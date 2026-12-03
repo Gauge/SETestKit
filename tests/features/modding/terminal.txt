@@ -8,9 +8,9 @@ expect tg/Battery ChargeMode=1
 
 expect tg/WindTurbine controls~OnOff actions.all~OnOff
 
-expect world ui.screen=none
+expect world ui.screen=none ui.page=None
 terminal tg/Battery
-expect world ui.screen~Terminal
+expect world ui.screen~Terminal ui.page=ControlPanel
 expect tg/Battery controls~ChargeMode
 terminal close
 expect world ui.screen=none within=2

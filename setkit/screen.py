@@ -41,7 +41,7 @@ def changed(a, b):
     return 100.0 * sum(map(max, far[0::3], far[1::3], far[2::3])) / (a[0] * a[1])
 
 
-def key(live, chord, hold='60'):
+def key(live, chord, hold='200'):
     live.game.key(chord, int(hold))
 
 

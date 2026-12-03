@@ -1,8 +1,9 @@
 """What went wrong in a game log: each distinct problem once, counted, with the mod's own stack frames.
 
 A log entry is a timestamped line and the lines under it. It is a fault when it reports a compile error, a
-crash, or an exception that passed through code which is not the game's. The game's own frames say where an
-exception surfaced, rarely whose fault it is, so they are only shown when there is nothing else.
+crash, a definition file the game rejected, or an exception that passed through code which is not the game's.
+The game's own frames say where an exception surfaced, rarely whose fault it is, so they are only shown when
+there is nothing else.
 """
 import re
 
@@ -10,8 +11,9 @@ ENTRY = re.compile(r'^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ - Thread: *\d+ -> *'
 FRAME = re.compile(r'^\s*at ([\w.<>`+\[\],]+)\(')
 GAME = re.compile(r'^(Sandbox|VRage\w*|SpaceEngineers|System|Microsoft|Havok|HarmonyLib|SharpDX|ParallelTasks|ProtoBuf|Steam\w*|Pulsar|'
                   r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse)\b')
-PATTERNS = (r'Compilation of .* failed|error CS\d+|-> +Exception: System\.|MyInitializer\.OnCrash|Script.*has thrown|MOD_ERROR'
+PATTERNS = (r'Compilation of .* failed|error CS\d+|-> +Exception: System\.|MyInitializer\.OnCrash|Script.*has thrown'
             r'|ModCrashedException|Exception in render!')
+REJECTED = re.compile(r'MOD_(?:CRITICAL_)?ERROR: (.*)')
 WIDTH = 240
 
 
@@ -30,18 +32,32 @@ def entries(text):
         yield found
 
 
+def whole(found):
+    """The entries, with a definition error as one: the game logs its mod, file and text as three."""
+    found = iter(found)
+    for time, lines in found:
+        m = REJECTED.search(lines[0])
+        if m:
+            file = re.split(r'[\\/]', next(found, (0, ['?']))[1][0])[-1]
+            lines = next(found, (0, ['?']))[1]
+            said = ENTRY.sub('', lines[0]).strip() + (' ' + lines[1] if lines[0].endswith(':') and len(lines) > 1 else '')
+            lines = ['MOD_ERROR: %s of %s: %s' % (file, m.group(1).strip() or 'the game', said)] + lines[1:]
+        yield time, lines
+
+
 def find(text, own=''):
     """[(message, frames, count, time of the first)], in the order they first happened."""
-    pattern = re.compile(PATTERNS + ('|' + own if own else ''))
+    pattern = re.compile('^MOD_ERROR: |' + PATTERNS + ('|' + own if own else ''))
     found = {}
-    for time, lines in entries(text):
+    for time, lines in whole(entries(text)):
         frames = [m.group(1) for m in map(FRAME.match, lines) if m]
         mine = [f for f in frames if not GAME.match(f)]
         hit = next((line for line in lines if pattern.search(line)), None)
         if hit is None and not mine:
             continue
         # The exception's own line says more than the entry's when the entry only announces it.
-        thrown = next((line for line in lines if re.search(r'\w+Exception\b', line) and not FRAME.match(line)), None)
+        thrown = None if lines[0].startswith('MOD_ERROR: ') else next(
+            (line for line in lines if re.search(r'\w+Exception\b', line) and not FRAME.match(line)), None)
         message = ENTRY.sub('', thrown or hit or lines[0]).strip()[:WIDTH]
         frames = (mine or frames)[:4]
         key = (re.sub(r'\d+', '#', message), tuple(frames))

@@ -29,8 +29,6 @@ namespace SETestKitBridge
 		ScreenManagerEvent watchScreenAdded, watchScreenRemoved;
 		readonly Dictionary<long, Action<object>> modWatchers = new Dictionary<long, Action<object>>();
 		readonly Dictionary<ushort, Action<ushort, byte[], ulong, bool>> netWatchers = new Dictionary<ushort, Action<ushort, byte[], ulong, bool>>();
-		readonly Dictionary<long, List<IMyTerminalControl>> capturedControls = new Dictionary<long, List<IMyTerminalControl>>();
-		readonly Dictionary<long, List<IMyTerminalAction>> capturedActions = new Dictionary<long, List<IMyTerminalAction>>();
 
 		partial void AddModding()
 		{
@@ -223,7 +221,7 @@ namespace SETestKitBridge
 				{
 					IMyTerminalBlock block = TerminalBlockOf(item);
 					if (block == null) return null;
-					List<IMyTerminalControl> all = ControlsOf(block);
+					List<IMyTerminalControl> all = Terminal.All(block);
 					IMyTerminalControl found = all.Find(c => Same(c.Id, arg));
 					var combo = found as IMyTerminalControlCombobox;
 					if (combo == null)
@@ -236,22 +234,19 @@ namespace SETestKitBridge
 					return Some(Terminal.ComboboxOptions(combo), 40);
 				});
 
-			Adds("controls", "terminal control IDs on a block (uses dynamic list after terminal <block>)",
+			Adds("controls", "terminal control IDs on a block",
 				(item, arg) =>
 				{
 					IMyTerminalBlock block = TerminalBlockOf(item);
-					return block == null ? null : Some(ControlsOf(block).ConvertAll(c => c.Id), 60);
+					return block == null ? null : Some(Terminal.All(block).ConvertAll(c => c.Id), 60);
 				});
 
-			Adds("actions.all", "all terminal action IDs on a block, including non-ButtonPanel and captured dynamic actions",
+			Adds("actions.all", "all terminal action IDs on a block, including those a button panel cannot use",
 				(item, arg) =>
 				{
 					IMyTerminalBlock block = TerminalBlockOf(item);
 					if (block == null) return null;
-					List<IMyTerminalAction> list;
-					if (!capturedActions.TryGetValue(block.EntityId, out list))
-						list = Terminal.ActionsOf(block);
-					return Some(list.ConvertAll(a => a.Id), 60);
+					return Some(Terminal.ActionsOf(block).ConvertAll(a => a.Id), 60);
 				});
 
 			Adds("ui.screen", "name of the active GUI gameplay screen, or none",
@@ -293,9 +288,6 @@ namespace SETestKitBridge
 					pb.StorageData = val;
 					return true;
 				});
-
-			Adds("pb.running", "whether a programmable block is currently running",
-				(item, arg) => { IMyProgrammableBlock pb = PbOf(item); return pb == null ? null : (object)pb.IsRunning; });
 
 			// ---- LCD screens & TextSurfaceScripts ----------------------------------------------------
 
@@ -461,7 +453,7 @@ namespace SETestKitBridge
 				}
 			});
 
-			On("terminal", "terminal <block>|close", "opens a block's terminal screen to capture dynamic CustomControlGetter controls, or closes it", args =>
+			On("terminal", "terminal <block>|close", "opens a block's terminal on the screen, or closes it. Controls a mod adds to it work without this", args =>
 			{
 				if (Same(args[0], "close"))
 				{
@@ -469,16 +461,13 @@ namespace SETestKitBridge
 					resumeAt = tick + 2;
 					return;
 				}
-				EnsureTerminalHooked();
 				IMyTerminalBlock block = null;
 				foreach (object item in Items(Find(args[0]))) { block = TerminalBlockOf(item); break; }
 				if (block == null)
 					throw new Exception(args[0] + " is not a terminal block");
-				if (MyAPIGateway.Session.Player == null || MyAPIGateway.Session.Player.Character == null)
-					throw new Exception("opening a terminal requires a player character on a client");
-				capturedControls.Remove(block.EntityId);
-				MyAPIGateway.Gui.ShowTerminalPage(MyTerminalPageEnum.ControlPanel, MyAPIGateway.Session.Player.Character, block);
-				WaitFor(() => capturedControls.ContainsKey(block.EntityId), 3, "terminal controls for " + block.CustomName);
+				if (!OpenTerminal(block))
+					throw new Exception("there is no living player to open a terminal");
+				WaitFor(() => Terminal.Shown.ContainsKey(block.EntityId), 3, "the terminal of " + block.CustomName + " opening");
 			});
 		}
 
@@ -522,30 +511,64 @@ namespace SETestKitBridge
 		static IMyTerminalBlock TerminalBlockOf(object item) { return EntityOf(item) as IMyTerminalBlock; }
 		static IMyProgrammableBlock PbOf(object item) { return EntityOf(item) as IMyProgrammableBlock; }
 
-		List<IMyTerminalControl> ControlsOf(IMyTerminalBlock block)
+		static bool PlayerAlive()
 		{
-			List<IMyTerminalControl> list;
-			return capturedControls.TryGetValue(block.EntityId, out list) ? list : Terminal.All(block);
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			return player != null && player.Character != null && !player.Character.IsDead;
 		}
 
-		void EnsureTerminalHooked()
+		bool OpenTerminal(IMyTerminalBlock block)
 		{
-			if (terminalHooked) return;
-			terminalHooked = true;
-			MyAPIGateway.TerminalControls.CustomControlGetter += OnCustomControls;
-			MyAPIGateway.TerminalControls.CustomActionGetter += OnCustomActions;
+			if (!PlayerAlive())
+				return false;
+			if (!terminalHooked) // late, so that the mods have added theirs by the time these run
+			{
+				terminalHooked = true;
+				MyAPIGateway.TerminalControls.CustomControlGetter += OnCustomControls;
+				MyAPIGateway.TerminalControls.CustomActionGetter += OnCustomActions;
+			}
+			Terminal.Shown.Remove(block.EntityId);
+			MyAPIGateway.Gui.ShowTerminalPage(MyTerminalPageEnum.ControlPanel, MyAPIGateway.Session.Player.Character, block);
+			return true;
+		}
+
+		/// <summary>Opens the terminal a command failed for, so that the mods add their controls, and runs the command again.</summary>
+		bool TryWithTerminal(Exception e)
+		{
+			var never = e as Terminal.NeverOpened;
+			if (never == null || !OpenTerminal(never.Block))
+				return false;
+			int limit = tick + Hz;
+			bool closing = false;
+			waiting = () =>
+			{
+				if (!Terminal.Shown.ContainsKey(never.Block.EntityId))
+				{
+					if (tick < limit)
+						return false;
+					Terminal.Shown[never.Block.EntityId] = Terminal.All(never.Block);
+				}
+				if (!closing)
+					MyAPIGateway.Gui.CloseTerminalScreen();
+				closing = true;
+				// It fades out first, and takes the player's input while it does.
+				if (!string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen) && tick < limit + Hz)
+					return false;
+				return again = true;
+			};
+			return true;
 		}
 
 		void OnCustomControls(IMyTerminalBlock block, List<IMyTerminalControl> controls)
 		{
 			if (block != null && controls != null)
-				capturedControls[block.EntityId] = new List<IMyTerminalControl>(controls);
+				Terminal.Shown[block.EntityId] = new List<IMyTerminalControl>(controls);
 		}
 
 		void OnCustomActions(IMyTerminalBlock block, List<IMyTerminalAction> actions)
 		{
 			if (block != null && actions != null)
-				capturedActions[block.EntityId] = new List<IMyTerminalAction>(actions);
+				Terminal.ShownActions[block.EntityId] = new List<IMyTerminalAction>(actions);
 		}
 
 		void StartWatching()

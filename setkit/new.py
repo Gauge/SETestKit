@@ -11,7 +11,7 @@ come from templates/mod/:
   tests/<Name>.Tests            xunit on .NET 9 over the real game assemblies, with SETestKit.Testing
   tests/live/                   the in-game probe and the test world's grids, for setk live e2e
   tools/validate.py             build and test
-  setk.ini, README.md, .gitignore, <Name>.slnx, and a fresh git repository
+  setk.ini, AGENTS.md, CLAUDE.md, .gitignore, <Name>.slnx, and a fresh git repository
 """
 import argparse
 import re

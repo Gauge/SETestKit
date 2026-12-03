@@ -1,7 +1,8 @@
 """setk selftest [--quick] [--live]: the kit's own tests.
 
   always   ini parsing; folder links; screenshots; world building from a synthetic save; lint finds each
-           planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names
+           planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names;
+           taking turns; nothing left in the Mods folder; every command, value and setting has a scenario or a text
   default  also: the test library's own tests; setk new scaffolds a mod into out/selftest, whose tests, lint and check pass; init reads
            it back; check catches a whitelist violation; mutate kills a mutant
   --quick  skip the scaffold (no dotnet builds)
@@ -17,8 +18,8 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import control, faults, png, scenarios, screen, world
-from .common import KIT, Context, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
+from . import control, faults, how, live as livegame, png, scenarios, screen, world
+from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -178,6 +179,13 @@ LOG = """2026-12-02 10:00:00.100 - Thread:   1 ->  Loading
    at MyMod.Core.Tick()
 2026-12-02 10:00:03.100 - Thread:   1 ->  a plain line
 """
+BROKEN = """2026-12-02 10:00:04.100 - Thread:   1 ->     MOD_CRITICAL_ERROR: My Mod
+2026-12-02 10:00:04.100 - Thread:   1 ->       in file: C:\\Mods\\MyMod\\Data\\Blocks.sbc
+2026-12-02 10:00:04.100 - Thread:   1 ->       MOD SKIPPED, Following Error occured:
+There is an error in XML document (3, 4).
+   at System.Xml.Read()
+2026-12-02 10:00:05.100 - Thread:   1 ->     mod_warning: My Mod
+"""
 
 
 def test_control(work):
@@ -192,6 +200,9 @@ def test_control(work):
 
     found = faults.find(LOG)
     check(len(found) == 1 and found[0][1:3] == (['MyMod.Core.Tick'], 2), "faults: one per problem, with the mod's own method", found)
+    found = faults.find(LOG + BROKEN)
+    check(len(found) == 2 and found[1][0] == 'MOD_ERROR: Blocks.sbc of My Mod: MOD SKIPPED, Following Error occured: There is an error in XML document (3, 4).',
+          'faults: a definition file the game rejected, by name', found)
     check(faults.find(LOG[:60]) == [], 'faults: none in a clean log')
 
     for name in ('a/one.txt', 'a/two.txt', 'b/three.txt', 'out/report.txt'):
@@ -200,6 +211,73 @@ def test_control(work):
     names = lambda *wanted: [f.stem for f in scenarios.find(live, wanted)]
     check(names() == ['one', 'two', 'three'], 'scenarios: all but its own report', names())
     check(names('a') == ['one', 'two'] and names('three') == ['three'], 'scenarios: by folder or by name')
+
+
+def test_mods_folder(work):
+    print('the Mods folder')
+    mods, kept = work / 'Mods', work / 'source'
+    run = object.__new__(livegame.Live)
+    run.mods, run.added = mods, work / 'added'
+    for name in ('Mod/Data/Scripts/Mod/Core.cs', 'Other/mine.txt'):
+        write_text(mods / name, 'the player\'s')
+    for name in ('Test.cs', 'Edited.cs'):
+        write_text(kept / name, 'test code')
+        run.put(kept / name, mods / 'Mod/Data/Scripts/Mod/Tests' / name)
+    write_text(kept / 'Test.cs', 'changed since the game started')
+    write_text(mods / 'Mod/Data/Scripts/Mod/Tests/Edited.cs', 'changed by someone')
+    run.note(mods / 'Link')
+    link_folder(mods / 'Link', kept)
+    run.note(mods / 'Fixture')
+    write_text(mods / 'Fixture/Data/x.sbc', 'x')
+    run.note(kept)
+    run.take_out()
+    left = sorted(p.relative_to(mods).as_posix() for p in mods.rglob('*') if p.is_file())
+    check(left == ['Mod/Data/Scripts/Mod/Core.cs', 'Mod/Data/Scripts/Mod/Tests/Edited.cs', 'Other/mine.txt'], 'holds only what was there before a run', left)
+    check((kept / 'Test.cs').is_file() and not run.added.exists(), 'nothing outside it is removed')
+
+    holder = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
+                               'with alone(Path(%r), "a long test"):\n    print("held", flush=True); time.sleep(60)' % (str(KIT), str(work / 'busy'))],
+                              stdout=subprocess.PIPE)
+    holder.stdout.readline()
+    with alone(work / 'busy', 'x', 0) as free:
+        check(free is False, 'one setk at a time: a second one is told')
+    check('a long test' in read_text(work / 'busy'), 'one setk at a time: it says which', read_text(work / 'busy'))
+    holder.kill()
+    holder.wait()
+    with alone(work / 'busy', 'x', 5) as free:
+        check(free, 'one setk at a time: the next goes on when the first was killed')
+
+
+def test_knowledge():
+    print('what is tested and written down')
+    code = '\n'.join(read_text(f) for f in sorted((KIT / 'setkit').glob('*.py')) if f.name != 'selftest.py')
+    texts = '\n'.join(read_text(f) for f in sorted((KIT / 'docs').iterdir())) + '\n'.join(re.findall(r'^"""(.*?)"""', code, re.S | re.M))
+    scripts = {f.relative_to(how.SCENARIOS).with_suffix('').as_posix(): read_text(f) for f in how.SCENARIOS.glob('*/*.txt')}
+    steps = [line.split() for text in scripts.values() for line in text.splitlines() if line.strip() and not line.startswith('#')]
+    used = {words[0].lower() for words in steps}
+    named = {re.split('[=<>!~]', word)[0].lower() for words in steps for word in words[1:]}
+    ours = [c for c in control.commands() if (c[0] or c[1][6:]).lower() not in ('',)]
+    missing = sorted({verb for verb, _, _ in ours if verb and verb.lower() not in used})
+    check(not missing, 'every command has a scenario', missing)
+
+    def seen(value):
+        return any(n.startswith(value) for n in named) if value.endswith(':') else value in named
+    missing = sorted({usage[6:] for verb, usage, _ in ours if not verb and not seen(usage[6:].lower())})
+    check(not missing, 'every value has a scenario', missing)
+
+    rows = how.features()
+    linked = {s for _, scenarios_, _ in rows for s in scenarios_}
+    check(linked <= set(scripts), 'setk how: every scenario it names exists', sorted(linked - set(scripts)))
+    check(set(scripts) <= linked, 'setk how: every scenario is named', sorted(set(scripts) - linked))
+    lost = [names for names, _, _ in rows if names not in [r[0] for _, r in how.ranked(re.split(r'[\s,]+', names.split(', ')[0]), rows)[:how.SHOWN]]
+            and not names.startswith('every test')]
+    check(not lost, 'setk how: every feature is found by its name', lost)
+    settings = set(re.findall(r"cfg(?:_path|_list)?\('(\w+)', '(\w+)'", code))
+    section = dict(how.reference())[next(n for n, _ in how.reference() if n.startswith('setk.ini'))]
+    check(len(settings) > 15 and all(re.search(r'\b%s\b' % key, section) for _, key in settings), 'every setting of setk.ini is explained',
+          sorted(key for _, key in settings if not re.search(r'\b%s\b' % key, section)))
+    variables = set(re.findall(r"(?:env|environ\.get)\('((?:LT|LIVE|SETK)_\w+)'", code)) | {'SETK_ACCEPT'}
+    check(all(v in texts for v in variables), 'every environment variable is explained', sorted(v for v in variables if v not in texts))
 
 
 def test_library():
@@ -264,6 +342,8 @@ def main(argv):
     test_world(work)
     test_lint(work)
     test_control(work)
+    test_mods_folder(work)
+    test_knowledge()
     if '--quick' not in argv:
         test_library()
         test_scaffold(work, '--live' in argv)

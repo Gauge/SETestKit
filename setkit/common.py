@@ -4,6 +4,7 @@ The mod: the nearest setk.ini at or above the working directory, or SETK_CONFIG=
 it is relative to its folder. The game: binarypath (Bin64) and output (the Mods folder), first match
 wins: SETK_BIN64 / SETK_MODS, the mod's mdk.local.ini, the kit's local.ini, then Steam's libraries.
 """
+import contextlib
 import ctypes
 import os
 import re
@@ -160,7 +161,8 @@ class Context:
     def need_mod(self):
         if not self.config:
             raise Fail('no setk.ini here or above %s (setk init writes one; SETK_CONFIG names one)' % os.getcwd())
-        self.state.mkdir(parents=True, exist_ok=True)
+        if not self.state.is_dir():
+            write_text(self.state / '.gitignore', '*\n')  # reports and screenshots: nothing to commit
         return self
 
     def need_game(self, mods=False):
@@ -283,6 +285,51 @@ def link_folder(link, target):
         _winapi.CreateJunction(str(Path(target).resolve()), str(link))
     else:
         os.symlink(str(Path(target).resolve()), str(link))
+
+
+# --- one at a time ------------------------------------------------------------------------------------
+
+def _lock(file, wait):
+    """Whether this process now holds the lock on an open file. The system lets go of it when the process ends."""
+    try:
+        if WINDOWS:
+            import msvcrt
+            file.seek(1 << 20)  # past the text, which others read
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        if not wait:
+            return False
+        time.sleep(.2)
+        return None
+
+
+@contextlib.contextmanager
+def alone(path, what, seconds=900):
+    """Holds path for this process. There is one game, so what uses it takes turns. Yields False at once when seconds
+    is 0 and it is taken."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'a+', encoding='utf-8') as file:
+        begun, told = time.time(), False
+        while True:
+            got = _lock(file, seconds)
+            if got is not None:
+                break
+            waited = time.time() - begun
+            if waited > 2 and not told:
+                told = True
+                print('waiting for another setk: %s' % read_text(path).strip(), file=sys.stderr, flush=True)
+            if waited > seconds:
+                raise Fail('another setk has used the game for %d minutes: %s' % (seconds / 60, read_text(path).strip()))
+        if got:
+            file.seek(0)
+            file.truncate()
+            file.write('%s (process %d)\n' % (what, os.getpid()))
+            file.flush()
+        yield got
 
 
 # --- load gate ---------------------------------------------------------------------------------------

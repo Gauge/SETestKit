@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 
 from . import screen
-from .common import KIT, Context, Fail, read_text, write_text
+from .common import KIT, Context, Fail, alone, read_text, write_text
 from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
@@ -34,7 +34,14 @@ BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
 
 def split(text):
     """Commands separated by ; outside quotes."""
-    return [part.strip() for part in re.findall(r'(?:"[^"]*"|[^;"])+', text) if part.strip()]
+    return [part.strip() for part in re.findall(r'(?:"[^"]*"|[^;"]|"[^"]*$)+', text) if part.strip()]
+
+
+def clean(number, line):
+    """A command without its # comment."""
+    if line.count('"') % 2:
+        raise Fail('line %d: a " is not closed: %s' % (number, line.strip()))
+    return re.match(r'(?:"[^"]*"|(?<!\s)#|[^"#]|#(?!\s|$))*', line).group(0).rstrip()
 
 
 class Control:
@@ -91,6 +98,7 @@ class Control:
     def run(self, lines):
         """Runs a script, across reloads. A failed command stops what follows it."""
         results, start = [], 0
+        lines = [clean(i + 1, line) for i, line in enumerate(lines)]
         for i, line in enumerate(lines):
             last = i == len(lines) - 1
             words = line.split() or ['']
@@ -168,6 +176,11 @@ def main(argv):
     if not any(line.strip() and not line.strip().startswith('#') for line in lines):
         raise Fail('nothing to run')
     live = Live()
+    with alone(live.busy, 'setk do in %s' % live.ctx.root):
+        return run(live, lines)
+
+
+def run(live, lines):
     live.need_bridge()
     results = Control(live).run(lines)
     print('\n'.join(report(results, len(lines) > 1)))

@@ -1,0 +1,14 @@
+# A pinned grid stays where it is, and moves again once unpinned
+build a LargeBlockArmorBlock at=space ship noplate
+expect a speed=0
+pin a
+gridop a force 0,0,-50000
+wait 1
+expect a speed=0
+unpin a
+gridop a force 0,0,-50000
+expect a speed>0 within=2
+# The centre of mass moves with the blocks
+build b LargeBlockArmorBlock@0,0,0 at=0,0,0 station noplate
+expect b com=0,0,0
+place b LargeBlockArmorBlock@2,0,0

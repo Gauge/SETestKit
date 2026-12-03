@@ -1,0 +1,14 @@
+# A plant grows, ripens and is harvested (the fixture makes it take 3 seconds)
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build fm IrrigationSystem@0,0,1 LargeBlockFarmPlot@0,1,1 LargeBlockBatteryBlock@1,0,1 LargeBlockLargeContainer@5,0,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@0,-1,2 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@1,-1,1 LargeBlockArmorBlock@2,-1,0 LargeBlockArmorBlock@3,-1,0 LargeBlockArmorBlock@4,-1,0 LargeBlockArmorBlock@5,-1,0 noplate
+until fm/Battery working=true within=5
+set fm/Irrigation item:Ore/Ice=100
+until fm/FarmPlot res.fill>0 within=10
+expect fm/FarmPlot farm.output=0
+farm fm/FarmPlot plant SeedItem/Fruit
+until fm/FarmPlot farm=grown farm.output>0 within=20
+expect fm/Container items=empty
+farm fm/FarmPlot harvest fm/Container
+expect fm/FarmPlot farm=empty farm.output=0
+expect fm/Container items!=empty

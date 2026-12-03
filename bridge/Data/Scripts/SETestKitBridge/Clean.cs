@@ -4,6 +4,7 @@ using Sandbox.Game.Components;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
+using VRage.ModAPI;
 using VRageMath;
 
 namespace SETestKitBridge
@@ -14,6 +15,50 @@ namespace SETestKitBridge
 		// World settings as they were before the first change.
 		static readonly Dictionary<string, string> settingsWere = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
 		MatrixD startedAt;
+
+		// What the world held when it became playable. A mod, a split or a drop can add things no command made.
+		readonly HashSet<long> original = new HashSet<long>();
+
+		static bool Passing(IMyEntity entity)
+		{
+			return !entity.Closed && !entity.MarkedForClose
+				&& (entity is IMyCubeGrid || entity is IMyFloatingObject || entity is IMyCharacter || entity is MyInventoryBagEntity);
+		}
+
+		void RememberOriginal()
+		{
+			var all = new HashSet<IMyEntity>();
+			MyAPIGateway.Entities.GetEntities(all, Passing);
+			foreach (IMyEntity entity in all)
+				original.Add(entity.EntityId);
+		}
+
+		void RemoveNew()
+		{
+			var all = new HashSet<IMyEntity>();
+			MyAPIGateway.Entities.GetEntities(all, Passing);
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			foreach (IMyEntity entity in all)
+				if (!original.Contains(entity.EntityId) && (player == null || entity != player.Character))
+					entity.Close();
+		}
+
+		/// <summary>Deletes what a command made under this name, with what hangs on it: rotor heads, piston tops and wheels are grids of their own.</summary>
+		void Discard(string name)
+		{
+			IMyEntity entity;
+			if (!named.TryGetValue(name, out entity))
+				return;
+			named.Remove(name);
+			pinned.Remove(entity);
+			var joined = new List<IMyCubeGrid>();
+			if (!entity.Closed && entity is IMyCubeGrid)
+				MyAPIGateway.GridGroups.GetGroup((IMyCubeGrid)entity, GridLinkTypeEnum.Mechanical, joined);
+			foreach (IMyCubeGrid grid in joined)
+				grid.Close();
+			if (!entity.Closed)
+				entity.Close();
+		}
 
 		static void ChangeSetting(string name, string value)
 		{

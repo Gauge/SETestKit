@@ -50,20 +50,11 @@ namespace SETestKitBridge
 				foreach (string name in args.Words)
 					Remove(Find(name));
 			});
-			On("clear", "clear", "deletes everything made with build and spawn, and puts world settings and the player back", args =>
+			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts world settings and the player back", args =>
 			{
-				foreach (IMyEntity entity in new List<IMyEntity>(named.Values))
-				{
-					// With what hangs on it: rotor heads, piston tops and wheels are grids of their own.
-					var joined = new List<IMyCubeGrid>();
-					if (!entity.Closed && entity is IMyCubeGrid)
-						MyAPIGateway.GridGroups.GetGroup((IMyCubeGrid)entity, GridLinkTypeEnum.Mechanical, joined);
-					foreach (IMyCubeGrid grid in joined)
-						grid.Close();
-					if (!entity.Closed)
-						entity.Close();
-				}
-				named.Clear();
+				foreach (string name in new List<string>(named.Keys))
+					Discard(name);
+				RemoveNew();
 				pinned.Clear();
 				RestoreSettings();
 				RestorePlayer();
@@ -142,7 +133,13 @@ namespace SETestKitBridge
 			return options;
 		}
 
-		static double Seconds(string text) { return Number(text.TrimEnd('s', 'S')); }
+		static double Seconds(string text)
+		{
+			double seconds = Number(text.TrimEnd('s', 'S'));
+			if (seconds < 0)
+				throw new Exception(text + " is before now");
+			return seconds;
+		}
 
 		// ---- reading, changing and checking --------------------------------------------------------
 
@@ -256,6 +253,8 @@ namespace SETestKitBridge
 			{
 				var slim = item as IMySlimBlock;
 				var block = slim == null ? null : slim.FatBlock as IMyTerminalBlock;
+				if (block != null && PlayerAlive() && !Terminal.Shown.ContainsKey(block.EntityId))
+					throw new Terminal.NeverOpened(block, "");
 				Listed("more values", new List<string>(values.Keys), word);
 				Listed("values", new List<string>((slim != null ? BlockValues : item is IMyEntity ? EntityValues : "").Split(' ')), word);
 				if (block != null)
@@ -303,7 +302,9 @@ namespace SETestKitBridge
 				block.GetActions(actions);
 				ITerminalAction action = actions.Find(a => Same(a.Id, id));
 				if (action == null)
-					throw new Exception("no action or button '" + id + "' on " + NameOf(slim) + "; it has " + Some(actions.ConvertAll(a => a.Id), 30));
+					action = Terminal.ActionsOf(block).Find(a => Same(a.Id, id));
+				if (action == null)
+					throw Terminal.Unknown(block, "no action or button '" + id + "' on " + NameOf(slim) + "; it has " + Some(actions.ConvertAll(a => a.Id), 30));
 				action.Apply(block);
 			}
 		}
@@ -312,6 +313,11 @@ namespace SETestKitBridge
 
 		void Remove(Target target)
 		{
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			if (target.Entity == null && target.Blocks == null)
+				throw new Exception("only grids, blocks and characters can be removed");
+			if (player != null && target.Entity != null && target.Entity == player.Character)
+				throw new Exception("the player cannot be removed: char player kill");
 			if (target.Blocks != null)
 				foreach (IMySlimBlock block in target.Blocks)
 					block.CubeGrid.RemoveBlock(block, true);

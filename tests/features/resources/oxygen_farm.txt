@@ -5,6 +5,6 @@ set o/OxygenTank fill=0
 expect o/OxygenTank fill=0
 set world time=12
 until o/OxygenFarm working=true within=5
-until o/OxygenFarm o2farm>0 res.out:o2>0 within=10
+until o/OxygenFarm o2farm>0 res.out:o2>0 within=30
 until o/OxygenTank res.in:o2>0 within=10
 set world daylength=120

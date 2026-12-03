@@ -268,7 +268,7 @@ class WindowsGame(Game):
                 send(event)
                 time.sleep(.12)
 
-    def key(self, chord, hold=60):
+    def key(self, chord, hold=200):
         codes = [key_code(k) for k in chord.split('+')]
         with self.focused():
             for code in codes:
