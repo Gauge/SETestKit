@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <OutputType>Exe</OutputType>
+    <SetkCopyGame>false</SetkCopyGame>
   </PropertyGroup>
   <Import Project="../SETestKit.props" />
   <PropertyGroup>

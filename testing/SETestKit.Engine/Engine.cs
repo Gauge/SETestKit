@@ -45,6 +45,8 @@ namespace SETestKit.Testing
             MyUtils.MainThread = Thread.CurrentThread;
             MyLog.Default = new MyLog(true);
             System.Diagnostics.Trace.Listeners.Clear();
+            MyFileSystem.ExePath = Natives.Game;
+            MyFileSystem.RootPath = Path.GetDirectoryName(Natives.Game) ?? Natives.Game;
             MyFileSystem.Init(Path.Combine(Natives.Game, "..", "Content"), Data);
             MyFileSystem.InitUserSpecific(PlayerId.ToString());
             MyLog.Default.Init("game.log", new System.Text.StringBuilder("1"));
