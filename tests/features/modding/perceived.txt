@@ -18,9 +18,10 @@ set g/LCD screen.text="Garage 3 of 5"
 until g/LCD screen.drawn~"3 of 5" within=5
 set g/LCD sketch="Reactor hot"
 until g/LCD screen.drawn~"Reactor hot" screen.drawn~"SquareSimple 200x20 255,0,0" within=5
+expect g/LCD screen.drawn:0~"Reactor hot"
 set g/LCD screen.script=TSS_ClockDigital
 until g/LCD screen.drawn!~Reactor screen.drawn~: within=5
 until g/Battery glow:Emissive0!=none within=5
 expect g/Battery glow:Emissive=none
 set g/Battery lit=Emissive
-expect g/Battery glow:Emissive=0,255,0
+expect g/Battery glow:Emissive=0,255,0 glow~Emissive=0,255,0
