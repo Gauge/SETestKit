@@ -30,6 +30,7 @@ namespace SETestKit.Testing
     {
         internal static void Apply()
         {
+            Assembly.Load("SixLabors.ImageSharp");      // Harmony finds types by name only in what is loaded
             new Harmony("SETestKit").PatchAll(typeof(Patches).Assembly);
         }
 

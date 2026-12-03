@@ -33,7 +33,7 @@ namespace SETestKit.Testing
                 }
                 catch (Exception e)     // what would have crashed the game
                 {
-                    MyLog.Default.WriteLine("MyInitializer.OnCrash\n" + e);
+                    MyLog.Default?.WriteLine("MyInitializer.OnCrash\n" + e);
                     Console.WriteLine(e);
                     return 1;
                 }
