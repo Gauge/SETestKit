@@ -816,7 +816,7 @@ namespace SETestKitBridge
 							var known = new List<string>();
 							foreach (MyDefinitionBase def in MyDefinitionManager.Static.GetAllDefinitions())
 								if (def is MyWeatherEffectDefinition) known.Add(def.Id.SubtypeName);
-							throw new Exception("no weather '" + text + "'; close to it: " + Close(text, known));
+							throw new Mistake("no weather '" + text + "'; close to it: " + Close(text, known));
 						}
 					}
 					return true;
@@ -1229,7 +1229,7 @@ namespace SETestKitBridge
 					resumeAt = tick + 2;
 					return;
 				default:
-					throw new Exception("no char action '" + op + "'; close to it: "
+					throw new Mistake("no char action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "consume", "equip", "shoot", "stop", "use", "kill", "respawn", "buffstep", "hazard" }));
 			}
 		}
@@ -1297,7 +1297,7 @@ namespace SETestKitBridge
 						(MyEntity)fat, (MyEntity)fat, (MyEntity)fat, null);
 					return;
 				default:
-					throw new Exception("no fire action '" + op + "'; close to it: "
+					throw new Mistake("no fire action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "once", "reload", "detonate", "emp", "projectile" }));
 			}
 		}
@@ -1416,17 +1416,30 @@ namespace SETestKitBridge
 					return;
 
 				default:
-					throw new Exception("no summon kind '" + kind + "'; close to it: "
+					throw new Mistake("no summon kind '" + kind + "'; close to it: "
 						+ Close(kind, new List<string> { "bot", "item", "meteor", "shower", "spawngroup", "safezone", "asteroid", "planet" }));
 			}
 		}
 
 		// ---- voxel helpers -------------------------------------------------------------------------
 
+		static IMyVoxelBase VoxelAt(Vector3D pos, double radius)
+		{
+			var sphere = new BoundingSphereD(pos, radius);
+			var found = new List<IMyVoxelBase>();
+			MyAPIGateway.Session.VoxelMaps.GetInstances(found, v => v != null && !string.IsNullOrEmpty(v.StorageName) && v.WorldAABB.Intersects(sphere));
+			IMyVoxelBase best = null;
+			foreach (IMyVoxelBase v in found)
+			{
+				if (v is IMyVoxelMap) return v;
+				if (best == null) best = v;
+			}
+			return best ?? MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+		}
+
 		static void ReadVoxelAt(Vector3D pos, out byte content, out string material)
 		{
-			var sphere = new BoundingSphereD(pos, 4.0);
-			IMyVoxelBase vox = MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+			IMyVoxelBase vox = VoxelAt(pos, 4.0);
 			if (vox == null || vox.Storage == null)
 			{
 				content = 0;
@@ -1459,8 +1472,7 @@ namespace SETestKitBridge
 
 		static void VoxelModify(string op, Vector3D pos, float radius, string matName)
 		{
-			var sphere = new BoundingSphereD(pos, Math.Max(radius, 4f));
-			IMyVoxelBase vox = MyAPIGateway.Session.VoxelMaps.GetOverlappingWithSphere(ref sphere);
+			IMyVoxelBase vox = VoxelAt(pos, Math.Max(radius, 4f));
 			if (vox == null) throw new Exception("no planet or asteroid voxel at that place");
 			byte mat = 0;
 			if (!string.IsNullOrEmpty(matName))
@@ -1471,7 +1483,7 @@ namespace SETestKitBridge
 					var known = new List<string>();
 					foreach (MyVoxelMaterialDefinition d in MyDefinitionManager.Static.GetVoxelMaterialDefinitions())
 						known.Add(d.Id.SubtypeName);
-					throw new Exception("no voxel material '" + matName + "'; close to it: " + Close(matName, known));
+					throw new Mistake("no voxel material '" + matName + "'; close to it: " + Close(matName, known));
 				}
 				mat = def.Index;
 			}
@@ -1486,7 +1498,7 @@ namespace SETestKitBridge
 				case "revert": MyAPIGateway.Session.VoxelMaps.RevertShape(vox, shape); return;
 				case "crater": MyAPIGateway.Session.VoxelMaps.MakeCrater(vox, new BoundingSphereD(pos, radius), Vector3.Down, mat); return;
 				default:
-					throw new Exception("no voxel action '" + op + "'; close to it: "
+					throw new Mistake("no voxel action '" + op + "'; close to it: "
 						+ Close(op, new List<string> { "cut", "fill", "paint", "revert", "crater" }));
 			}
 		}
@@ -1497,7 +1509,7 @@ namespace SETestKitBridge
 		{
 			foreach (string k in EventKinds)
 				if (Same(k, name)) return k;
-			throw new Exception("no event kind '" + name + "'; close to it: " + Close(name, new List<string>(EventKinds)));
+			throw new Mistake("no event kind '" + name + "'; close to it: " + Close(name, new List<string>(EventKinds)));
 		}
 
 		void RecordEvent(string kind, string entry)

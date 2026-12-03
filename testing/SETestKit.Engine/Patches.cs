@@ -14,6 +14,7 @@ using System.Xml.Serialization;
 using HarmonyLib;
 using Sandbox.Definitions;
 using Sandbox.Engine.Multiplayer;
+using Sandbox.Engine.Voxels.Planet;
 using Sandbox.Game.Gui;
 using Sandbox.Game.SessionComponents;
 using Sandbox.Game.World;
@@ -25,6 +26,8 @@ using VRage.Network;
 using VRage.ObjectBuilders;
 using VRage.Reflection;
 using VRage.Scripting;
+using VRage.Voxels;
+using VRageMath;
 
 namespace SETestKit.Testing
 {
@@ -88,6 +91,48 @@ namespace SETestKit.Testing
         static class Textures
         {
             static bool Prefix(ref bool __result) { __result = true; return false; }
+        }
+
+        /// <summary>Use the game's own C# planet distance field instead of the stubbed native VrPlanetShape.</summary>
+        [HarmonyPatch(typeof(MyPlanetShapeProvider), MethodType.Constructor, typeof(Vector3), typeof(float), typeof(MyPlanetGeneratorDefinition), typeof(MyHeightCubemap), typeof(MyPlanetTextureMapProvider))]
+        static class ManagedPlanetShape
+        {
+            static void Postfix(ref VrPlanetShape ___m_nativeShape)
+            {
+                ___m_nativeShape?.Dispose();
+                ___m_nativeShape = null;
+            }
+        }
+
+        [HarmonyPatch(typeof(MyPlanetShapeProvider), "GetValue")]
+        static class ManagedPlanetGetValue
+        {
+            static bool Prefix(MyPlanetShapeProvider __instance, VrPlanetShape ___m_nativeShape, int face, ref Vector2 texcoord, out Vector3 localNormal, ref float __result)
+            {
+                if (___m_nativeShape != null)
+                {
+                    localNormal = Vector3.Backward;
+                    return true;
+                }
+                float value = __instance.GetValueForPositionCacheless(face, ref texcoord, out localNormal);
+                __result = __instance.HeightRatio != 0f ? (value - __instance.MinHillHeight) / __instance.HeightRatio : 0f;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(MyPlanetShapeProvider), "GetHeight")]
+        static class ManagedPlanetGetHeight
+        {
+            static bool Prefix(MyPlanetShapeProvider __instance, VrPlanetShape ___m_nativeShape, int face, ref Vector2 texcoord, out Vector3 localNormal, ref float __result)
+            {
+                if (___m_nativeShape != null)
+                {
+                    localNormal = Vector3.Backward;
+                    return true;
+                }
+                __result = __instance.GetValueForPositionCacheless(face, ref texcoord, out localNormal) + __instance.Radius;
+                return false;
+            }
         }
 
         /// <summary>There is no main menu, and main-menu preloading would bypass the base-game definition cache on reload.</summary>

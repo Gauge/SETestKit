@@ -70,13 +70,17 @@ namespace SETestKit.Testing
 
         static bool IsPhantomBody(Body body) { return PhantomCallbackOf(body) != null; }
 
-        static BoundingBox WorldBoundsOf(Shape shape, Matrix worldTransform)
+        static BoundingBox TransformBounds(BoundingBox local, Matrix transform)
         {
-            BoundingBox local = shape.GetLocalBounds();
             Vector3 center = (local.Min + local.Max) * 0.5f;
             Vector3 half = (local.Max - local.Min) * 0.5f;
-            Matrix centered = Matrix.CreateTranslation(center) * worldTransform;
+            Matrix centered = Matrix.CreateTranslation(center) * transform;
             return TransformBoxBounds(half, centered);
+        }
+
+        static BoundingBox WorldBoundsOf(Shape shape, Matrix worldTransform)
+        {
+            return TransformBounds(shape.GetLocalBounds(), worldTransform);
         }
 
         // ---- phantoms
@@ -227,13 +231,20 @@ namespace SETestKit.Testing
                     Shape otherShape;
                     if (!Shapes.TryGetValue(other.Shape, out otherShape))
                         continue;
-                    Primitive[] otherPrimitives = otherShape.GetPrimitives();
-                    if (otherPrimitives.Length == 0)
-                        continue;
                     Matrix otherMatrix = other.Matrix;
                     if (!phantomBounds.Intersects(WorldBoundsOf(otherShape, otherMatrix)))
                         continue;
-                    if (PrimitivesListOverlap(phantomPrimitives, phantomMatrix, otherPrimitives, otherMatrix) && currentSet.Add(other.At))
+                    bool overlaps;
+                    if (otherShape is UniformGridShape otherGrid)
+                        overlaps = PrimitivesOverlapUniformGrid(phantomPrimitives, phantomBounds, phantomMatrix, otherGrid, otherMatrix);
+                    else if (otherShape is MeshShape otherMesh)
+                        overlaps = PrimitivesOverlapMesh(phantomPrimitives, phantomBounds, phantomMatrix, otherMesh, otherMatrix);
+                    else
+                    {
+                        Primitive[] otherPrimitives = otherShape.GetPrimitives();
+                        overlaps = otherPrimitives.Length > 0 && PrimitivesListOverlap(phantomPrimitives, phantomMatrix, otherPrimitives, otherMatrix);
+                    }
+                    if (overlaps && currentSet.Add(other.At))
                         current.Add(other.At);
                 }
 
@@ -359,16 +370,27 @@ namespace SETestKit.Testing
                 float bestFraction = float.MaxValue;
                 Vector3 bestNormal = Vector3.Up;
                 uint bestKey = uint.MaxValue;
-                Primitive[] primitives = shape.GetPrimitives();
-                for (int p = 0; p < primitives.Length; p++)
+                if (shape is UniformGridShape uniformGrid)
                 {
-                    float fraction;
-                    Vector3 normal;
-                    if (RayHitPrimitive(from, to, in primitives[p], bodyMatrix, out fraction, out normal) && fraction < bestFraction)
+                    RayHitUniformGrid(from, to, uniformGrid, bodyMatrix, ref bestFraction, ref bestNormal, ref bestKey);
+                }
+                else if (shape is MeshShape meshShape)
+                {
+                    RayHitMesh(from, to, meshShape, bodyMatrix, ref bestFraction, ref bestNormal, ref bestKey);
+                }
+                else
+                {
+                    Primitive[] primitives = shape.GetPrimitives();
+                    for (int p = 0; p < primitives.Length; p++)
                     {
-                        bestFraction = fraction;
-                        bestNormal = normal;
-                        bestKey = primitives[p].ShapeKey;
+                        float fraction;
+                        Vector3 normal;
+                        if (RayHitPrimitive(from, to, in primitives[p], bodyMatrix, out fraction, out normal) && fraction < bestFraction)
+                        {
+                            bestFraction = fraction;
+                            bestNormal = normal;
+                            bestKey = primitives[p].ShapeKey;
+                        }
                     }
                 }
                 if (bestFraction <= 1f)
@@ -390,7 +412,7 @@ namespace SETestKit.Testing
             return CastRayClosest(world, from, to, collisionFilter, true, out outConvexRadius, (HitInfoRecord*)hitInfo);
         }
 
-        static bool CastRayClosest(IntPtr world, Vector3 from, Vector3 to, uint queryFilter, bool useFilter, out float convexRadius, HitInfoRecord* output)
+        static bool CastRayClosest(IntPtr world, Vector3 from, Vector3 to, uint queryFilter, bool useFilter, out float convexRadius, HitInfoRecord* output, Body ignoreBody = null)
         {
             convexRadius = 0;
             WorldState state;
@@ -410,7 +432,7 @@ namespace SETestKit.Testing
             for (int i = 0; i < state.Bodies.Count; i++)
             {
                 Body body = state.Bodies[i];
-                if (IsPhantomBody(body))
+                if (body == ignoreBody || IsPhantomBody(body))
                     continue;
                 if (useFilter)
                 {
@@ -427,17 +449,46 @@ namespace SETestKit.Testing
                 Matrix bodyMatrix = body.Matrix;
                 if (!rayBounds.Intersects(WorldBoundsOf(shape, bodyMatrix)))
                     continue;
-                Primitive[] primitives = shape.GetPrimitives();
-                for (int p = 0; p < primitives.Length; p++)
+                if (shape is UniformGridShape uniformGrid)
                 {
-                    float fraction;
-                    Vector3 normal;
-                    if (RayHitPrimitive(from, to, in primitives[p], bodyMatrix, out fraction, out normal) && fraction < bestFraction)
+                    float fraction = bestFraction;
+                    Vector3 normal = bestNormal;
+                    uint key = bestKey;
+                    if (RayHitUniformGrid(from, to, uniformGrid, bodyMatrix, ref fraction, ref normal, ref key))
                     {
                         bestFraction = fraction;
                         bestNormal = normal;
-                        bestKey = primitives[p].ShapeKey;
+                        bestKey = key;
                         bestBody = body;
+                    }
+                }
+                else if (shape is MeshShape meshShape)
+                {
+                    float fraction = bestFraction;
+                    Vector3 normal = bestNormal;
+                    uint key = bestKey;
+                    if (RayHitMesh(from, to, meshShape, bodyMatrix, ref fraction, ref normal, ref key))
+                    {
+                        bestFraction = fraction;
+                        bestNormal = normal;
+                        bestKey = key;
+                        bestBody = body;
+                    }
+                }
+                else
+                {
+                    Primitive[] primitives = shape.GetPrimitives();
+                    for (int p = 0; p < primitives.Length; p++)
+                    {
+                        float fraction;
+                        Vector3 normal;
+                        if (RayHitPrimitive(from, to, in primitives[p], bodyMatrix, out fraction, out normal) && fraction < bestFraction)
+                        {
+                            bestFraction = fraction;
+                            bestNormal = normal;
+                            bestKey = primitives[p].ShapeKey;
+                            bestBody = body;
+                        }
                     }
                 }
             }
@@ -525,6 +576,18 @@ namespace SETestKit.Testing
                 Matrix bodyMatrix = body.Matrix;
                 if (!queryBounds.Intersects(WorldBoundsOf(bodyShape, bodyMatrix)))
                     continue;
+                if (bodyShape is UniformGridShape uniformGrid)
+                {
+                    if (PrimitivesOverlapUniformGrid(queryPrimitives, queryBounds, queryMatrix, uniformGrid, bodyMatrix))
+                        results.Add(new BodyCollisionRecord { Body = body.At, ShapeKey = uint.MaxValue });
+                    continue;
+                }
+                if (bodyShape is MeshShape meshShape)
+                {
+                    if (PrimitivesOverlapMesh(queryPrimitives, queryBounds, queryMatrix, meshShape, bodyMatrix))
+                        results.Add(new BodyCollisionRecord { Body = body.At, ShapeKey = uint.MaxValue });
+                    continue;
+                }
                 Primitive[] bodyPrimitives = bodyShape.GetPrimitives();
                 for (int b = 0; b < bodyPrimitives.Length; b++)
                 {
@@ -597,6 +660,14 @@ namespace SETestKit.Testing
                 return false;
             if (!WorldBoundsOf(first, transform1).Intersects(WorldBoundsOf(second, transform2)))
                 return false;
+            if (first is UniformGridShape firstGrid)
+                return PrimitivesOverlapUniformGrid(second.GetPrimitives(), WorldBoundsOf(second, transform2), transform2, firstGrid, transform1);
+            if (second is UniformGridShape secondGrid)
+                return PrimitivesOverlapUniformGrid(first.GetPrimitives(), WorldBoundsOf(first, transform1), transform1, secondGrid, transform2);
+            if (first is MeshShape firstMesh)
+                return PrimitivesOverlapMesh(second.GetPrimitives(), WorldBoundsOf(second, transform2), transform2, firstMesh, transform1);
+            if (second is MeshShape secondMesh)
+                return PrimitivesOverlapMesh(first.GetPrimitives(), WorldBoundsOf(first, transform1), transform1, secondMesh, transform2);
             return PrimitivesListOverlap(first.GetPrimitives(), transform1, second.GetPrimitives(), transform2);
         }
 
@@ -699,6 +770,13 @@ namespace SETestKit.Testing
                 Matrix bodyMatrix = body.Matrix;
                 if (!sweptBounds.Intersects(WorldBoundsOf(bodyShape, bodyMatrix)))
                     continue;
+                if (bodyShape is UniformGridShape || bodyShape is MeshShape)
+                {
+                    CastShapeAgainstVoxelOrMesh(queryPrimitives, startTransform, start, sweep, startBounds, body, bodyShape, bodyMatrix, ref bestT, ref bestBody, ref bestKey, ref bestNormal);
+                    if (bestT == 0f)
+                        break;
+                    continue;
+                }
                 Primitive[] bodyPrimitives = bodyShape.GetPrimitives();
                 for (int b = 0; b < bodyPrimitives.Length; b++)
                 {
@@ -1214,6 +1292,338 @@ namespace SETestKit.Testing
                 return false;
             }
             return true;
+        }
+
+        // ---- uniform grid and triangle mesh queries
+
+        static bool RayHitUniformGrid(Vector3 from, Vector3 to, UniformGridShape grid, Matrix bodyMatrix, ref float bestFraction, ref Vector3 bestNormal, ref uint bestKey)
+        {
+            Matrix inv = Matrix.Invert(bodyMatrix);
+            Vector3 localFrom = Vector3.Transform(from, inv);
+            Vector3 localTo = Vector3.Transform(to, inv);
+            Vector3 localDelta = localTo - localFrom;
+
+            var cells = new List<Vector3I>();
+            CollectRayCells(grid, localFrom, localTo, cells, 256);
+            if (cells.Count == 0)
+                return false;
+
+            // Surface Nets triangles of cell c extend up to 1 m below c*8, so also check c + (1,1,1) boundary neighbors when needed.
+            var visited = new HashSet<Vector3I>();
+            var ordered = new List<Vector3I>(cells.Count * 2);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                Vector3I c = cells[i];
+                if (visited.Add(c))
+                    ordered.Add(c);
+                for (int dx = 0; dx <= 1; dx++)
+                    for (int dy = 0; dy <= 1; dy++)
+                        for (int dz = 0; dz <= 1; dz++)
+                        {
+                            if (dx == 0 && dy == 0 && dz == 0)
+                                continue;
+                            Vector3I neighbor = new Vector3I(c.X + dx, c.Y + dy, c.Z + dz);
+                            if (neighbor.X >= grid.CellsCount.X || neighbor.Y >= grid.CellsCount.Y || neighbor.Z >= grid.CellsCount.Z)
+                                continue;
+                            Vector3 minN = new Vector3(neighbor.X * grid.CellSize - grid.CellExpand, neighbor.Y * grid.CellSize - grid.CellExpand, neighbor.Z * grid.CellSize - grid.CellExpand);
+                            Vector3 maxN = new Vector3((neighbor.X + 1) * grid.CellSize, (neighbor.Y + 1) * grid.CellSize, (neighbor.Z + 1) * grid.CellSize);
+                            float t0 = 0f, t1 = Math.Min(1f, bestFraction);
+                            if (ClipRayToBox(localFrom, localDelta, minN, maxN, ref t0, ref t1) && visited.Add(neighbor))
+                                ordered.Add(neighbor);
+                        }
+            }
+
+            bool hitAny = false;
+            int cursor = 0;
+            while (cursor < ordered.Count)
+            {
+                // Fetch missing cells in small batches along the ray so we stop as soon as the surface is hit.
+                int batchEnd = Math.Min(ordered.Count, cursor + 16);
+                List<Vector3I> missing = null;
+                lock (grid)
+                {
+                    for (int i = cursor; i < batchEnd; i++)
+                        if (!grid.Children.ContainsKey(ordered[i]))
+                        {
+                            if (missing == null)
+                                missing = new List<Vector3I>();
+                            missing.Add(ordered[i]);
+                        }
+                }
+                if (missing != null)
+                    EnsureUniformGridCells(grid, missing);
+
+                for (int i = cursor; i < batchEnd; i++)
+                {
+                    Vector3I cell = ordered[i];
+                    IntPtr childPtr;
+                    lock (grid)
+                    {
+                        if (!grid.Children.TryGetValue(cell, out childPtr) || childPtr == IntPtr.Zero)
+                            continue;
+                        grid.HitCount++;
+                    }
+                    Shape child;
+                    if (!Shapes.TryGetValue(childPtr, out child) || !(child is MeshShape mesh))
+                        continue;
+                    if (RayHitMeshLocal(localFrom, localDelta, mesh, bodyMatrix, ref bestFraction, ref bestNormal, ref bestKey))
+                        hitAny = true;
+                }
+
+                if (hitAny && bestFraction <= 1f)
+                {
+                    Vector3 hitLocal = localFrom + localDelta * bestFraction;
+                    float distSq = Vector3.DistanceSquared(localFrom, hitLocal);
+                    // Stop if the next cell in ray order is strictly farther than the hit point plus one cell diagonal.
+                    if (batchEnd < ordered.Count)
+                    {
+                        Vector3 nextCenter = new Vector3((ordered[batchEnd].X + 0.5f) * grid.CellSize, (ordered[batchEnd].Y + 0.5f) * grid.CellSize, (ordered[batchEnd].Z + 0.5f) * grid.CellSize);
+                        float cutoff = (float)Math.Sqrt(distSq) + grid.CellSize * 2f;
+                        if (Vector3.DistanceSquared(localFrom, nextCenter) > cutoff * cutoff)
+                            break;
+                    }
+                }
+                cursor = batchEnd;
+            }
+            return hitAny;
+        }
+
+        static bool RayHitMesh(Vector3 from, Vector3 to, MeshShape mesh, Matrix bodyMatrix, ref float bestFraction, ref Vector3 bestNormal, ref uint bestKey)
+        {
+            Matrix inv = Matrix.Invert(bodyMatrix);
+            Vector3 localFrom = Vector3.Transform(from, inv);
+            Vector3 localDelta = Vector3.Transform(to, inv) - localFrom;
+            return RayHitMeshLocal(localFrom, localDelta, mesh, bodyMatrix, ref bestFraction, ref bestNormal, ref bestKey);
+        }
+
+        static bool RayHitMeshLocal(Vector3 localFrom, Vector3 localDelta, MeshShape mesh, Matrix bodyMatrix, ref float bestFraction, ref Vector3 bestNormal, ref uint bestKey)
+        {
+            if (mesh.Vertices == null || mesh.Indices == null || mesh.Indices.Length < 3)
+                return false;
+            float t0 = 0f, t1 = Math.Min(1f, bestFraction);
+            if (!ClipRayToBox(localFrom, localDelta, mesh.MeshBounds.Min, mesh.MeshBounds.Max, ref t0, ref t1))
+                return false;
+
+            Vector3[] verts = mesh.Vertices;
+            int[] indices = mesh.Indices;
+            int triCount = indices.Length / 3;
+            bool hit = false;
+
+            for (int t = 0; t < triCount; t++)
+            {
+                Vector3 v0 = verts[indices[t * 3]];
+                Vector3 v1 = verts[indices[t * 3 + 1]];
+                Vector3 v2 = verts[indices[t * 3 + 2]];
+                // Outward normal is Cross(v2 - v0, v1 - v0) because CreateShape uses clockwise winding.
+                Vector3 e1 = v1 - v0;
+                Vector3 e2 = v2 - v0;
+                Vector3 pVec = Vector3.Cross(localDelta, e2);
+                float det = Vector3.Dot(e1, pVec);
+                if (Math.Abs(det) < 1e-8f)
+                    continue;
+                float invDet = 1f / det;
+                Vector3 tVec = localFrom - v0;
+                float u = Vector3.Dot(tVec, pVec) * invDet;
+                if (u < -1e-5f || u > 1f + 1e-5f)
+                    continue;
+                Vector3 qVec = Vector3.Cross(tVec, e1);
+                float v = Vector3.Dot(localDelta, qVec) * invDet;
+                if (v < -1e-5f || u + v > 1f + 1e-5f)
+                    continue;
+                float frac = Vector3.Dot(e2, qVec) * invDet;
+                if (frac < 0f || frac > 1f || frac >= bestFraction)
+                    continue;
+
+                Vector3 outward = Vector3.Cross(e2, e1);
+                if (Vector3.Dot(localDelta, outward) > 0f)
+                    continue;
+                float nLen = outward.Length();
+                Vector3 localNormal = nLen > 1e-7f ? outward / nLen : Vector3.Up;
+                Vector3 worldNormal = Vector3.TransformNormal(localNormal, bodyMatrix);
+                float wnLen = worldNormal.Length();
+                bestNormal = wnLen > 1e-7f ? worldNormal / wnLen : Vector3.Up;
+                bestFraction = frac;
+                bestKey = (uint)t;
+                hit = true;
+            }
+            return hit;
+        }
+
+        static bool PrimitivesOverlapUniformGrid(Primitive[] queryPrimitives, BoundingBox queryWorldBounds, Matrix queryMatrix, UniformGridShape grid, Matrix bodyMatrix)
+        {
+            if (queryPrimitives == null || queryPrimitives.Length == 0)
+                return false;
+            Matrix inv = Matrix.Invert(bodyMatrix);
+            BoundingBox localBounds = TransformBounds(queryWorldBounds, inv);
+            Vector3I minCell, maxCell;
+            if (!TryCellRangeForLocalBounds(grid, localBounds, out minCell, out maxCell))
+                return false;
+            int spanX = maxCell.X - minCell.X + 1;
+            int spanY = maxCell.Y - minCell.Y + 1;
+            int spanZ = maxCell.Z - minCell.Z + 1;
+            if ((long)spanX * spanY * spanZ > 512)
+                return false;
+
+            EnsureUniformGridRange(grid, minCell, maxCell);
+            Matrix queryInBody = queryMatrix * inv;
+
+            for (int z = minCell.Z; z <= maxCell.Z; z++)
+                for (int y = minCell.Y; y <= maxCell.Y; y++)
+                    for (int x = minCell.X; x <= maxCell.X; x++)
+                    {
+                        IntPtr childPtr;
+                        lock (grid)
+                        {
+                            if (!grid.Children.TryGetValue(new Vector3I(x, y, z), out childPtr) || childPtr == IntPtr.Zero)
+                                continue;
+                            grid.HitCount++;
+                        }
+                        Shape child;
+                        if (Shapes.TryGetValue(childPtr, out child) && child is MeshShape mesh &&
+                            PrimitivesOverlapMeshLocal(queryPrimitives, localBounds, queryInBody, mesh))
+                            return true;
+                    }
+            return false;
+        }
+
+        static bool PrimitivesOverlapMesh(Primitive[] queryPrimitives, BoundingBox queryWorldBounds, Matrix queryMatrix, MeshShape mesh, Matrix bodyMatrix)
+        {
+            if (queryPrimitives == null || queryPrimitives.Length == 0)
+                return false;
+            Matrix inv = Matrix.Invert(bodyMatrix);
+            return PrimitivesOverlapMeshLocal(queryPrimitives, TransformBounds(queryWorldBounds, inv), queryMatrix * inv, mesh);
+        }
+
+        static bool PrimitivesOverlapMeshLocal(Primitive[] queryPrimitives, BoundingBox localQueryBounds, Matrix queryInBody, MeshShape mesh)
+        {
+            if (mesh.Vertices == null || mesh.Indices == null || mesh.Indices.Length < 3)
+                return false;
+            if (!localQueryBounds.Intersects(mesh.MeshBounds))
+                return false;
+
+            Vector3[] verts = mesh.Vertices;
+            int[] indices = mesh.Indices;
+            int triCount = indices.Length / 3;
+            for (int t = 0; t < triCount; t++)
+            {
+                Vector3 a = verts[indices[t * 3]];
+                Vector3 b = verts[indices[t * 3 + 1]];
+                Vector3 c = verts[indices[t * 3 + 2]];
+                Vector3 tMin = Vector3.Min(a, Vector3.Min(b, c));
+                Vector3 tMax = Vector3.Max(a, Vector3.Max(b, c));
+                if (tMax.X < localQueryBounds.Min.X || tMin.X > localQueryBounds.Max.X ||
+                    tMax.Y < localQueryBounds.Min.Y || tMin.Y > localQueryBounds.Max.Y ||
+                    tMax.Z < localQueryBounds.Min.Z || tMin.Z > localQueryBounds.Max.Z)
+                    continue;
+                for (int q = 0; q < queryPrimitives.Length; q++)
+                    if (GjkOverlapTriangle(in queryPrimitives[q], queryPrimitives[q].Transform * queryInBody, a, b, c))
+                        return true;
+            }
+            return false;
+        }
+
+        static void CastShapeAgainstVoxelOrMesh(Primitive[] queryPrimitives, Matrix startTransform, Vector3 start, Vector3 sweep, BoundingBox startBounds,
+            Body body, Shape bodyShape, Matrix bodyMatrix, ref float bestT, ref Body bestBody, ref uint bestKey, ref Vector3 bestNormal)
+        {
+            bool CheckAt(float t)
+            {
+                Matrix moved = startTransform;
+                moved.Translation = start + sweep * t;
+                Vector3 shift = sweep * t;
+                BoundingBox movedBounds = new BoundingBox(startBounds.Min + shift, startBounds.Max + shift);
+                if (bodyShape is UniformGridShape grid)
+                    return PrimitivesOverlapUniformGrid(queryPrimitives, movedBounds, moved, grid, bodyMatrix);
+                return PrimitivesOverlapMesh(queryPrimitives, movedBounds, moved, (MeshShape)bodyShape, bodyMatrix);
+            }
+
+            if (CheckAt(0f))
+            {
+                bestT = 0f;
+                bestBody = body;
+                bestKey = uint.MaxValue;
+                return;
+            }
+            int samples = Math.Clamp((int)Math.Ceiling(sweep.Length() * 2f), 8, 64);
+            float limit = Math.Min(1f, bestT);
+            for (int s = 1; s <= samples; s++)
+            {
+                float t = limit * s / samples;
+                if (CheckAt(t))
+                {
+                    float lo = limit * (s - 1) / samples;
+                    float hi = t;
+                    for (int iter = 0; iter < 10; iter++)
+                    {
+                        float mid = (lo + hi) * 0.5f;
+                        if (CheckAt(mid)) hi = mid;
+                        else lo = mid;
+                    }
+                    if (hi < bestT)
+                    {
+                        bestT = hi;
+                        bestBody = body;
+                        bestKey = uint.MaxValue;
+                    }
+                    break;
+                }
+            }
+        }
+
+        static Vector3 TriangleSupport(Vector3 a, Vector3 b, Vector3 c, Vector3 direction)
+        {
+            float da = Vector3.Dot(a, direction);
+            float db = Vector3.Dot(b, direction);
+            float dc = Vector3.Dot(c, direction);
+            if (da >= db && da >= dc) return a;
+            return db >= dc ? b : c;
+        }
+
+        static bool GjkOverlapTriangle(in Primitive primitive, Matrix primWorld, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 triCenter = (a + b + c) * (1f / 3f);
+            Vector3 direction = primWorld.Translation - triCenter;
+            if (direction.LengthSquared() < 1e-8f)
+                direction = Vector3.UnitX;
+
+            Vector3 s0 = SupportWorld(in primitive, primWorld, direction) - TriangleSupport(a, b, c, -direction);
+            Vector3 s1 = Vector3.Zero, s2 = Vector3.Zero, s3 = Vector3.Zero;
+            int count = 1;
+            direction = -s0;
+
+            for (int iter = 0; iter < 24; iter++)
+            {
+                if (direction.LengthSquared() < 1e-10f)
+                    return true;
+                Vector3 next = SupportWorld(in primitive, primWorld, direction) - TriangleSupport(a, b, c, -direction);
+                if (Vector3.Dot(next, direction) < 0f)
+                    return false;
+
+                if (count == 1)
+                {
+                    s1 = s0; s0 = next; count = 2;
+                    Vector3 ab = s1 - s0;
+                    Vector3 ao = -s0;
+                    if (Vector3.Dot(ab, ao) > 0f)
+                        direction = Vector3.Cross(Vector3.Cross(ab, ao), ab);
+                    else
+                    {
+                        count = 1;
+                        direction = ao;
+                    }
+                }
+                else if (count == 2)
+                {
+                    s2 = s1; s1 = s0; s0 = next; count = 3;
+                    UpdateTriangle(ref s0, ref s1, ref s2, ref count, ref direction);
+                }
+                else
+                {
+                    s3 = s2; s2 = s1; s1 = s0; s0 = next; count = 4;
+                    if (UpdateTetrahedron(ref s0, ref s1, ref s2, ref s3, ref count, ref direction))
+                        return true;
+                }
+            }
+            return false;
         }
     }
 }

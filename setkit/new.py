@@ -9,7 +9,7 @@ come from templates/mod/:
   Source/                       a session component and a pure rules class
   Content/metadata.mod          everything in Content/ ships at the mod root
   tests/<Name>.Tests            xunit on .NET 9 over the real game assemblies, with SETestKit.Testing
-  tests/live/                   scenarios and the mod's own commands, for setk live test
+  tests/live/                   scenarios and the mod's own commands, for setk test
   tools/validate.py             build and test
   setk.ini, AGENTS.md, CLAUDE.md, .gitignore, <Name>.slnx, and a fresh git repository
 """

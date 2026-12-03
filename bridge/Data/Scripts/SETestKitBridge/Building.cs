@@ -168,7 +168,7 @@ namespace SETestKitBridge
 			{
 				var similar = new List<string>();
 				similar.AddRange(MyDefinitionManager.Static.GetPrefabDefinitions().Keys);
-				throw new Exception("no blueprint or prefab '" + source + "'; prefabs close to it: " + Close(source, similar));
+				throw new Mistake("no blueprint or prefab '" + source + "'; prefabs close to it: " + Close(source, similar));
 			}
 			Add(name, new List<MyObjectBuilder_CubeGrid>(grids), options);
 		}
@@ -233,7 +233,7 @@ namespace SETestKitBridge
 					similar.Add(string.IsNullOrEmpty(block.Id.SubtypeName) ? Short(block.Id).Replace("(null)", "") : block.Id.SubtypeName);
 			}
 			if (found == null)
-				throw new Exception("no block '" + name + "'; close to it: " + Close(name.Substring(slash + 1), similar));
+				throw new Mistake("no block '" + name + "'; close to it: " + Close(name.Substring(slash + 1), similar));
 			return found;
 		}
 
@@ -395,8 +395,7 @@ namespace SETestKitBridge
 			{
 				if (planet == null)
 					throw new Exception("there is no planet here");
-				Vector3D near = view.Translation + ahead * (radius + 10);
-				spot = planet.GetClosestSurfacePointGlobal(ref near) + up * 3;
+				spot = Above(planet, view.Translation + ahead * (radius + 10), up, radius);
 			}
 			else if (Same(at, "space"))
 				spot = view.Translation + up * 200000;
@@ -404,8 +403,13 @@ namespace SETestKitBridge
 			{
 				if (plus < 0 && at.IndexOf('/') < 0 && at.Split(',').Length == 3)
 					return MatrixD.CreateWorld(Vector(at), ahead, up);
-				Target target = Find(plus < 0 ? at : at.Substring(0, plus));
-				MatrixD m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
+				string name = plus < 0 ? at : at.Substring(0, plus);
+				MatrixD m;
+				if (!marks.TryGetValue(name, out m))
+				{
+					Target target = Find(name);
+					m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
+				}
 				if (plus >= 0)
 					offset = Vector(at.Substring(plus + 1));
 				m.Translation = Vector3D.Transform(offset, m);
@@ -413,8 +417,29 @@ namespace SETestKitBridge
 			}
 			spot += offset;
 			if (clear)
-				spot = MyAPIGateway.Entities.FindFreePlace(spot, (float)radius) ?? spot;
+				spot = Free(spot, radius, ahead, up, near => Same(at, "ground") ? Above(planet, near - offset, up, radius) + offset : near);
 			return MatrixD.CreateWorld(spot, ahead, up);
+		}
+
+		static Vector3D Above(MyPlanet planet, Vector3D near, Vector3D up, double radius)
+		{
+			return planet.GetClosestSurfacePointGlobal(ref near) + up * Math.Max(3, radius);
+		}
+
+		/// <summary>The nearest place with nothing in the way, always the same one: the game's own search is random.</summary>
+		static Vector3D Free(Vector3D spot, double radius, Vector3D ahead, Vector3D up, Func<Vector3D, Vector3D> settle)
+		{
+			Vector3D right = Vector3D.Cross(ahead, up);
+			for (int i = 0; i <= 80; i++)
+			{
+				// Rings around it, eight places in each.
+				double angle = i * Math.PI / 4, away = (i + 7) / 8 * (radius * 2 + 1);
+				Vector3D place = settle(spot + (ahead * Math.Cos(angle) + right * Math.Sin(angle)) * away);
+				var sphere = new BoundingSphereD(place, radius);
+				if (MyAPIGateway.Entities.GetTopMostEntitiesInSphere(ref sphere).TrueForAll(e => e is MyPlanet || e.Physics == null))
+					return place;
+			}
+			return spot;
 		}
 
 		static Vector3 Gravity(Vector3D position)

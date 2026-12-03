@@ -193,7 +193,7 @@ namespace SETestKitBridge
 			}
 			string xml = Xml(session.SessionSettings), text = Field(xml, name);
 			if (text == null)
-				throw new Exception("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(xml)));
+				throw new Mistake("no world setting '" + name + "'; close to it: " + Close(name, WorldNames(xml)));
 			return text;
 		}
 
@@ -291,7 +291,7 @@ namespace SETestKitBridge
 
 		// ---- conditions ----------------------------------------------------------------------------
 
-		/// <summary>name, operator, value: Enabled=false, charge>=50, detail~Stored, count=4.</summary>
+		/// <summary>name, operator, value: Enabled=false, charge>=50, detail~Stored, count=4. A name alone: it is true.</summary>
 		class Condition
 		{
 			public string Name, Operator, Value, Text;
@@ -299,9 +299,12 @@ namespace SETestKitBridge
 			public static Condition Parse(string text)
 			{
 				int at = text.IndexOfAny(new[] { '=', '<', '>', '!', '~' });
-				if (at <= 0)
-					throw new Exception("'" + text + "' is not a condition: name=value, also != < <= > >= and ~ (contains)");
-				int length = at + 1 < text.Length && text[at + 1] == '=' && text[at] != '=' && text[at] != '~' ? 2 : 1;
+				if (at < 0)
+					return new Condition { Text = text, Name = text, Operator = "=", Value = "true" };
+				if (at == 0)
+					throw new Exception("'" + text + "' is not a condition: name=value, also != < <= > >= ~ (contains) and !~");
+				char next = at + 1 < text.Length ? text[at + 1] : ' ';
+				int length = next == '=' && text[at] != '=' && text[at] != '~' || next == '~' && text[at] == '!' ? 2 : 1;
 				int value = at + length + (text[at] == '=' && at + 1 < text.Length && text[at + 1] == '=' ? 1 : 0); // == is =
 				return new Condition { Text = text, Name = text.Substring(0, at), Operator = text.Substring(at, length), Value = text.Substring(value) };
 			}
@@ -309,8 +312,8 @@ namespace SETestKitBridge
 			public bool Holds(object actual)
 			{
 				string text = Text_(actual);
-				if (Operator == "~")
-					return Contains(text, Value);
+				if (Operator == "~" || Operator == "!~")
+					return Contains(text, Value) == (Operator == "~");
 				string wanted = Same(Name, "owner") ? ResolveIdentity(Value).ToString() : Value;
 				double a, b;
 				bool numbers = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out a)
@@ -395,7 +398,7 @@ namespace SETestKitBridge
 			}
 			if (exact.Count == 1)
 				return exact[0];
-			throw new Exception((exact.Count == 0 ? "no item '" : "more than one item '") + name + "'; close to it: " + Close(name, exact.Count > 1 ? exact.ConvertAll(d => Short(d)) : similar));
+			throw new Mistake((exact.Count == 0 ? "no item '" : "more than one item '") + name + "'; close to it: " + Close(name, exact.Count > 1 ? exact.ConvertAll(d => Short(d)) : similar));
 		}
 
 		static string Short(MyDefinitionId id) { return id.ToString().Replace("MyObjectBuilder_", ""); }

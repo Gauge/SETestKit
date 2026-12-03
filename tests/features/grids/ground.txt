@@ -1,0 +1,69 @@
+# Planet and asteroid ground collisions, wheel driving, landing gear lock, raycast, and voxel cutout
+# A ship falls onto the planet ground and comes to rest
+build ship LargeBlockArmorBlock*3 at=ground+0,15,0 ship noplate
+until ship altitude<3 speed<0.5 within=10
+expect ship altitude>0.5 altitude<3 speed<0.5
+remove ship
+
+# A rover drives more than 20 m across the ground without sinking
+build rover SmallBlockArmorBlock*5@0,0,0 SmallBlockArmorBlock*5@0,0,1 SmallBlockArmorBlock*5@0,0,2 SmallBlockArmorBlock*5@0,0,3 SmallBlockArmorBlock*5@0,0,4 SmallBlockArmorBlock*5@0,0,5 SmallBlockArmorBlock*5@0,0,6 SmallBlockCockpit@1,1,0 SmallBlockBatteryBlock@1,1,4 SmallSuspension3x3mirrored@-2,0,1:Up,Left SmallSuspension3x3@5,0,1:Up,Right SmallSuspension3x3mirrored@-2,0,5:Up,Left SmallSuspension3x3@5,0,5:Up,Right at=ground+10,6,0 ship noplate
+pin rover
+until rover/Battery working=true within=5
+until rover/Wheel attached=true within=5
+set rover/Cockpit HandBrake=true
+set rover/Wheel Strength=40 Friction=80 Height=-0.32
+unpin rover
+until rover altitude<2 speed<0.5 within=6
+build gate LargeBlockBatteryBlock@0,0,0 LargeBlockSensor@0,1,0 at=rover+0,12,0 station noplate
+until gate/Sensor working=true within=5
+set gate/Sensor "Detect Players"=false "Detect Stations"=false "Detect Small Ships"=true Front=20 Back=20 Left=20 Right=20 Top=20 Bottom=20
+until gate/Sensor status=Active within=5
+set rover/Cockpit HandBrake=false
+set rover/"Wheel Suspension 3x3 Left" steer=0 propulsion=0.18
+set rover/"Wheel Suspension 3x3 Right" steer=0 propulsion=-0.18
+until gate/Sensor status=Idle within=12
+expect rover altitude>0.3 altitude<3 underground=false speed>1
+remove rover
+remove gate
+
+# Landing gear locks to planet ground. It would break at this speed.
+set world DestructibleBlocks=false
+build lander LargeBlockBatteryBlock@0,2,0 LargeBlockLandingGear@0,0,0:Forward,Up at=ground+0,6,0 ship noplate
+until lander/LandingGear working=true within=5
+set lander/LandingGear AutoLock=true
+until lander/LandingGear status=Locked attached=true within=8
+remove lander
+
+# Landing gear locks to an asteroid
+summon asteroid rock at=space+0,0,-20 size=32
+voxel fill rock radius=8 mat=Stone_01
+build alander LargeBlockBatteryBlock@0,2,0 LargeBlockLandingGear@0,0,0:Forward,Up at=rock+0,11,0 ship noplate
+until alander/LandingGear working=true within=5
+set alander/LandingGear AutoLock=true
+gridop alander force 0,-15000,0
+until alander/LandingGear status=Locked attached=true within=8
+remove alander
+remove rock
+
+# A camera raycast misses above the ground and hits the planet at the right distance
+build cam LargeBlockBatteryBlock@0,1,0 LargeCameraBlock@0,0,0:Down,Forward at=ground+0,20,0 station noplate
+until cam/Camera working=true within=5
+set cam/Camera EnableRaycast=true
+until cam/Camera scanrange>60 within=5
+invoke cam/Camera 18
+expect cam/Camera raycast=none
+invoke cam/Camera 40
+expect cam/Camera raycast~Planet
+remove cam
+
+# A hole cut with voxel lets a resting box fall through
+build box LargeBlockArmorBlock at=ground+-30,8,0 ship noplate
+until box altitude<3 speed<0.5 within=8
+expect box altitude>0.5 altitude<3
+build hole LargeBlockArmorBlock at=box+0,15,0 station noplate
+voxel cut hole+0,-18,0 radius=8
+until box altitude>4 within=6
+remove box
+until box exists=false within=2
+voxel revert hole+0,-18,0 radius=24
+remove hole

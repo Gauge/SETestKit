@@ -87,7 +87,7 @@ namespace SETestKit.Testing
                 return cachedPrimitives;
             }
 
-            public BoundingBox GetLocalBounds()
+            public virtual BoundingBox GetLocalBounds()
             {
                 GetPrimitives();
                 return cachedBounds;
@@ -435,12 +435,46 @@ namespace SETestKit.Testing
         {
             public Vector3[] Vertices;
             public int[] Indices;
+            public byte[] Materials;
+            public BoundingBox MeshBounds;
+
+            public void ComputeBounds()
+            {
+                if (Vertices == null || Vertices.Length == 0)
+                {
+                    MeshBounds = default(BoundingBox);
+                    return;
+                }
+                Vector3 min = Vertices[0], max = Vertices[0];
+                for (int i = 1; i < Vertices.Length; i++)
+                {
+                    min = Vector3.Min(min, Vertices[i]);
+                    max = Vector3.Max(max, Vertices[i]);
+                }
+                MeshBounds = new BoundingBox(min, max);
+            }
+
+            public override BoundingBox GetLocalBounds() { return MeshBounds; }
         }
 
         sealed class UniformGridShape : Shape
         {
+            public Vector3I CellsCount;
+            public float CellSize = 8f, CellOffset = 0.5f, CellExpand = 1f;
             public readonly Dictionary<Vector3I, IntPtr> Children = new Dictionary<Vector3I, IntPtr>();
+            public readonly Dictionary<Vector3I, int> CellVersions = new Dictionary<Vector3I, int>();
+            public int NonEmptyCount;
+            public int HitCount;
+            public Action<IntPtr, int> BatchRequestCallback;
+            public Action<IntPtr> DeleteCallback;
             public override bool IsContainer { get { return true; } }
+
+            public BoundingBox LocalDomainBounds
+            {
+                get { return new BoundingBox(Vector3.Zero, new Vector3(CellsCount.X * CellSize, CellsCount.Y * CellSize, CellsCount.Z * CellSize)); }
+            }
+
+            public override BoundingBox GetLocalBounds() { return LocalDomainBounds; }
         }
 
         sealed class Box
@@ -1142,22 +1176,27 @@ namespace SETestKit.Testing
 
         public static IntPtr HkSimpleMeshShape_Create(int vertexCount, Vector3[] vertices, int indexCount, int[] indices, int materialCount, int[] materials)
         {
-            return RegisterShape(new MeshShape
+            var mesh = new MeshShape
             {
                 Vertices = vertices == null ? Array.Empty<Vector3>() : vertices,
                 Indices = indices == null ? Array.Empty<int>() : indices,
-            }, ShapeType.Collection).At;
+            };
+            mesh.ComputeBounds();
+            return RegisterShape(mesh, ShapeType.Collection).At;
         }
 
         public static IntPtr HkBvCompressedMeshShape_CreateWithSimpleMesh(IntPtr simpleMeshShape)
         {
             Shape source;
             MeshShape mesh = Shapes.TryGetValue(simpleMeshShape, out source) ? source as MeshShape : null;
-            return RegisterShape(new MeshShape
+            var copy = new MeshShape
             {
                 Vertices = mesh != null ? mesh.Vertices : Array.Empty<Vector3>(),
                 Indices = mesh != null ? mesh.Indices : Array.Empty<int>(),
-            }, ShapeType.BvCompressedMesh).At;
+                Materials = mesh != null ? mesh.Materials : null,
+            };
+            copy.ComputeBounds();
+            return RegisterShape(copy, ShapeType.BvCompressedMesh).At;
         }
 
         // ---- shape containers and collections

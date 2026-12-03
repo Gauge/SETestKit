@@ -40,7 +40,7 @@ namespace SETestKitBridge
 		{
 			Target target = Look(text);
 			if (target.Count == 0)
-				throw new Exception(target.Missing);
+				throw new Mistake(target.Missing);
 			return target;
 		}
 
@@ -83,7 +83,7 @@ namespace SETestKitBridge
 			{
 				IMyPlayer player = MyAPIGateway.Session.Player;
 				if (player == null || player.Character == null)
-					missing = "the player has no character";
+					missing = MyAPIGateway.Utilities.IsDedicated ? "a dedicated server has no player of its own: client expect ..." : "the player has no character";
 				return player == null ? null : player.Character;
 			}
 			IMyEntity entity;

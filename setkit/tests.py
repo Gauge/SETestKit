@@ -1,0 +1,93 @@
+"""setk test [name ...]     all that can be checked without the game, in this order:
+
+  lint, check      the mod's definitions and scripts; skipped while nothing changed since they passed
+  unit tests       [tests] command in setk.ini
+  scenarios        tests/live/scenarios, in the game's own engine (setk sim); with names, only these are run
+
+Arguments that start with - go to the unit tests, and only those run. Prints one line for each part that passes,
+else what failed. Exit 1 when anything did.
+"""
+import contextlib
+import io
+import re
+import sys
+
+from . import check, lint, sim
+from .common import KIT, Context, Fail, read_text, run_configured, write_text
+
+# What build and test tools say whatever happens.
+CHATTER = re.compile(r'.*: warning [A-Z]+\d+: |\s*($|Determining projects|All projects are|Restored |Test run for|VSTest version|Microsoft \(R\)|Copyright|Starting test'
+                     r'|A total of|Results File|WARNING: Overwriting|\S+ -> \S+$|Build succeeded|Time Elapsed|\d+ Warning\(s\)|\d+ Error\(s\))')
+SHOWN = 60
+
+
+def run(cmd, cwd):
+    code, output = run_configured(cmd, cwd)
+    if code in (126, 127, 9009):  # the shell could not run it: not a verdict on the tests
+        raise Fail('could not run: %s\n%s' % (cmd, output.strip()))
+    return code, output
+
+
+def has_scenarios(ctx):
+    return any(ctx.path(ctx.cfg('live', 'scenarios', 'tests/live/scenarios')).rglob('*.txt'))
+
+
+def command(ctx):
+    """The unit tests and the scenarios, as one command."""
+    parts = [ctx.cfg('tests', 'command')] + ['"%s" "%s" sim test' % (sys.executable, KIT / 'setk') if has_scenarios(ctx) else '']
+    if not any(parts):
+        raise Fail('nothing to run: no [tests] command in setk.ini, no scenarios in tests/live/scenarios')
+    return ' && '.join(filter(None, parts))
+
+
+def static(ctx):
+    """Lint and check; 0 when they pass."""
+    stamp, now = ctx.state / 'checked', sim.Sim().sources()
+    if stamp.is_file() and read_text(stamp) == now:
+        return 0
+    failed = 0
+    for part in (lint, check):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            code = part.main([])
+        if code:
+            failed = 1
+            print(said.getvalue().strip())
+    if not failed:
+        write_text(stamp, now)
+        print('lint and check passed')
+    return failed
+
+
+def unit(ctx, arguments):
+    code, output = run(' '.join([ctx.cfg('tests', 'command')] + arguments), ctx.root)
+    log = ctx.state / 'test.log'
+    write_text(log, output)
+    lines = list(dict.fromkeys(line.rstrip() for line in output.splitlines() if not CHATTER.match(line)))
+    nothing = re.search(r'No test (matches|is available)', output) and not re.search(r'Passed: +[1-9]', output)
+    if code or nothing:  # dotnet test calls it a success when no test ran
+        print('\n'.join(lines[:SHOWN] + (['+%d more lines: %s' % (len(lines) - SHOWN, log)] if len(lines) > SHOWN else [])))
+    else:
+        print(lines[-1] if lines else 'passed')
+    return 1 if code or nothing else 0
+
+
+def main(argv):
+    if argv and argv[0] in ('help', '-h', '--help'):
+        print(__doc__)
+        return 0
+    ctx = Context().need_mod()
+    options = [a for a in argv if a.startswith('-')]
+    if options and not ctx.cfg('tests', 'command'):
+        raise Fail('setk.ini has no [tests] command')
+    if options:
+        return unit(ctx, argv)
+    if argv:
+        return sim.main(['test'] + argv)
+    command(ctx)    # is there anything?
+    failed = static(ctx)
+    if ctx.cfg('tests', 'command'):
+        failed |= unit(ctx, [])
+    if has_scenarios(ctx):
+        failed |= sim.main(['test'])
+    return failed

@@ -1,0 +1,11 @@
+# Files a mod keeps in the world, and errors it is meant to log.
+expect world memory=none
+fails wrote memory.txt
+remember first version
+wrote memory.txt first
+put memory.txt "second version"
+reload
+expect world memory="second version"
+complain the file is broken
+throws file is broken
+expect world memory~second

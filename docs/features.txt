@@ -31,6 +31,7 @@ piston | grids/piston | The top is a grid of its own.
 rotor, hinge, motor | grids/rotor_hinge | The terminal's Velocity is in rpm, TargetVelocityRad in rad/s.
 wheel, suspension | grids/wheels | Needs ground and gravity. The cockpit's handbrake wins.
 door, hangar door | grids/doors | Opening takes game time.
+distance, position, moved, teleport, direction | modding/subparts grids/jump_drive | mark a place before, measure with distance: after.
 grid physics, mass, centre of mass, force, collision, speed limit, pin | grids/physics grids/pin | Static grids have mass 0. AddForce does nothing without a position. pin stops all movement.
 gravity, artificial gravity, gravity generator, artificial mass, space ball | grids/gravity | Artificial gravity fades from 0 g to 0.5 g of natural gravity and is then gone: test in space. AllowGravityDrives is off by default.
 thruster, thrust damage, gyroscope | grids/thruster_gyro | Atmospheric and ion thrust depend on the air, hydrogen thrust on a piped tank. Gyro overrides are in rpm.
@@ -48,7 +49,7 @@ light, searchlight, spotlight | grids/camera_light_lcd | What it lights up: view
 LCD, text surface, sprites, screen of a block | grids/camera_light_lcd modding/screens basics/screen | Sprites cannot be read back: view <lcd> from=Backward, then looks.
 ownership, share mode, access | grids/ownership_pcu_paint_groups grids/place | HasPlayerAccess(0) is true for unowned blocks. Owners are identity ids, not Steam ids.
 PCU, block limits | grids/ownership_pcu_paint_groups | Limits per player are not readable, and AddBlock ignores them.
-paint, colour, skin | grids/ownership_pcu_paint_groups | Saturation and value are offsets from -1 to 1. Skins need to be owned and apply later.
+paint, colour, skin | grids/ownership_pcu_paint_groups grids/skins | Saturation and value are offsets from -1 to 1. Skins need to be owned and apply later.
 block group | grids/ownership_pcu_paint_groups | Make them with build group=. No script can add one to a living grid.
 subgrids, grid groups, same construct | grids/connector grids/piston grids/rotor_hinge | Mechanical: pistons, rotors, hinges, wheels. Logical adds connectors.
 upgrade module, refinery upgrade | grids/upgrades_misc resources/upgrades | Must touch an upgrade port, turned the right way.
@@ -94,11 +95,11 @@ turret, targeting, decoy, target dummy, subsystem | world/turrets_targeting | Sh
 custom turret controller | world/custom_turret | Tools must be on the subgrid and added with AddTool.
 EMP | world/emp |
 target locking | world/target_locking | Locks for a seated pilot only. No script can lock with the crosshair.
-NPC, bot, wolf, spider, animal | world/bots_npcs | Nothing appears over TotalBotLimit. Natural spawning cannot be forced.
-drone, encounter, cargo ship, pirate, spawn group, unknown signal, grid claim | world/drones_spawngroups_claims | Natural spawning cannot be forced: summon spawngroup. A claim takes 120 minutes: set its progress.
+NPC, bot, wolf, spider, animal | world/bots_npcs | Nothing appears over TotalBotLimit. Wolves and spiders do not spawn by themselves in test worlds.
+drone, encounter, cargo ship, pirate, spawn group, unknown signal, grid claim | world/drones_spawngroups_claims | Off in test worlds (set = EnableEncounters=true in setk.ini turns it on), and it cannot be forced: summon spawngroup. A claim takes 120 minutes: set its progress.
 planet, atmosphere, wind | world/weather_sun_hazards modding/definitions | SpawnPlanet takes the corner, not the centre.
-asteroid, voxel, dig, crater, terrain | world/voxels |
-weather, lightning, sun, time of day, night | world/weather_sun_hazards | Weather changes gradually.
+asteroid, voxel, dig, crater, terrain, ground, planet surface | world/voxels grids/ground | The ground is put back after each scenario.
+weather, lightning, sun, time of day, night | world/weather_sun_hazards | Weather changes gradually, and only when a test changes it.
 fog, skybox, environment definition | basics/screen | Read once when the world loads. Visible only: looks.
 meteor | world/meteors |
 safe zone | world/safezones | A safe zone block works on stations only. Admins are exempt.
@@ -108,14 +109,15 @@ GPS | world/gps | Changes need ModifyGps, without UpdateHash first. GetGpsList t
 visual scripting, trigger, campaign, scenario | world/triggers_vs | Scripts of a scenario load only with that scenario's world.
 
 # ---- what a mod adds
-session component | modding/definitions basics/persist | Draw and HandleInput never run on a dedicated server.
-game logic component, block logic | modding/subparts | UpdateOnceBeforeFrame runs a tick after Init.
+session component | modding/definitions basics/persist | Only those in the mod's first script folder run. Draw and HandleInput never run on a dedicated server. SaveData comes after the world was written: change Storage in GetObjectBuilder. An exception in an update or Draw crashes the game.
+game logic component, block logic | modding/subparts | Init gets null for a block, before its name and owner are set: use UpdateOnceBeforeFrame. GetObjectBuilder is never called: save in Storage, from IsSerialized. Not for armour. Runs on projections too, and in the background on clients.
 chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
-chat output, notification, HUD, objective line, mission screen | modding/particles modding/events basics/screen | Text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
+notification, chat output, HUD, objective line, mission screen | modding/shown modding/particles modding/events basics/screen | setk sim: expect world notes~text. Other text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
 network messages, multiplayer, sync, MySync | modding/messages multiplayer/grid multiplayer/terminal_sync multiplayer/movement multiplayer/netmsg multiplayer/late_join multiplayer/leave | Prefix lines with client or client2 in setk sim to test real replication across joined player processes; client leave disconnects.
 dedicated server | multiplayer/dedicated | Add "# dedicated server" to a scenario in setk sim to run without a local player, camera or HUD.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
-file storage, settings file, config | modding/storage | Each mod sees only its own files: look in the world's Storage/<mod>_<script folder>/, or start with a file (setk how setk.ini, copy).
+file storage, settings file, config | modding/files modding/storage | put gives the mod a file before a reload, wrote checks what it wrote. For every scenario: setk how setk.ini, copy.
+expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.
 mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Never synced to clients.
 saving, reload, persistence, upgrade from the published version | basics/persist basics/saved | upgrade in a scenario saves with the published version and loads with your code.
 terminal controls, slider, checkbox, button, combobox, listbox, actions | modding/terminal modding/mod_controls basics/blocks | Read and set them by id; controls the mod adds as the terminal opens work too. A combobox takes its number. No script can use a listbox: terminal <block>, then click.
@@ -124,9 +126,9 @@ custom info, detail panel | modding/definitions | Some mods refresh it only with
 events, entity added, hooks | modding/events | OnEntityAdd misses what is already in the world when a mod subscribes in BeforeStart.
 definitions, sbc, cube block, item, blueprint, weapon, ammo | modding/definitions basics/items | A broken file is skipped whole and opens a dialog: expect world def.errors=none.
 textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint, then looks.
-subparts, animation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
-billboards, draw, transparent geometry | basics/screen | Can only be seen: looks.
-keyboard, mouse, input handling | basics/screen | key, click and type reach the game as real input.
+subparts, animation, rotation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
+billboards, draw, lines, transparent geometry | modding/shown basics/screen | setk sim counts what was drawn, by material, when it is in front of the camera (view <target>). How it looks: looks.
+keyboard, mouse, input handling | basics/keys basics/screen | key, click and type reach the game as real input.
 sound | | No script can hear it. Test the decision to play offline, and the definition with def.errors.
 particles | modding/particles | Not created when the camera is further away than DistanceMax.
 localisation, translation | modding/localisation | A missing key returns the key itself.

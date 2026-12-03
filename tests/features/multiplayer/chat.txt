@@ -1,0 +1,13 @@
+# What one player says reaches the others, unless a mod keeps it
+watch on
+client watch on
+client chat hello there
+expect world events~heard: within=5
+expect world events~hello
+chat good morning
+client expect world events~morning within=5
+client watch clear
+chat /fixture ping
+expect world chat.sent=false
+wait 1
+client expect world events!~ping

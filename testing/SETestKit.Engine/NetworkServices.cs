@@ -204,7 +204,7 @@ namespace SETestKit.Testing
         public int MemberLimit { get; set; } = 16;
         public IEnumerable<ulong> MemberList => members.ToArray();
 
-        public event KickedDelegate OnKicked;
+        public event KickedDelegate OnKicked { add { } remove { } }
         public event MyLobbyDataUpdated OnDataReceived;
         public event MessageReceivedDelegate OnChatReceived;
         public event MyLobbyChatUpdated OnChatUpdated;
@@ -284,13 +284,14 @@ namespace SETestKit.Testing
 
         public bool SendChatMessage(string text, byte channel, long targetId = 0L, ChatMessageCustomData? customData = null, List<ulong> blockedUsers = null)
         {
-            OnChatReceived?.Invoke(Network.UserId, text, channel, targetId, customData, blockedUsers);
+            Network.SendChat(text, channel, targetId);
             return true;
         }
 
-        internal void UnusedWarningSuppress()
+        internal void Hear(byte[] body)
         {
-            OnKicked?.Invoke(0, false);
+            using (var said = new System.IO.BinaryReader(new System.IO.MemoryStream(body)))
+                OnChatReceived?.Invoke(said.ReadUInt64(), said.ReadString(), said.ReadByte(), said.ReadInt64(), null, null);
         }
     }
 
@@ -301,11 +302,11 @@ namespace SETestKit.Testing
         public bool Running { get; private set; }
 
         public event Action PlatformConnected;
-        public event Action<string> PlatformDisconnected;
-        public event Action<string> PlatformConnectionFailed;
+        public event Action<string> PlatformDisconnected { add { } remove { } }
+        public event Action<string> PlatformConnectionFailed { add { } remove { } }
         public event Action<ulong, JoinResult, ulong, string> ValidateAuthTicketResponse;
-        public event Action<ulong, ulong, bool, bool> UserGroupStatusResponse;
-        public event Action<sbyte> PolicyResponse;
+        public event Action<ulong, ulong, bool, bool> UserGroupStatusResponse { add { } remove { } }
+        public event Action<sbyte> PolicyResponse { add { } remove { } }
 
         public bool Start(IPEndPoint serverEndpoint, ushort steamPort, string versionString)
         {
@@ -345,13 +346,5 @@ namespace SETestKit.Testing
         public bool WaitStart(int timeOut) { return true; }
         public void SetServerModTemporaryDirectory() { }
         public void SetGameReady(bool state) { }
-
-        internal void UnusedWarningSuppress()
-        {
-            PlatformDisconnected?.Invoke("");
-            PlatformConnectionFailed?.Invoke("");
-            UserGroupStatusResponse?.Invoke(0, 0, false, false);
-            PolicyResponse?.Invoke(0);
-        }
     }
 }

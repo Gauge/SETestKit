@@ -2,7 +2,7 @@
 setk how            everything it knows about, by name
 setk how <area/scenario>    one of the kit's scenarios
 
-Prints what to know, and the scenario that does it in the real game: copy its commands.
+Prints what to know, and a scenario that does it: copy its commands.
 """
 import importlib
 import re
@@ -11,7 +11,7 @@ from .common import KIT, read_text
 
 FEATURES, REFERENCE = KIT / 'docs/features.txt', KIT / 'docs/reference.md'
 SCENARIOS = KIT / 'tests/features'
-COMMANDS = 'check lint mutate new init live decompile workshop doctor'.split()
+COMMANDS = 'check lint mutate new init sim live decompile workshop doctor'.split()
 SHOWN = 3
 
 
@@ -25,11 +25,13 @@ def reference():
     """[(names, text)]: the sections of docs/reference.md, and what each command says about itself."""
     parts = re.split(r'^## (.+)\n', read_text(REFERENCE), flags=re.M)[1:]
     found = [(name.replace(' |', ','), text.strip()) for name, text in zip(parts[::2], parts[1::2])]
-    return found + [('setk ' + name, importlib.import_module('setkit.' + name).__doc__.strip()) for name in COMMANDS]
+    return found + [('setk ' + name, importlib.import_module('setkit.' + name).__doc__.strip()) for name in COMMANDS] + [('setk test', importlib.import_module('setkit.tests').__doc__.strip())]
 
 
 def score(words, names, text):
     """0 when a word is missing; more when the words are in the name, most when they are the name."""
+    if ' '.join(words).lower() in names.lower().split(', '):
+        return 99
     total = 0
     for word in words:
         # the plural finds the singular, and the other way round

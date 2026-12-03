@@ -18,11 +18,13 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
 
     setkit/             one module per command; its docstring is its help (and what setk how prints)
       live.py             the game: deploy, world, start, reload, stop          faults.py   what broke, from the game's log
+      sim.py              the same for the engine                               tests.py    setk test
       control.py          setk do: sends commands to the bridge                 screen.py   keys, clicks, screenshots
-      scenarios.py        setk live test                                        how.py      setk how
+      scenarios.py        the scenarios, in either                              how.py      setk how
       world.py            builds the test world from a save                     common.py   setk.ini, paths, builds, the lock
     bridge/             the mod that runs the commands in the game (below)
-    testing/            the unit test library: FakeGame, FakeNetwork, Cost, KnownDefect
+    testing/            SETestKit.Engine: the game's code without the game (below); SETestKit.Sim: its program
+                        SETestKit.Testing: the unit test library: FakeGame, FakeNetwork, Cost, KnownDefect
     templates/mod/      what setk new writes
     docs/               what setk how searches: features.txt (the game), reference.md (the kit)
     tests/features/     the scenarios, and a small fixture mod for what the plain game has no example of
@@ -31,9 +33,18 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
 ## Checking a change
 
     ./setk selftest --quick                         seconds, no builds
-    ./setk selftest                                 also the test library, and a scaffolded mod
-    cd tests/features && ../../setk live test [name]    in the game; 4 minutes for all
+    ./setk selftest                                 also the test library, the engine, and a scaffolded mod: 3 minutes
+    cd tests/features && ../../setk test [name]         in the engine: a minute for all
+    cd tests/features && ../../setk live test [name]    in the game: 4 minutes for all. Each must pass in both
     cd bridge && ../setk check                      compiles the bridge with the game's script whitelist
+
+## The engine
+
+The game's own assemblies in a plain .NET 9 process. What is missing is replaced, not imitated: native wrappers (`Natives.cs`), Havok by BepuPhysics (`Physics*.cs`), Windows and .NET Framework differences (`Platform.cs`, `Patches.cs`), the null renderer (`Screens.cs`, `Particles.cs`). `Host.cs` is the loop: time passes only while a command runs.
+
+- A difference from the game is a bug: fix the cause for every mod, never a special case for one.
+- Never make the engine own, unlock or skip what the game checks for (DLC, skins, developer keys, Steam).
+- Where it stands: `output.txt` and `game.log` in `out/sim/<mod>-<hash>/`. A hang: `dotnet-stack report -p <pid>`.
 
 ## The bridge
 

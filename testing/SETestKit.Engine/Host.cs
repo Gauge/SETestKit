@@ -17,17 +17,14 @@ namespace SETestKit.Testing
     /// The game's engine as a program, for setk sim: it loads a test world and answers the bridge's command files.
     /// Time passes only while a command runs, as fast as it can. In multiplayer, the server steps joined clients in lockstep.
     /// </summary>
-    public static class Host
+    public static partial class Host
     {
         static string data, storage, answer;
         static int paused;
-        static bool reload, leaving, hostedMode, dedicatedMode;
+        static bool reload, leaving;
+        static string mode;     // offline, hosted (players can join) or dedicated
 
-        public static int Run(string folder, string world)
-        {
-            return Run(new[] { folder, world });
-        }
-
+        /// <summary>A folder for its files, then a world and how to run it, or --client and a number.</summary>
         public static int Run(string[] args)
         {
             data = args[0];
@@ -36,12 +33,11 @@ namespace SETestKit.Testing
             {
                 try
                 {
-                    if (args.Length >= 4 && args[1] == "--client")
-                        return RunClient(int.Parse(args[2]), int.Parse(args[3]));
+                    if (args[1] == "--client")
+                        return Guest(int.Parse(args[2]));
                     string world = args[1];
-                    hostedMode = args.Contains("--hosted");
-                    dedicatedMode = args.Contains("--dedicated");
-                    Engine.Start(data, Engine.PlayerId, "Player", dedicatedMode);
+                    mode = args[2];
+                    Engine.Start(data, Engine.PlayerId, "Player", mode == "dedicated");
                     while (Play(world))
                         Engine.Unload();
                     Network.Stop();
@@ -57,170 +53,54 @@ namespace SETestKit.Testing
             }
         }
 
+        static TimeSpan Idle
+        {
+            get
+            {
+                double minutes;
+                return TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 10);
+            }
+        }
+
         /// <summary>Whether to load the world again; not when nothing was asked for a long time.</summary>
         static bool Play(string world)
         {
-            double minutes;
-            TimeSpan idle = TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 30);
             string input = Path.Combine(data, "input.txt");
-            string portFile = Path.Combine(data, "net.port");
+            string portFile = Path.Combine(data, "port");
             answer = Path.Combine(storage, "ready.txt");
             reload = false;
-            if (hostedMode || dedicatedMode)
-                Network.StartServer(dedicatedMode, portFile);
-            else
-            {
-                Network.Stop();
-                if (File.Exists(portFile))
-                    File.Delete(portFile);
-            }
-            Engine.Load(world, hostedMode);
+            Network.Stop();
+            File.Delete(portFile);
+            if (mode != "offline")
+                Network.StartServer(mode == "dedicated", portFile);
+            Engine.Load(world, mode == "hosted");
             Finish();
-            if (!dedicatedMode)
+            if (!Network.Dedicated)
                 Ticks(60);      // the screens open
             DateTime used = DateTime.UtcNow;
-            while (DateTime.UtcNow - used < idle)
+            while (DateTime.UtcNow - used < Idle)
             {
-                if (!dedicatedMode && File.Exists(input))
+                if (File.Exists(input))
                     Use(input);
                 Notice();
                 if (reload)
                     return true;
                 if (answer != null)
-                {
                     Finish();
-                    used = DateTime.UtcNow;
-                    continue;
-                }
-                if (Network.Active && Network.HasWork())
-                {
+                else if (Network.Active && Network.HasWork())
                     Tick();
-                    used = DateTime.UtcNow;
+                else
+                {
+                    int rest = DateTime.UtcNow - used < TimeSpan.FromSeconds(5) ? 2 : 50;
+                    if (Network.Active)
+                        Network.WaitWake(rest);
+                    else
+                        Thread.Sleep(rest);
                     continue;
                 }
-                if (Network.Active)
-                    Network.WaitWake(5);
-                else
-                    Thread.Sleep(2);
+                used = DateTime.UtcNow;
             }
             return false;
-        }
-
-        static int RunClient(int index, int port)
-        {
-            ulong userId = Engine.PlayerId + (ulong)index;
-            string userName = "Player" + index;
-            Engine.Start(data, userId, userName, false);
-            Network.ConnectClient(port);
-
-            MyObjectBuilder_World receivedWorld = null;
-            MyMultiplayerBase receivedMp = null;
-            bool worldArrived = false;
-            string joinError = null;
-            Network.OnWorldReceived = (w, mp) => { receivedWorld = w; receivedMp = mp; worldArrived = true; };
-
-            if (!Network.ServerIsDedicated)
-            {
-                MyMultiplayer.JoinLobby(Network.LobbyId, (ok, lobby, code, mp) =>
-                {
-                    if (!ok || mp == null)
-                        joinError = "JoinLobby failed: " + code;
-                    else
-                        mp.DownloadWorld(MyFinalBuildConstants.APP_VERSION);
-                });
-            }
-            else
-            {
-                var server = new MyGameServerItem
-                {
-                    SteamID = Network.ServerId,
-                    ConnectionString = "127.0.0.1:27016",
-                    ServerVersion = MyFinalBuildConstants.APP_VERSION,
-                    Name = "SETestKit",
-                };
-                var mp = new MyMultiplayerClient(server, new MySyncLayer(new MyTransportLayer(2)));
-                mp.ExperimentalMode = MySandboxGame.Config.ExperimentalMode;
-                MyMultiplayer.Static = mp;
-                mp.OnJoin = (Action)Delegate.Combine(mp.OnJoin, (Action)(() => mp.DownloadWorld(MyFinalBuildConstants.APP_VERSION)));
-            }
-
-            while (Network.ServerAlive && !worldArrived)
-            {
-                if (!Network.ClientWaitStep(100))
-                    continue;
-                if (!Network.ServerAlive)
-                    return 0;
-                Engine.PumpPreSession();
-                if (joinError != null)
-                    throw new InvalidOperationException(joinError);
-                if (worldArrived)
-                {
-                    if (receivedWorld == null)
-                        throw new InvalidOperationException("server sent null or unreadable world");
-                    Engine.LoadMultiplayer(receivedWorld, receivedMp);
-                }
-                Network.ClientStepDone(true);
-            }
-            if (!Network.ServerAlive)
-                return 0;
-
-            string input = Path.Combine(data, "input.txt");
-            answer = Path.Combine(storage, "ready.txt");
-            leaving = false;
-            int inputSteps = 0;
-
-            while (Network.ServerAlive)
-            {
-                if (answer == null && inputSteps == 0)
-                {
-                    Notice();
-                    if (leaving)
-                    {
-                        ClientLeave();
-                        return 0;
-                    }
-                    if (answer != null || File.Exists(input))
-                        Network.ClientWake();
-                }
-                if (!Network.ClientWaitStep(answer != null || inputSteps > 0 ? 50 : 5))
-                    continue;
-                if (!Network.ServerAlive)
-                    return 0;
-                if (inputSteps == 0 && File.Exists(input))
-                    inputSteps = BeginInput(input);
-                Notice();
-                if (leaving)
-                {
-                    ClientLeave();
-                    return 0;
-                }
-                Engine.Tick();
-                if (inputSteps > 0)
-                {
-                    inputSteps--;
-                    if (inputSteps == 2)
-                        Hands.Both.Release();
-                    if (inputSteps == 0 && File.Exists(input))
-                        File.Delete(input);
-                }
-                if (answer != null && File.Exists(answer))
-                    answer = null;
-                bool busy = answer != null || inputSteps > 0 || File.Exists(Path.Combine(storage, "ask.txt")) || File.Exists(input);
-                Network.ClientStepDone(busy);
-            }
-            Network.Stop();
-            return 0;
-        }
-
-        static void ClientLeave()
-        {
-            if (MyMultiplayer.Static != null)
-            {
-                MyMultiplayer.Static.Dispose();
-                MyNetworkWriter.SendAll();
-            }
-            Network.ClientStepDone(false);
-            Network.Stop();
         }
 
         /// <summary>Hands a command to the bridge between two ticks, and remembers which answer to wait for.</summary>
@@ -230,10 +110,9 @@ namespace SETestKit.Testing
             if (!File.Exists(asked))
                 return;
             string id = (File.ReadLines(asked).FirstOrDefault() ?? "").TrimStart('@');
-            if (id == "reload" || id == "hosted" || id == "offline")
+            if (id == "hosted" || id == "offline" || id == "dedicated")
             {
-                if (id == "hosted") hostedMode = true;
-                else if (id == "offline") hostedMode = false;
+                mode = id;
                 reload = true;
                 File.Delete(asked);
             }
@@ -255,12 +134,9 @@ namespace SETestKit.Testing
             Engine.Tick();
             if (Network.Active)
                 Network.StepClients(MySandboxGame.Static.SimulationTimeWithSpeed.Ticks);
-            if (!dedicatedMode)
-            {
-                paused = MySandboxGame.IsPaused ? paused + 1 : 0;
-                if (paused == 600)
-                    File.WriteAllText(Path.Combine(data, "paused.txt"), string.Join(", ", MyScreenManager.Screens.Select(s => s.GetType().Name)));
-            }
+            paused = MySandboxGame.IsPaused ? paused + 1 : 0;
+            if (paused == 600)
+                File.WriteAllText(Path.Combine(data, "paused.txt"), string.Join(", ", MyScreenManager.Screens.Select(s => s.GetType().Name)));
         }
 
         static void Ticks(int count)

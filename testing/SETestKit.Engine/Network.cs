@@ -34,6 +34,7 @@ namespace SETestKit.Testing
             Wake = 11,
             Step = 12,
             StepDone = 13,
+            Chat = 14,
         }
 
         internal static bool Active;
@@ -283,6 +284,9 @@ namespace SETestKit.Testing
         {
             switch (tag)
             {
+                case Tag.Chat:
+                    Chat(body);
+                    break;
                 case Tag.P2P:
                 {
                     ulong dest;
@@ -390,6 +394,26 @@ namespace SETestKit.Testing
                 SendFrame(peer, Tag.LobbyData, w => { w.Write(key); w.Write(value ?? ""); });
         }
 
+        /// <summary>A chat message goes to everyone in the lobby, its sender too: that is how the sender sees it.</summary>
+        internal static void SendChat(string text, byte channel, long target)
+        {
+            byte[] body = Build(w => { w.Write(UserId); w.Write(text); w.Write(channel); w.Write(target); });
+            if (IsServer)
+                Chat(body);
+            else
+                SendClientFrame(Tag.Chat, w => w.Write(body));
+        }
+
+        static void Chat(byte[] body)
+        {
+            List<PeerLink> copy;
+            lock (HubLock)
+                copy = peers.Where(p => p.Alive && p.InLobby).ToList();
+            foreach (PeerLink peer in copy)
+                SendFrame(peer, Tag.Chat, w => w.Write(body));
+            Enqueue(() => Lobby.Hear(body));
+        }
+
         static void BroadcastLobbyMember(ulong steamId, string name, MyChatMemberStateChangeEnum change, ulong except)
         {
             List<PeerLink> copy;
@@ -427,6 +451,8 @@ namespace SETestKit.Testing
             Active = true;
             IsServer = false;
             ServerAlive = true;
+            ServerSimTicks = 0;
+            clientStep.Reset();
             leaving = false;
             Port = port;
             Peer.Reset();
@@ -457,11 +483,12 @@ namespace SETestKit.Testing
                 Lobby.Reset(lobbyId, ServerId);
             }
 
-            var thread = new Thread(() => ClientReadLoop(stream, reader)) { IsBackground = true, Name = "NetClientRead" };
+            TcpClient mine = clientSocket;
+            var thread = new Thread(() => ClientReadLoop(mine, stream, reader)) { IsBackground = true, Name = "NetClientRead" };
             thread.Start();
         }
 
-        static void ClientReadLoop(NetworkStream stream, BinaryReader reader)
+        static void ClientReadLoop(TcpClient mine, NetworkStream stream, BinaryReader reader)
         {
             try
             {
@@ -480,8 +507,11 @@ namespace SETestKit.Testing
             catch (ObjectDisposedException) { }
             finally
             {
-                ServerAlive = false;
-                clientStep.Set();
+                if (mine == clientSocket)   // not when it left, and may be somewhere else by now
+                {
+                    ServerAlive = false;
+                    clientStep.Set();
+                }
             }
         }
 
@@ -489,6 +519,9 @@ namespace SETestKit.Testing
         {
             switch (tag)
             {
+                case Tag.Chat:
+                    Enqueue(() => Lobby.Hear(body));
+                    break;
                 case Tag.P2P:
                 {
                     using (var mr = new BinaryReader(new MemoryStream(body), Encoding.UTF8))

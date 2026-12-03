@@ -128,7 +128,7 @@ namespace SETestKitBridge
 				string value = field.Value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 				int at = Open(xml, field.Key, 0);
 				if (at < 0)
-					throw new Exception("no saved field '" + field.Key + "' on " + NameOf(block) + "; close to it: " + Close(field.Key, FieldNames(xml)));
+					throw new Mistake("no saved field '" + field.Key + "' on " + NameOf(block) + "; close to it: " + Close(field.Key, FieldNames(xml)));
 				int bracket = xml.IndexOf('>', at);
 				string tag = xml.Substring(at + 1, field.Key.Length), written = "<" + tag + ">" + value + "</" + tag + ">";
 				int close = xml[bracket - 1] == '/' ? bracket + 1 : xml.IndexOf("</" + tag + ">", bracket, StringComparison.Ordinal) + tag.Length + 3;
@@ -158,7 +158,7 @@ namespace SETestKitBridge
 			var names = new List<string>();
 			foreach (MyDefinitionBase def in MyDefinitionManager.Static.GetAllDefinitions())
 				names.Add(Short(def.Id));
-			throw new Exception("no definition '" + name + "'; close to it: " + Close(name, names));
+			throw new Mistake("no definition '" + name + "'; close to it: " + Close(name, names));
 		}
 
 		static string DefinitionValue(MyDefinitionBase def, string name)

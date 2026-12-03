@@ -59,7 +59,7 @@ namespace SETestKitBridge
 					{
 						var names = new List<string>();
 						foreach (IMyDLC d in MyAPIGateway.DLC.GetDLCs()) names.Add(d.Name);
-						throw new Exception("no DLC '" + arg + "'; close to it: " + Close(arg, names));
+						throw new Mistake("no DLC '" + arg + "'; close to it: " + Close(arg, names));
 					}
 					ulong me = MyAPIGateway.Multiplayer != null ? MyAPIGateway.Multiplayer.MyId : 0UL;
 					return (object)MyAPIGateway.DLC.HasDLC(info.Name, me);
@@ -171,6 +171,18 @@ namespace SETestKitBridge
 					}
 					return Text(sub.PositionComp.LocalMatrixRef.Translation);
 				});
+
+			Adds("subpart.turn:", "how far a named subpart is turned, in degrees (x,y,z)", (item, arg) =>
+			{
+				IMyEntity entity = EntityOf(item);
+				MyEntitySubpart sub;
+				if (entity == null || !entity.TryGetSubpart(arg, out sub))
+					return null;
+				Vector3 angles;
+				Matrix turned = sub.PositionComp.LocalMatrixRef;
+				Matrix.GetEulerAnglesXYZ(ref turned, out angles);
+				return Text(new Vector3D(Math.Round(MathHelper.ToDegrees(angles.X)), Math.Round(MathHelper.ToDegrees(angles.Y)), Math.Round(MathHelper.ToDegrees(angles.Z))));
+			});
 
 			Adds("color", "block paint or entity ColorMaskHSV (h,s,v)",
 				(item, arg) =>
@@ -315,7 +327,7 @@ namespace SETestKitBridge
 					s.GetScripts(scripts);
 					string exact = scripts.Find(x => Same(x, val));
 					if (exact == null)
-						throw new Exception("no LCD script '" + val + "'; close to it: " + Close(val, scripts));
+						throw new Mistake("no LCD script '" + val + "'; close to it: " + Close(val, scripts));
 					s.ContentType = ContentType.SCRIPT;
 					s.Script = exact;
 				});
@@ -395,7 +407,7 @@ namespace SETestKitBridge
 
 			// ---- commands ----------------------------------------------------------------------------
 
-			On("chat", "chat <text>", "injects a chat line through mod MessageEntered and MessageEnteredSender handlers", args =>
+			On("chat", "chat <text>", "says it as the player does: mods see it first (MessageEntered), then the other players unless a mod keeps it", args =>
 			{
 				args.Need(1);
 				string text = string.Join(" ", args.Words);
@@ -403,6 +415,8 @@ namespace SETestKitBridge
 				ulong sender = MyAPIGateway.Multiplayer != null ? MyAPIGateway.Multiplayer.MyId : 0UL;
 				MyAPIUtilities.Static.EnterMessage(sender, text, ref sendToOthers);
 				lastChatSent = sendToOthers;
+				if (sendToOthers)
+					MyAPIGateway.Utilities.SendMessage(text);
 			});
 
 			On("modmsg", "modmsg <id> <text>", "sends a mod-to-mod message via Utilities.SendModMessage", args =>
@@ -610,6 +624,7 @@ namespace SETestKitBridge
 			MyVisualScriptLogicProvider.ScreenAdded += watchScreenAdded;
 			MyVisualScriptLogicProvider.ScreenRemoved += watchScreenRemoved;
 			MyAPIGateway.Utilities.MessageEnteredSender += OnWatchChat;
+			MyAPIGateway.Utilities.MessageRecieved += OnWatchHeard;
 			if (!damageHooked)
 			{
 				damageHooked = true;
@@ -630,6 +645,7 @@ namespace SETestKitBridge
 					MyVisualScriptLogicProvider.ScreenRemoved -= watchScreenRemoved;
 				}
 				MyAPIGateway.Utilities.MessageEnteredSender -= OnWatchChat;
+				MyAPIGateway.Utilities.MessageRecieved -= OnWatchHeard;
 			}
 			foreach (KeyValuePair<long, Action<object>> kv in modWatchers)
 				MyAPIGateway.Utilities.UnregisterMessageHandler(kv.Key, kv.Value);
@@ -659,6 +675,7 @@ namespace SETestKitBridge
 
 		void OnWatchEntityAdd(IMyEntity e) { Record("entity+:" + (string.IsNullOrEmpty(e.DisplayName) ? e.GetType().Name : e.DisplayName)); }
 		void OnWatchEntityRemove(IMyEntity e) { Record("entity-:" + (string.IsNullOrEmpty(e.DisplayName) ? e.GetType().Name : e.DisplayName)); }
+		void OnWatchHeard(ulong sender, string msg) { Record("heard:" + sender + ":" + msg); }
 		void OnWatchChat(ulong sender, string msg, ref bool send) { Record("chat:" + sender + ":" + msg); }
 		void OnWatchDamage(object target, MyDamageInformation info)
 		{
