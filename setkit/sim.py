@@ -5,25 +5,27 @@
 Time passes only while a command runs, far faster than in the game. setk do starts it by itself; with setk live up it
 talks to the real game instead. Each mod has its own: several can run at once, beside the game too.
 
-What it cannot do: pictures, the keyboard and the mouse, sound. Scenarios that need those (shot, looks, key, click,
-type), or that say "# needs the game", are left to setk live test.
+What it cannot do: pictures and sound. Scenarios with shot or looks, or that say "# needs the game", are left to
+setk live test.
 
 SIM_IDLE (30): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
 """
 import hashlib
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
 from pathlib import Path
 
-from . import screen, world
-from .common import KIT, WINDOWS, Context, Fail, _lock, alone, build_errors, dotnet_build, niceness, read_text, remove
-from .game import env
+from . import world
+from .common import KIT, WINDOWS, Context, Fail, _lock, alone, build_errors, dotnet_build, niceness, read_text, remove, write_text
+from .game import Game, env
 from .live import Live, run
 
-COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy')
+COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy', 'say', 'key', 'click')
+GROUND = 61996.8    # metres from the planet's centre to the ground where the player stands
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 
 
@@ -41,8 +43,8 @@ def program(bin64):
     return made
 
 
-class Engine:
-    """Stands in for the running game (game.py)."""
+class Engine(Game):
+    """Stands in for the running game."""
     low = True
 
     def __init__(self, ctx):
@@ -70,6 +72,7 @@ class Engine:
         prefix, flags = niceness(env('SETK_NICE', '10'))
         detached = {'creationflags': flags | 0x00000208} if WINDOWS else {'start_new_session': True}
         remove(self.newest_log())
+        remove(self.roaming / 'paused.txt')
         with open(self.roaming / 'output.txt', 'wb') as out:
             started = subprocess.Popen(prefix + ['dotnet', str(program(self.bin64)), str(self.roaming), str(loads)], cwd=str(self.roaming),
                                        env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdin=subprocess.DEVNULL, stdout=out, stderr=out, **detached)
@@ -89,8 +92,25 @@ class Engine:
         log = self.roaming / 'game.log'
         return log if log.is_file() else None
 
-    def __getattr__(self, name):
-        raise Fail('%s needs the real game: setk live up' % name)
+    def size(self):
+        return 1920, 1080
+
+    def use(self, text):
+        """The keyboard or the mouse: Host.Use."""
+        place = self.roaming / 'input.txt'
+        write_text(self.roaming / 'input.tmp', text)
+        (self.roaming / 'input.tmp').replace(place)
+        while place.is_file():
+            if not self.running():
+                raise Fail('the engine stopped during: %s' % text)
+            time.sleep(.01)
+
+    def key(self, chord, hold=200): self.use('key %s %s' % (chord, hold))
+    def type(self, text): self.use('type ' + text)
+    def click(self, x, y, button=1): self.use('click %s %s %s' % (x, y, button))
+
+    def frame(self):
+        raise Fail('pictures need the real game: setk live')
 
 
 class Sim(Live):
@@ -107,6 +127,25 @@ class Sim(Live):
         self.source = Path(env('LT_SOURCE')) if env('LT_SOURCE') else found[0] if found else Path(self.ctx.game_content) / 'CustomWorlds' / 'Empty World'
         self.world = self.game.roaming / 'Saves' / '1' / self.ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Sim')
 
+    def build_world(self):
+        built = super().build_world()
+        if 'MyObjectBuilder_Planet"' not in read_text(self.sector()):
+            self.add_planet()
+        return built
+
+    def add_planet(self):
+        """Puts the game's own Earth under the player's feet."""
+        home = Path(self.ctx.game_content) / 'CustomWorlds' / 'Home System'
+        planet = re.search(r'    <MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_Planet">.*?</MyObjectBuilder_EntityBase>\n', read_text(home / 'SANDBOX_0_0_0_.sbs'), re.S).group()
+        sector = read_text(self.sector())
+        player = sector[sector.index('MyObjectBuilder_Character"'):]
+        at, up = ([float(v) for v in re.search(r'<%s x="(.*?)" y="(.*?)" z="(.*?)"' % name, player).groups()] for name in ('Position', 'Up'))
+        corner = ' '.join('%s="%r"' % (axis, at[i] - up[i] * GROUND - 131072) for i, axis in enumerate('xyz'))
+        planet = re.sub(r'<Position [^>]*', lambda m: '<Position %s /' % corner, planet, count=1)
+        write_text(self.sector(), sector.replace('  <SectorObjects>\n', '  <SectorObjects>\n' + planet, 1))
+        for storage in home.glob('EarthLike*.vx2'):
+            shutil.copyfile(storage, self.world / storage.name)
+
     def binary_sector(self):
         return self.game.state / 'none'     # the engine does not ask about the file format
 
@@ -120,8 +159,11 @@ class Sim(Live):
         self.game.stop()
         remove(self.bridge_storage())
 
-    def frozen(self):
-        return 'the mod or the engine is in an endless loop'
+    def frozen(self, late):
+        paused = self.game.roaming / 'paused.txt'
+        if paused.is_file():
+            return 'paused, with these screens open: ' + read_text(paused)
+        return late and 'the mod or the engine is in an endless loop'
 
     def up(self):
         if self.game.running():
@@ -146,7 +188,7 @@ def needs_game(file):
     """Why a scenario cannot run here, or ''."""
     text = read_text(file)
     said = re.search(r'#\s*(needs the game.*)', text)
-    step = re.search(r'^\s*(%s)\b' % '|'.join(screen.STEPS), text, re.M)
+    step = re.search(r'^\s*(%s)\b' % 'shot|looks', text, re.M)
     return said.group(1) if said else step.group(1) if step else ''
 
 

@@ -1,10 +1,12 @@
+using System.IO;
+using System.IO.Compression;
 using System.Xml;
+using System.Xml.Serialization;
 using HarmonyLib;
-using VRage;
 
 namespace SETestKit.Testing
 {
-    /// <summary>Game methods replaced because they need Windows or the .NET Framework.</summary>
+    /// <summary>Methods replaced because they need Windows or behave as they did in the .NET Framework.</summary>
     internal static class Patches
     {
         internal static void Apply()
@@ -12,17 +14,49 @@ namespace SETestKit.Testing
             new Harmony("SETestKit").PatchAll(typeof(Patches).Assembly);
         }
 
-        /// <summary>.NET 9 refuses the attribute name "xsi:type" in one piece.</summary>
-        [HarmonyPatch(typeof(CustomRootWriter), "Init")]
-        static class XmlType
+        /// <summary>.NET refuses characters and names that the game writes: the .NET Framework did not check them.</summary>
+        [HarmonyPatch(typeof(XmlSerializer), "Serialize", typeof(TextWriter), typeof(object))]
+        static class ToText
         {
-            static bool Prefix(CustomRootWriter __instance, string customRootType, XmlWriter target)
+            static bool Prefix(XmlSerializer __instance, TextWriter textWriter, object o) { return Write(__instance, new XmlTextWriter(textWriter), o); }
+        }
+
+        [HarmonyPatch(typeof(XmlSerializer), "Serialize", typeof(Stream), typeof(object))]
+        static class ToStream
+        {
+            static bool Prefix(XmlSerializer __instance, Stream stream, object o) { return Write(__instance, new XmlTextWriter(stream, null), o); }
+        }
+
+        static bool Write(XmlSerializer serializer, XmlTextWriter writer, object o)
+        {
+            writer.Formatting = Formatting.Indented;
+            writer.Indentation = 2;
+            serializer.Serialize(writer, o);
+            writer.Flush();
+            return false;
+        }
+
+        /// <summary>The game's picture decoder relies on reads that return all they were asked for.</summary>
+        [HarmonyPatch("SixLabors.ImageSharp.Formats.Png.Zlib.ZlibInflateStream", "InitializeInflateStream")]
+        static class Pictures
+        {
+            static void Postfix(Stream __instance, ref DeflateStream ___compressedStream)
             {
-                __instance.m_target = target;
-                __instance.m_customRootType = customRootType;
-                __instance.m_currentDepth = 0;
-                target.WriteAttributeString("type", "http://www.w3.org/2001/XMLSchema-instance", customRootType);
-                return false;
+                if (___compressedStream != null)
+                    ___compressedStream = new Whole(__instance);
+            }
+
+            sealed class Whole : DeflateStream
+            {
+                internal Whole(Stream from) : base(from, CompressionMode.Decompress, true) { }
+
+                public override int Read(byte[] into, int at, int count)
+                {
+                    int total = 0, read;
+                    while (total < count && (read = base.Read(into, at + total, count - total)) > 0)
+                        total += read;
+                    return total;
+                }
             }
         }
     }

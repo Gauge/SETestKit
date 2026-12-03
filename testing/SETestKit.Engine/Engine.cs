@@ -43,11 +43,13 @@ namespace SETestKit.Testing
 
             Patches.Apply();
             MyUtils.MainThread = Thread.CurrentThread;
+            VRageMath.MyMath.InitializeFastSin();
             MyLog.Default = new MyLog(true);
             System.Diagnostics.Trace.Listeners.Clear();
             MyFileSystem.Init(Path.Combine(Natives.Game, "..", "Content"), Data);
             MyFileSystem.InitUserSpecific(PlayerId.ToString());
             MyLog.Default.Init("game.log", new System.Text.StringBuilder("1"));
+            MyDefaultLogInject.Init(MyLog.Default.WriteLine);
             MyFileSystem.ReplaceFileProvider<MyClassicFileProvider>(new AnyCaseFiles());
             ParallelTasks.Parallel.Scheduler = new Later();
             Platform();
@@ -82,9 +84,10 @@ namespace SETestKit.Testing
             game.UpdateThread = Thread.CurrentThread;
             game.SessionCompatHelper = (MySessionCompatHelper)Activator.CreateInstance(Sandbox.Game.MyPerGameSettings.CompatHelperType);
             Havok.HkBaseSystem.Init(1 << 24, s => { }, false, new MyCriticalSection_Mutex());
-            MyFakes.USE_FAKE_INPUT = true;
             typeof(MySandboxGame).GetMethod("InitInput", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(game, null);
             Sandbox.Engine.Utils.MySpaceBindingCreator.CreateBindingDefault();
+            VRage.Input.MyInput.Static.LoadContent();
+            VRage.Input.MyInput.Static.LoadData(MySandboxGame.Config.ControlsGeneral, MySandboxGame.Config.ControlsButtons, MySandboxGame.Config.ControllerBindings);
             new MySpaceGameDefaultIlCompiler().InitIlCompiler();
             MyFakes.ENABLE_SCRIPTS = false;     // LoadingStep loads them
             MySession.LoadingStep += LoadingStep;
@@ -146,7 +149,9 @@ namespace SETestKit.Testing
             object types = Activator.CreateInstance(Type.GetType("VRage.Platform.Windows.Serialization.DynamicTypeModel, VRage.Platform.Windows", true), true);
             var system = Idle.Of<IVRageSystem>(("CreateSharedCriticalSection", a => new MyCriticalSection_Mutex()));
             var scripting = new Scripting();
-            MyVRage.Init(Idle.Of<IVRagePlatform>(("GetTypeModel", a => types), ("System", a => system), ("Scripting", a => scripting)));
+            var window = Idle.Of<IVRageWindow>(("IsActive", a => true), ("ClientSize", a => new VRageMath.Vector2I(Screens.Width, Screens.Height)));
+            var windows = Idle.Of<IVRageWindows>(("Window", a => window));
+            MyVRage.Init(Idle.Of<IVRagePlatform>(("GetTypeModel", a => types), ("System", a => system), ("Scripting", a => scripting), ("Windows", a => windows), ("Input", a => Hands.Both), ("Input2", a => Hands.Both)));
             MyServiceManager.Instance.AddService(Idle.Of<IMyGameService>(("UserId", a => PlayerId), ("UserName", a => "Player"), ("IsActive", a => true)));
         }
 

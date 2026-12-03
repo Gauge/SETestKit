@@ -9,9 +9,12 @@ namespace SETestKit.Testing
     /// <summary>The game's menus and HUD. They work as in the game, but are never drawn.</summary>
     internal static class Screens
     {
+        internal const int Width = 1920, Height = 1080;
+
         internal static void Start()
         {
             MyScreenManager.UpdateThread = Thread.CurrentThread;
+            MySandboxGame.UpdateScreenSize(Width, Height, new VRageRender.MyViewport(0, 0, Width, Height));
             MyGuiSandbox.LoadData(false);
             MyGuiSandbox.LoadContent();
         }

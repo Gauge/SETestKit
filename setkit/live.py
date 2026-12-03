@@ -305,8 +305,9 @@ class Live:
             time.sleep(.2)
         raise Fail('the world did not become playable: setk live errors, setk live shot')
 
-    def frozen(self):
-        return 'the game is frozen, paused or showing a dialog: %s' % screen.shot(self, 'frozen')[1]
+    def frozen(self, late):
+        """Why no answer comes, or nothing: late says that it should have come by now."""
+        return late and 'the game is frozen, paused or showing a dialog: %s' % screen.shot(self, 'frozen')[1]
 
     def use(self, version):
         """Chooses which version of the mod (as LT_MOD does) the next world loads."""

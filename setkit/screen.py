@@ -46,7 +46,7 @@ def key(live, chord, hold='200'):
 
 
 def click(live, x, y, button='1'):
-    width, height, _ = live.game.frame()
+    width, height = live.game.size()
     live.game.click(pixels(x, width), pixels(y, height), int(button))
 
 

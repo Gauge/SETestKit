@@ -7,8 +7,8 @@ using ParallelTasks;
 namespace SETestKit.Testing
 {
     /// <summary>
-    /// The game's background work, done on the game's own thread at the end of each tick, so that a test runs the same
-    /// every time. Only while a world loads do loops that allow it get threads of their own.
+    /// The game's background work, done at the end of each tick on one thread of its own while the game waits, so that a
+    /// test runs the same every time. Only while a world loads do loops that allow it get several threads.
     /// </summary>
     internal sealed class Later : IWorkScheduler
     {
@@ -28,12 +28,33 @@ namespace SETestKit.Testing
                 Waiting.Enqueue(task);
         }
 
+        static readonly SemaphoreSlim Begin = new SemaphoreSlim(0), Done = new SemaphoreSlim(0);
+        static Thread worker;
+
         /// <summary>What is waiting now. Work that starts more work has that done next time.</summary>
         internal static void Work()
         {
-            Task task;
-            for (int count = Waiting.Count; count > 0 && Waiting.TryDequeue(out task); count--)
-                task.DoWork();
+            if (Waiting.IsEmpty)
+                return;
+            if (worker == null)
+            {
+                worker = new Thread(Worker) { IsBackground = true, Name = "Later" };
+                worker.Start();
+            }
+            Begin.Release();
+            Done.Wait();
+        }
+
+        static void Worker()
+        {
+            while (true)
+            {
+                Begin.Wait();
+                Task task;
+                for (int count = Waiting.Count; count > 0 && Waiting.TryDequeue(out task); count--)
+                    task.DoWork();
+                Done.Release();
+            }
         }
 
         public bool WaitForTasksToFinish(TimeSpan timeout) { return true; }

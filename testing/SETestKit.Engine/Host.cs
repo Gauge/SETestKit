@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Sandbox;
+using Sandbox.Graphics.GUI;
 using VRage.Utils;
 
 namespace SETestKit.Testing
@@ -37,17 +39,20 @@ namespace SETestKit.Testing
             double minutes;
             TimeSpan idle = TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 30);
             string storage = Path.Combine(data, "Storage", "SETestKitBridge_SETestKitBridge");
-            string ready = Path.Combine(storage, "ready.txt"), command = Path.Combine(storage, "cmd.txt");
+            string ready = Path.Combine(storage, "ready.txt"), command = Path.Combine(storage, "cmd.txt"), input = Path.Combine(data, "input.txt");
             while (true)
             {
                 Engine.Load(world);
                 Until(ready);
+                Ticks(60);      // the screens open
                 while (true)
                 {
                     DateTime begun = DateTime.UtcNow;
                     MyLog.Default.Flush();
                     while (!File.Exists(command))
                     {
+                        if (File.Exists(input))
+                            Use(input);
                         Thread.Sleep(2);
                         if (DateTime.UtcNow - begun > idle)
                             return;
@@ -62,10 +67,42 @@ namespace SETestKit.Testing
             }
         }
 
+        /// <summary>key ctrl+t 200, click 960 540 1, or type some text. Done when the file is gone.</summary>
+        static void Use(string input)
+        {
+            string[] words = File.ReadAllText(input).Split(' ', 2);
+            string[] rest = words[1].Split(' ');
+            int time = 12;
+            if (words[0] == "type")
+                foreach (char letter in words[1])
+                    Hands.Both.AddChar(letter);
+            else if (words[0] == "click")
+                Hands.Both.Click(int.Parse(rest[0]), int.Parse(rest[1]), int.Parse(rest[2]));
+            else
+            {
+                Hands.Both.Press(rest[0]);
+                time = Math.Max(1, int.Parse(rest[1]) * 60 / 1000);
+            }
+            Ticks(time);
+            Hands.Both.Release();
+            Ticks(2);
+            File.Delete(input);
+        }
+
+        static void Ticks(int count)
+        {
+            while (count-- > 0)
+                Engine.Tick();
+        }
+
         static void Until(string file)
         {
-            while (!File.Exists(file))
+            for (int paused = 0; !File.Exists(file); paused = MySandboxGame.IsPaused ? paused + 1 : 0)
+            {
                 Engine.Tick();
+                if (paused == 600)
+                    File.WriteAllText(Path.Combine(Engine.Data, "paused.txt"), string.Join(", ", MyScreenManager.Screens.Select(s => s.GetType().Name)));
+            }
         }
 
         /// <summary>Locked for as long as this process lives: how setk knows.</summary>

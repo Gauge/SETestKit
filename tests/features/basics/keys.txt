@@ -1,0 +1,6 @@
+# The keyboard.
+expect world ui.screen=none
+key i
+until world ui.screen=MyGuiScreenTerminal within=5
+key Escape
+until world ui.screen=none within=5

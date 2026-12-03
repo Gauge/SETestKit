@@ -90,9 +90,10 @@ class Control:
             if time.time() - checked > 2:
                 checked = time.time()
                 self.live.need_alive('while this ran')
-                if checked - begun > limit:
+                why = self.live.frozen(checked - begun > limit)
+                if why:
                     self.frozen = True
-                    return [('err', first, 'no answer after %ds: %s' % (limit, self.live.frozen()))]
+                    return [('err', first, 'no answer after %ds: %s' % (checked - begun, why))]
             time.sleep(.05)
 
     def run(self, lines):
