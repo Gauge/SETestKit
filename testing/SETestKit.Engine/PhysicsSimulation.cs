@@ -431,7 +431,7 @@ namespace SETestKit.Testing
             state.FrameContacts.Clear();
             state.ChildIndices.Clear();
 
-            // Sync all game-side changes into BepuPhysics and snapshot pre-step velocities.
+            // Synchronize game-side changes into BepuPhysics and snapshot pre-step velocities.
             int count = world.Bodies.Count;
             var snapshot = new Body[count];
             world.Bodies.CopyTo(snapshot);
@@ -801,32 +801,39 @@ namespace SETestKit.Testing
                 return;
 
             var bestByPair = new Dictionary<(Body Target, Body Other), (FrameContact Contact, uint Key, float Direction)>();
+            var pairOrder = new List<(Body Target, Body Other)>();
             for (int i = 0; i < state.FrameContacts.Count; i++)
             {
                 FrameContact contact = state.FrameContacts[i];
                 if (contact.EstimatedImpulse <= 0f)
                     continue;
-                ConsiderBreakOff(ext, bestByPair, contact.BodyA, contact.BodyB, contact, contact.ShapeKeyA, 1f);
-                ConsiderBreakOff(ext, bestByPair, contact.BodyB, contact.BodyA, contact, contact.ShapeKeyB, -1f);
+                ConsiderBreakOff(ext, bestByPair, pairOrder, contact.BodyA, contact.BodyB, contact, contact.ShapeKeyA, 1f);
+                ConsiderBreakOff(ext, bestByPair, pairOrder, contact.BodyB, contact.BodyA, contact, contact.ShapeKeyB, -1f);
             }
 
-            if (bestByPair.Count == 0)
+            if (pairOrder.Count == 0)
                 return;
 
             var byBody = new Dictionary<Body, List<(FrameContact Contact, Body Other, uint Key, float Direction)>>();
-            foreach (var entry in bestByPair)
+            var bodyOrder = new List<Body>();
+            for (int i = 0; i < pairOrder.Count; i++)
             {
+                var key = pairOrder[i];
+                var value = bestByPair[key];
                 List<(FrameContact, Body, uint, float)> list;
-                if (!byBody.TryGetValue(entry.Key.Target, out list))
-                    byBody[entry.Key.Target] = list = new List<(FrameContact, Body, uint, float)>();
-                list.Add((entry.Value.Contact, entry.Key.Other, entry.Value.Key, entry.Value.Direction));
+                if (!byBody.TryGetValue(key.Target, out list))
+                {
+                    byBody[key.Target] = list = new List<(FrameContact, Body, uint, float)>();
+                    bodyOrder.Add(key.Target);
+                }
+                list.Add((value.Contact, key.Other, value.Key, value.Direction));
             }
 
             IntPtr batchHandle = Memory.New();
-            foreach (var pair in byBody)
+            for (int b = 0; b < bodyOrder.Count; b++)
             {
-                Body target = pair.Key;
-                var list = pair.Value;
+                Body target = bodyOrder[b];
+                var list = byBody[target];
                 var batch = new BreakOffBatch();
                 var pointMemories = new ContactPointMemory[list.Count];
                 var propMemories = new ContactPropertiesMemory[list.Count];
@@ -872,7 +879,9 @@ namespace SETestKit.Testing
             }
         }
 
-        static void ConsiderBreakOff(BreakOffExtension ext, Dictionary<(Body, Body), (FrameContact Contact, uint Key, float Direction)> bestByPair,
+        static void ConsiderBreakOff(BreakOffExtension ext,
+            Dictionary<(Body, Body), (FrameContact Contact, uint Key, float Direction)> bestByPair,
+            List<(Body, Body)> pairOrder,
             Body target, Body other, FrameContact contact, uint key, float direction)
         {
             float limit;
@@ -893,8 +902,15 @@ namespace SETestKit.Testing
                 return;
             var pairKey = (target, other);
             (FrameContact Contact, uint Key, float Direction) current;
-            if (!bestByPair.TryGetValue(pairKey, out current) || contact.EstimatedImpulse > current.Contact.EstimatedImpulse)
+            if (!bestByPair.TryGetValue(pairKey, out current))
+            {
                 bestByPair[pairKey] = (contact, key, direction);
+                pairOrder.Add(pairKey);
+            }
+            else if (contact.EstimatedImpulse > current.Contact.EstimatedImpulse)
+            {
+                bestByPair[pairKey] = (contact, key, direction);
+            }
         }
 
         // ---- native contact & break-off methods
