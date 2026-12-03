@@ -55,7 +55,7 @@ def distinct(lines, limit):
 
 
 class Live:
-    command = 'live'    # what it is called by: setk <command>
+    command, what = 'live', 'the game'    # setk <command>, and what it runs
     inbox = 'cmd.txt'   # where the bridge finds commands
 
     def __init__(self):
@@ -304,10 +304,10 @@ class Live:
 
     def need_bridge(self):
         if not self.game.running():
-            raise Fail('the game is not up: setk live up')
+            raise Fail('%s is not up: setk %s up' % (self.what, self.command))
         self.need_own_world()
         if not (self.bridge_storage() / 'ready.txt').is_file():
-            raise Fail('the bridge is not answering (LT_BRIDGE=0, or the world is still loading): setk live errors')
+            raise Fail('the bridge is not answering (LT_BRIDGE=0, or the world is still loading): setk %s errors' % self.command)
         self.used.touch()
 
     def need_alive(self, doing):
@@ -326,7 +326,7 @@ class Live:
                 return
             self.need_alive('while loading the world')
             time.sleep(.2)
-        raise Fail('the world did not become playable: setk live errors, setk live shot')
+        raise Fail('the world did not become playable: setk %s errors%s' % (self.command, '' if self.command == 'sim' else ', setk live shot'))
 
     def frozen(self, late):
         """Why no answer comes, or nothing: late says that it should have come by now."""
@@ -504,14 +504,14 @@ class Live:
         return faults.find('\n'.join(self.lines()) if text is None else text, self.ctx.cfg('log', 'errors'))
 
     def errors(self, limit=12):
-        return faults.describe(self.faults(), limit)
+        return faults.describe(self.faults(), limit, self.command)
 
     def new_faults(self):
         """The faults logged since this was last asked, so each command reports what broke during it."""
         text, log, end = self.unseen()
         if log:
             self.seen.write_text('%s %d' % (log.name, end))
-        return faults.describe(self.faults(text))
+        return faults.describe(self.faults(text), command=self.command)
 
     def unseen(self):
         """(log text since new_faults last ran, the log, where the text ends)."""

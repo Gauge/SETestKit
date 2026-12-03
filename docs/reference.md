@@ -19,10 +19,11 @@ At the mod's root, paths relative to it. setk init writes one, guessing from the
     [mods]   extra = AddOn=examples/AddOn         local mods loaded beside it
              workshop = 1965654081 2756894170     dependencies, subscribed once
     [live]   scenarios, commands                  other folders than tests/live/scenarios and tests/live/commands
-    [tests]  command = python tools/validate.py   what setk test and setk mutate run
+    [tests]  command = python tools/validate.py   the unit tests, for setk test and setk mutate
 
-## scenarios | live test, keep a test, regression
-tests/live/scenarios/<name>.txt: setk do commands, one per line, # for comments. setk live test [name ...] runs them in one game session and prints failures only. Each starts clean. One that checks nothing fails.
+## scenarios | keep a test, regression, live test, sim test
+tests/live/scenarios/<name>.txt: setk do commands, one per line, # for comments. setk test runs them in the engine (setk test <name>: just that one), setk live test in the game. Prints failures only. Each starts clean. One that checks nothing fails.
+Shots and looks need the game, so setk test leaves those scenarios to setk live test. A comment "# needs the game: <why>" does the same, "# needs the engine: <why>" the opposite.
     save; reload          does it survive a save?
     upgrade               the world so far was made by the published version, from here your code runs
 Check the state before the action as well as after it, or the test cannot fail. Examples: tests/features in the kit.
@@ -42,6 +43,7 @@ Then: setk do "fill 3; expect base/Garage stored=3 within=5". Throw an exception
 It is a session component: for code that runs every tick use MyUpdateOrder.AfterSimulation and override UpdateAfterSimulation.
 
 ## unit tests | offline tests, xunit, test project, SETestKit.props
+For calculations, rules and many cases at once. Whatever needs blocks, players, physics or the terminal: a scenario, which runs the real thing.
 tests/Directory.Build.props imports the kit's testing/SETestKit.props (setk new does it): the real game assemblies on .NET 9, and SETestKit.Testing. Link the mod's code, never copy it:
     <Compile Include="$(SetkModRoot)Source/**/*.cs" LinkBase="Mod" />
     [assembly: CollectionBehavior(DisableTestParallelization = true)]      needed with FakeGame
@@ -61,7 +63,8 @@ Fails a unit test when mod code takes over 3% more instructions than before; a b
 The first run records it in tests/costs.json: commit that. Accept a new cost with SETK_ACCEPT=1.
 
 ## KnownDefect | known bug
-[Fact, KnownDefect("R01", "what is wrong")] passes while the bug exists and fails once it is fixed: then remove the attribute.
+    KnownDefect.Expect("R01", () => Assert.Equal(3, garage.Count));
+The correct behaviour, as an assertion. It passes while the bug exists and fails once it is fixed: then keep only the assertion.
 
 ## looks | screenshot, picture, compare, visual, HUD, rendering
 looks <name> [part] compares the screen with tests/live/scenarios/looks/<name>.png. The first run saves the picture: look at it, then commit it. SETK_ACCEPT=1 accepts a new one. Compare a part, not the whole screen: the sky moves.

@@ -70,7 +70,7 @@ def find(text, own=''):
     return [tuple(f) for f in rest or found.values()]
 
 
-def describe(found, limit=8):
+def describe(found, limit=8, command='live'):
     """Lines to print: the message, how often, and the call path innermost first."""
     out = []
     for message, frames, count, _ in found[:limit]:
@@ -78,5 +78,5 @@ def describe(found, limit=8):
         if frames:
             out.append('  at ' + ' < '.join(frames))
     if len(found) > limit:
-        out.append('+%d more (setk live errors %d)' % (len(found) - limit, len(found)))
+        out.append('+%d more (setk %s errors %d)' % (len(found) - limit, command, len(found)))
     return out

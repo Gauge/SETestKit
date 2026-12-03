@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Runs the game's real engine code without the game: see World.cs. -->
+  <!-- Runs the game's real engine code without the game: see Engine.cs. -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>SETestKit.Testing</RootNamespace>

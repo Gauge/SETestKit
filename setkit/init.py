@@ -107,7 +107,7 @@ def main(argv):
     notes = [root / 'AGENTS.md', root / 'CLAUDE.md']
     told = not any(f.exists() for f in notes)
     if told:
-        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it in the real game with SETestKit: run `setk guide` (or `%s guide`).\n'
+        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with SETestKit: run `setk guide` (or `%s guide`).\n'
                    % (name, Path(os.path.relpath(KIT / 'setk', root)).as_posix()))
         write_text(notes[1], '@AGENTS.md\n')
 
@@ -115,8 +115,8 @@ def main(argv):
     print('  ' + ('MDK2 project %s' % project if project else 'plain mod (no MDK2 project found)'))
     print('  ' + ('workshop %s' % workshop[0] if workshop else 'no workshop id (modinfo.sbmi not found)'))
     print('  ' + ('AGENTS.md and CLAUDE.md point to setk guide' if told else
-                  'add to %s: test in the game with SETestKit, run setk guide' % next(f.name for f in notes if f.exists())))
+                  'add to %s: test with SETestKit, run setk guide' % next(f.name for f in notes if f.exists())))
     if shutil.which('git') and subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', 'setk.ini'], stderr=subprocess.DEVNULL).returncode == 0:
         print('  git ignores setk.ini: add !setk.ini to .gitignore')
-    print('next: setk lint; setk check%s' % ('; setk live test (tests/live/scenarios/loads.txt)' if first else ''))
+    print('next: setk test')
     return 0

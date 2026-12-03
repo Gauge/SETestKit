@@ -48,7 +48,7 @@ light, searchlight, spotlight | grids/camera_light_lcd | What it lights up: view
 LCD, text surface, sprites, screen of a block | grids/camera_light_lcd modding/screens basics/screen | Sprites cannot be read back: view <lcd> from=Backward, then looks.
 ownership, share mode, access | grids/ownership_pcu_paint_groups grids/place | HasPlayerAccess(0) is true for unowned blocks. Owners are identity ids, not Steam ids.
 PCU, block limits | grids/ownership_pcu_paint_groups | Limits per player are not readable, and AddBlock ignores them.
-paint, colour, skin | grids/ownership_pcu_paint_groups | Saturation and value are offsets from -1 to 1. Skins need to be owned and apply later.
+paint, colour, skin | grids/ownership_pcu_paint_groups grids/skins | Saturation and value are offsets from -1 to 1. Skins need to be owned and apply later.
 block group | grids/ownership_pcu_paint_groups | Make them with build group=. No script can add one to a living grid.
 subgrids, grid groups, same construct | grids/connector grids/piston grids/rotor_hinge | Mechanical: pistons, rotors, hinges, wheels. Logical adds connectors.
 upgrade module, refinery upgrade | grids/upgrades_misc resources/upgrades | Must touch an upgrade port, turned the right way.
@@ -108,10 +108,10 @@ GPS | world/gps | Changes need ModifyGps, without UpdateHash first. GetGpsList t
 visual scripting, trigger, campaign, scenario | world/triggers_vs | Scripts of a scenario load only with that scenario's world.
 
 # ---- what a mod adds
-session component | modding/definitions basics/persist | Draw and HandleInput never run on a dedicated server.
-game logic component, block logic | modding/subparts | UpdateOnceBeforeFrame runs a tick after Init.
+session component | modding/definitions basics/persist | Only those in the mod's first script folder run. Draw and HandleInput never run on a dedicated server. SaveData comes after the world was written: change Storage in GetObjectBuilder. An exception in an update or Draw crashes the game.
+game logic component, block logic | modding/subparts | Init gets null for a block, before its name and owner are set: use UpdateOnceBeforeFrame. GetObjectBuilder is never called: save in Storage, from IsSerialized. Not for armour. Runs on projections too, and in the background on clients.
 chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
-chat output, notification, HUD, objective line, mission screen | modding/particles modding/events basics/screen | Text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
+notification, chat output, HUD, objective line, mission screen | modding/shown modding/particles modding/events basics/screen | setk sim: expect world notes~text. Other text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
 network messages, multiplayer, sync, MySync | modding/messages | Test with FakeNetwork (setk how FakeNetwork). In single player messages to the server come back at once and messages to others go nowhere.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/storage | Each mod sees only its own files: look in the world's Storage/<mod>_<script folder>/, or start with a file (setk how setk.ini, copy).
@@ -124,8 +124,8 @@ events, entity added, hooks | modding/events | OnEntityAdd misses what is alread
 definitions, sbc, cube block, item, blueprint, weapon, ammo | modding/definitions basics/items | A broken file is skipped whole and opens a dialog: expect world def.errors=none.
 textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint, then looks.
 subparts, animation, model, emissive | modding/subparts | Emissive colours can only be seen: looks. Subpart matrices reset when the model changes.
-billboards, draw, transparent geometry | basics/screen | Can only be seen: looks.
-keyboard, mouse, input handling | basics/screen | key, click and type reach the game as real input.
+billboards, draw, lines, transparent geometry | modding/shown basics/screen | setk sim counts what was drawn, by material, when it is in front of the camera (view <target>). How it looks: looks.
+keyboard, mouse, input handling | basics/keys basics/screen | key, click and type reach the game as real input.
 sound | | No script can hear it. Test the decision to play offline, and the definition with def.errors.
 particles | modding/particles | Not created when the camera is further away than DistanceMax.
 localisation, translation | modding/localisation | A missing key returns the key itself.

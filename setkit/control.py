@@ -1,4 +1,4 @@
-"""setk do "<command>; <command> ..."    run commands in the running game (setk live up starts it)
+"""setk do "<command>; <command> ..."    run commands in the mod's world: in the engine (setk sim), or in the game when it is up
 setk do -f <file>                      the same, one command per line, # for comments
 setk do help <word>                    explains the commands that match
 

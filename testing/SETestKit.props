@@ -50,13 +50,6 @@
     <Error Text="Space Engineers not found (looked in '$(GameBin)'). Set binarypath in SETestKit/local.ini or the mod's mdk.local.ini, SETK_BIN64, or -p:GameBin=&lt;SpaceEngineers/Bin64&gt;." />
   </Target>
 
-  <!-- These call native code: the engine makes copies of them that do not, which must be found instead. -->
-  <Target Name="SetkNatives" AfterTargets="ResolveAssemblyReferences">
-    <ItemGroup>
-      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'HavokWrapper' Or '%(Filename)' == 'VRage.NativeWrapper' Or '%(Filename)' == 'RecastDetourWrapper'" />
-    </ItemGroup>
-  </Target>
-
   <ItemGroup>
     <!-- The assemblies mod scripts compile against; protobuf-net is the game's own build. -->
     <SetkGameAssembly Include="Sandbox.Common;Sandbox.Game;Sandbox.Graphics;SpaceEngineers.Game;SpaceEngineers.ObjectBuilders;VRage;VRage.Game;VRage.Input;VRage.Library;VRage.Math;VRage.Render;VRage.Scripting;ProtoBuf.Net;ProtoBuf.Net.Core;System.Collections.Immutable" />

@@ -3,9 +3,10 @@
   always   ini parsing; folder links; screenshots; world building from a synthetic save; lint finds each
            planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names;
            taking turns; nothing left in the Mods folder; every command, value and setting has a scenario or a text
-  default  also: the test library's own tests; setk new scaffolds a mod into out/selftest, whose tests, lint and check pass; init reads
-           it back; check catches a whitelist violation; mutate kills a mutant
-  --quick  skip the scaffold (no dotnet builds)
+  default  also: the test library's own tests; every scenario of tests/features in the engine; setk new scaffolds a mod into
+           out/selftest, whose tests, lint, check and scenario pass, and fail when it throws; init reads it back; check catches a
+           whitelist violation; mutate kills a mutant
+  --quick  skip those (no dotnet builds)
   --live   also: setk live test on the scaffold (boots the game; waits for the load gate), then removes
            the scaffold's Mods folder and test world
 Exit 1 on any failure.
@@ -274,6 +275,19 @@ def test_library():
     check(code == 0 and 'Passed!' in out, 'the test library passes its own tests', out[-1500:])
 
 
+def test_engine():
+    print('the engine (setk sim test on tests/features)')
+    features = KIT / 'tests/features'
+    code, out = setk('sim', 'test', cwd=features)
+    done = re.search(r'^(\d+) of (\d+) scenarios passed', out, re.M)
+    check(code == 0 and done and int(done.group(2)) > 100, 'every scenario that needs no picture passes', out)
+    code, out = setk('do', 'status', cwd=features)
+    check(code == 0 and out.startswith('sim=1 '), 'setk do reaches it', out)
+    setk('sim', 'down', cwd=features)
+    code, out = setk('sim', 'status', cwd=features)
+    check('not running' in out, 'down stops it', out)
+
+
 def test_scaffold(work, live):
     print('scaffold (setk new); builds run at low priority')
     mod = work / 'SetkSelftest'
@@ -282,6 +296,14 @@ def test_scaffold(work, live):
     for command in ('test', 'lint', 'check'):
         code, out = setk(command, cwd=mod)
         check(code == 0, command, out)
+
+    core = mod / 'Source/SetkSelftestSession.cs'
+    original = read_text(core)
+    write_text(core, original.replace('Started = true;', 'throw new System.Exception("planted");'))
+    code, out = setk('test', 'loads', cwd=mod)
+    write_text(core, original)
+    check(code and 'planted' in out and 'SetkSelftestSession.LoadData' in out, 'a mod that throws while loading fails, by its own method', out)
+    setk('sim', 'down', cwd=mod)
 
     def keys():
         ini = read_ini(mod / 'setk.ini')
@@ -334,6 +356,7 @@ def main(argv):
     test_knowledge()
     if '--quick' not in argv:
         test_library()
+        test_engine()
         test_scaffold(work, '--live' in argv)
     print('\nselftest: %d passed, %d failed' % (passed, failed))
     return 1 if failed else 0
