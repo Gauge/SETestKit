@@ -103,7 +103,7 @@ def main(live, names):
                 failed.append(file.stem)
                 print('\n'.join(lines), flush=True)
     finally:
-        if not was_up:
+        if not was_up and not isinstance(live, sim.Sim):
             live.stop()
         write_text(live.ctx.state / 'scenarios.txt', '\n'.join(record) + '\n')
     if left:

@@ -44,7 +44,7 @@ namespace SETestKit.Testing
         static bool Play(string world)
         {
             double minutes;
-            TimeSpan idle = TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 30);
+            TimeSpan idle = TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 10);
             string input = Path.Combine(data, "input.txt");
             answer = Path.Combine(storage, "ready.txt");
             reload = false;
@@ -61,7 +61,7 @@ namespace SETestKit.Testing
                     return true;
                 if (answer == null)
                 {
-                    Thread.Sleep(2);
+                    Thread.Sleep(DateTime.UtcNow - used < TimeSpan.FromSeconds(5) ? 2 : 50);
                     continue;
                 }
                 Finish();

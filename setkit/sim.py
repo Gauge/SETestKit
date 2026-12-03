@@ -8,7 +8,7 @@ talks to the real game instead. Each mod has its own: several can run at once, b
 What it cannot do: pictures and sound. Scenarios with shot or looks, or that say "# needs the game", are left to
 setk live test.
 
-SIM_IDLE (30): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
+SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
 """
 import hashlib
 import os

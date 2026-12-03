@@ -1,12 +1,11 @@
-"""setk test [args]                                 run the mod's tests ([tests] command in setk.ini): the result, or what failed
-setk mutate <file> <find> <replace> [-- <command>]
+"""setk mutate <file> <find> <replace> [-- <command>]
 
 A mutation check: does the test suite notice when this code is wrong? Replaces the first exact
 occurrence of <find> in <file> with <replace> (plain text; it must occur), runs the tests, and ALWAYS
 puts the file back, even on Ctrl-C. Reports KILLED (a test failed: good) or SURVIVED (every test still
 passed: the behaviour is untested). A mutant the compiler rejects counts as killed, and says so.
 
-The tests are [tests] command in setk.ini, run from the mod root. Exit status: 0 killed, 1 survived,
+The tests are the mod's unit tests ([tests] command in setk.ini) and its scenarios in the engine (setk sim). Exit status: 0 killed, 1 survived,
 2 usage or setup error.
 """
 import re
@@ -14,45 +13,12 @@ import shutil
 import signal
 from pathlib import Path
 
-from .common import Context, Fail, run_configured, write_text
-
-
-# What build and test tools say whatever happens.
-CHATTER = re.compile(r'\s*($|Determining projects|All projects are|Restored |Test run for|VSTest version|Microsoft \(R\)|Copyright|Starting test'
-                     r'|A total of|Results File|WARNING: Overwriting|\S+ -> \S+$|Build succeeded|Time Elapsed|\d+ Warning\(s\)|\d+ Error\(s\))')
-SHOWN = 60
-
-
-def command(ctx):
-    found = ctx.cfg('tests', 'command')
-    if not found:
-        raise Fail('setk.ini has no [tests] command')
-    return found
-
-
-def run(cmd, cwd):
-    code, output = run_configured(cmd, cwd)
-    if code in (126, 127, 9009):  # the shell could not run it: not a verdict on the tests
-        raise Fail('could not run: %s\n%s' % (cmd, output.strip()))
-    return code, output
+from .common import Context, Fail
+from .tests import command, run
 
 
 def interrupt(*_):
     raise KeyboardInterrupt
-
-
-def test(argv):
-    ctx = Context().need_mod()
-    code, output = run(' '.join([command(ctx)] + argv), ctx.root)
-    log = ctx.state / 'test.log'
-    write_text(log, output)
-    lines = list(dict.fromkeys(line.rstrip() for line in output.splitlines() if not CHATTER.match(line)))
-    nothing = re.search(r'No test (matches|is available)', output) and not re.search(r'Passed: +[1-9]', output)
-    if code or nothing:  # dotnet test calls it a success when no test ran
-        print('\n'.join(lines[:SHOWN] + (['+%d more lines: %s' % (len(lines) - SHOWN, log)] if len(lines) > SHOWN else [])))
-    else:
-        print(lines[-1] if lines else 'passed')
-    return 1 if code or nothing else 0
 
 
 def main(argv):
