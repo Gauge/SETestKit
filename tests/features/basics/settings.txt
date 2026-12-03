@@ -1,0 +1,6 @@
+set world GameMode=Creative
+expect world creative=true
+set world GameMode=Survival RefinerySpeedMultiplier=7
+expect world creative=false RefinerySpeedMultiplier=7
+set world GameMode=Creative RefinerySpeedMultiplier=1 var:setk=yes
+expect world creative=true var:setk=yes

@@ -1,0 +1,27 @@
+set world WeatherSystem=true WeatherLightingDamage=true
+expect world weather=Clear WeatherLightingDamage=true
+set world weather=FogHeavy
+until world weather=FogHeavy within=5
+expect world weather.intensity>0 within=5
+expect world weather.wind>=0 weather.solar>=0 weather.temp>=0 weather.o2>=0
+set world weather=clear
+until world weather=Clear within=5
+build zap LargeBlockArmorBlock
+expect zap/LargeBlockArmorBlock[0] integrity=100
+lightning zap damage=500
+expect zap/LargeBlockArmorBlock[0] integrity<100 within=3
+set world daylength=60
+expect world daylength=60
+set world time=day
+expect world dark=false
+set world time=night
+expect world dark=true
+set world time=12
+expect world time>=11 time<=13
+expect world sun!=none
+set world time=0
+expect world time<=1
+build sky LargeBlockArmorBlock at=space
+expect world temp>=0 air>=0 wind>=0 o2>=0
+expect sky underground=false
+set world time=day daylength=7200 WeatherLightingDamage=false

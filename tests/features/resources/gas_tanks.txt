@@ -1,0 +1,19 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build g LargeBlockConveyor@0,0,0 LargeBlockConveyor@1,0,0 LargeBlockConveyor@2,0,0 OxygenGenerator/@0,1,0 LargeHydrogenTankSmall@1,1,0 OxygenTank/@2,1,0 LargeBlockBatteryBlock@0,0,1 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@2,-1,0 LargeBlockArmorBlock@0,-1,1 noplate
+set g/Hydrogen fill=0
+set g/OxygenTank fill=0
+expect g/Hydrogen fill=0
+expect g/OxygenTank fill=0
+# Add partial oxygen bottle and ice; enable Auto-Refill so generator refills the bottle
+set g/OxygenGenerator Auto-Refill=true bottle:OxygenBottle=10 item:Ore/Ice=500 power.mult=2
+expect g/OxygenGenerator bottle:OxygenBottle=10 power.mult=2
+until g/Hydrogen fill>0 within=10
+expect g/OxygenTank fill>0 within=10
+until g/OxygenGenerator bottle:OxygenBottle>50 within=10
+expect g/OxygenGenerator item:Ore/Ice<500
+# Also test bottle refill directly on an OxygenTank and Stockpile mode
+set g/OxygenTank Auto-Refill=true bottle:OxygenBottle=10
+until g/OxygenTank bottle:OxygenBottle>50 within=10
+set g/Hydrogen Stockpile=true
+expect g/Hydrogen Stockpile=true

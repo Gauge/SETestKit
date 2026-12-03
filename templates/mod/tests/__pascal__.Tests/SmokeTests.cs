@@ -28,6 +28,17 @@ namespace {{pascal}}.Tests
         }
 
         [Fact]
+        public void It_loads_on_the_server_and_for_a_player()
+        {
+            using var net = new FakeNetwork();  // add net.Deliver() once the mod sends messages
+            foreach (var machine in new[] { net.Server, net.Join() })
+            {
+                machine.Do(() => new {{pascal}}Session().LoadData());
+                Assert.True(machine.Get(() => {{pascal}}Session.Instance.Started));
+            }
+        }
+
+        [Fact]
         public void The_mod_ships_its_metadata()
         {
             Assert.True(File.Exists(ModPaths.Content("metadata.mod")));

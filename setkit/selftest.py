@@ -1,8 +1,8 @@
 """setk selftest [--quick] [--live]: the kit's own tests.
 
   always   ini parsing; folder links; screenshots; world building from a synthetic save; lint finds each
-           planted mistake in a broken mod and nothing else
-  default  also: setk new scaffolds a mod into out/selftest, whose tests, lint and check pass; init reads
+           planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names
+  default  also: the test library's own tests; setk new scaffolds a mod into out/selftest, whose tests, lint and check pass; init reads
            it back; check catches a whitelist violation; mutate kills a mutant
   --quick  skip the scaffold (no dotnet builds)
   --live   also: setk live e2e on the scaffold (boots the game; waits for the load gate), then removes
@@ -15,9 +15,10 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
-from . import png, world
-from .common import KIT, Context, is_link, link_folder, load_average, read_ini, read_text, remove, run_configured, write_text
+from . import control, faults, png, scenarios, screen, world
+from .common import KIT, Context, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -114,6 +115,9 @@ def test_basics(work):
     pixels = zlib.decompress(data[data.index(b'IDAT') + 4:data.index(b'IEND') - 8])
     check(size[:2] == (2, 1) and pixels == b'\0' + bytes([20, 30, 40] * 2), 'screenshots: shrunk and written as PNG', pixels)
     check(png.load(work / 'a.png') == size, 'screenshots: read back')
+    frame = (4, 2, bytes(range(24)))
+    check(screen.part(frame, '25%,50%,50%,50%') == screen.part(frame, '1,1,2,1') == (2, 1, bytes(range(15, 21))), 'screenshots: a part')
+    check(screen.changed((2, 1, bytes(6)), (2, 1, bytes([0, 0, 0, 0, 99, 0]))) == 50, 'screenshots: compared')
 
 
 def test_world(work):
@@ -163,6 +167,45 @@ def test_lint(work):
     check('subtype "Box"' not in out, 'a defined subtype is not reported')
     check('BOX.mwm' not in out, 'asset paths ignore case, as the game does')
     check(out.count('ERROR ') == 7 and out.count('WARN ') == 3, 'exactly the 7 errors and 3 warnings planted', out)
+
+
+LOG = """2026-12-02 10:00:00.100 - Thread:   1 ->  Loading
+2026-12-02 10:00:01.100 - Thread:   1 ->  Exception: System.NullReferenceException: Object reference 7
+   at Sandbox.Game.World.MySession.Update()
+   at MyMod.Core.Tick()
+2026-12-02 10:00:02.100 - Thread:   1 ->  Exception: System.NullReferenceException: Object reference 8
+   at Sandbox.Game.World.MySession.Update()
+   at MyMod.Core.Tick()
+2026-12-02 10:00:03.100 - Thread:   1 ->  a plain line
+"""
+
+
+def test_control(work):
+    print('control')
+    check(control.split('build a "B; C" ; expect a x=1;;') == ['build a "B; C"', 'expect a x=1'], 'commands split on ; outside quotes')
+    verbs = {verb for verb, _, _ in control.commands()}
+    check({'build', 'set', 'expect', 'until', 'reload'} <= verbs, "help finds the bridge's commands", sorted(v for v in verbs if v))
+    results = [('pass', 1, ''), ('fail', 2, 'charge is 3'), ('say', 3, '42')]
+    check(control.report(results, True) == ['FAIL line 2: charge is 3', '42', '1 passed, 1 failed'], 'prints answers and failures only',
+          control.report(results, True))
+    check(control.Control.patience(['until a working=true within=5', 'wait 10']) == 75, 'waits three times the game time asked for, and 30 s')
+
+    found = faults.find(LOG)
+    check(len(found) == 1 and found[0][1:3] == (['MyMod.Core.Tick'], 2), "faults: one per problem, with the mod's own method", found)
+    check(faults.find(LOG[:60]) == [], 'faults: none in a clean log')
+
+    for name in ('a/one.txt', 'a/two.txt', 'b/three.txt', 'out/report.txt'):
+        write_text(work / 'scenarios' / name, 'expect player exists=true')
+    live = SimpleNamespace(ctx=SimpleNamespace(path=lambda p: work / 'scenarios', cfg=lambda *a: '.', state=work / 'scenarios/out'))
+    names = lambda *wanted: [f.stem for f in scenarios.find(live, wanted)]
+    check(names() == ['one', 'two', 'three'], 'scenarios: all but its own report', names())
+    check(names('a') == ['one', 'two'] and names('three') == ['three'], 'scenarios: by folder or by name')
+
+
+def test_library():
+    print('test library (dotnet)')
+    code, out = heavy(['dotnet', 'test', str(KIT / 'testing/SETestKit.Testing.Tests'), '-m:1', '-nr:false', '--nologo', '-v', 'q'])
+    check(code == 0 and 'Passed!' in out, 'the test library passes its own tests', out[-1500:])
 
 
 def test_scaffold(work, live):
@@ -220,7 +263,9 @@ def main(argv):
     test_basics(work)
     test_world(work)
     test_lint(work)
+    test_control(work)
     if '--quick' not in argv:
+        test_library()
         test_scaffold(work, '--live' in argv)
     print('\nselftest: %d passed, %d failed' % (passed, failed))
     return 1 if failed else 0

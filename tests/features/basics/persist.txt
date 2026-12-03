@@ -1,0 +1,7 @@
+build p LargeBlockBatteryBlock
+set p/Battery data=kept
+save
+set p/Battery data=lost
+expect p/Battery data=lost
+reload
+expect p/Battery data=kept

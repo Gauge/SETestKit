@@ -74,6 +74,8 @@ def main(argv):
     project = ctx.cfg('mod', 'project')
     scripts, _ = ctx.scripts_and_content()
     probe, inject = ctx.cfg_path('probe', 'dir'), ctx.cfg('probe', 'mode', 'inject') != 'mod'
+    commands = ctx.path(ctx.cfg('live', 'commands', 'tests/live/commands'))
+    command_sources = [commands / '*.cs', KIT / 'probe' / 'ModCommands.cs'] if list(commands.glob('*.cs')) else []
     probe_sources = []
     if probe:
         if not (probe / 'Data' / 'Scripts').is_dir():
@@ -82,15 +84,17 @@ def main(argv):
 
     if project:
         check.report(project + ' (MDK2)', *dotnet_build(ctx.path(project), '-p:MdkBuildConfiguration=NoPackage', cwd=ctx.root))
-        if probe and inject:
-            check.generated('mod-with-probe', [scripts / '**' / '*.cs'] + probe_sources, scripts)
+        added = (probe_sources if inject else []) + command_sources
+        if added:
+            check.generated('mod-with-tests', [scripts / '**' / '*.cs'] + added, scripts)
     else:
         folders = sorted(d for d in scripts.iterdir() if d.is_dir()) if scripts.is_dir() else []
         if not folders:
             print('INFO no script folders under %s' % scripts)
         for d in folders:
             with_probe = probe and inject and (probe / 'Data' / 'Scripts' / d.name).is_dir()
-            check.generated('scripts-' + d.name, [d / '**' / '*.cs'] + (probe_sources if with_probe else []), scripts)
+            check.generated('scripts-' + d.name, [d / '**' / '*.cs'] + (probe_sources if with_probe else [])
+                            + (command_sources if d == folders[0] else []), scripts)
         if list(scripts.glob('*.cs')):
             print('FAIL .cs files directly in %s: the game ignores them (they must be in a folder)' % scripts)
             check.failed = True

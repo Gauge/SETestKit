@@ -1,0 +1,8 @@
+char player equip WelderItem
+expect player tool~Welder
+char player equip AutomaticRifleItem
+expect player tool~Rifle
+set player item:AmmoMagazine/AutomaticRifleGun_Mag_20rd=2
+expect player ammo>=0
+char player shoot ticks=5
+char player stop

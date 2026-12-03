@@ -1,0 +1,4 @@
+build d LargeBlockArmorBlock
+expect d/LargeBlockArmorBlock[0] integrity=100
+damage d/LargeBlockArmorBlock[0] 500
+expect d/LargeBlockArmorBlock[0] integrity<100

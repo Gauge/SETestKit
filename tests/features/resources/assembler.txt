@@ -1,0 +1,18 @@
+set world GameMode=Survival AssemblerSpeedMultiplier=5 AssemblerEfficiencyMultiplier=1 EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build as LargeAssembler LargeBlockBatteryBlock
+until as/Battery working=true within=5
+expect as/Assembler queue=empty queue.count=0 producing=false
+set as/Assembler inv:0.Ingot/Iron=200
+queue as/Assembler SteelPlate 3
+expect as/Assembler queue~SteelPlate queue.count=1
+until as/Assembler inv:1.Component/SteelPlate>=3 within=15
+expect as/Assembler queue=empty
+# Disassembly, coop, repeat and queue clear
+set as/Assembler assembler.mode=Disassembly coop=true repeat=true
+expect as/Assembler assembler.mode=Disassembly coop=true repeat=true
+set as/Assembler assembler.mode=Assembly coop=false repeat=false
+queue as/Assembler SteelPlate 10
+expect as/Assembler queue.count=1
+queue as/Assembler clear
+expect as/Assembler queue=empty queue.count=0

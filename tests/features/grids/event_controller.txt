@@ -1,0 +1,10 @@
+# Event controller monitors battery charge and fires toolbar slot when threshold is crossed
+build g LargeBlockBatteryBlock@0,0,0 EventControllerLarge@1,0,0 SmallLight@2,0,0 at=space station noplate
+until g/Event working=true within=5
+set g/Light enabled=false
+set g/Event AvailableEvents=4 Condition=1 Threshold=50
+set g/Event monitor=g/Battery
+toolbar g/Event set 0 g/Light OnOff_On
+expect g/Light enabled=false
+set g/Battery charge=20
+until g/Light enabled=true within=5

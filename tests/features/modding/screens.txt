@@ -1,0 +1,21 @@
+# LCD surfaces, multi-screen providers, TextSurfaceScripts, images, sprites, and GeneratedTextures
+build lcdg LargeLCDPanel LargeBlockBatteryBlock
+until lcdg/LCD working=true within=5
+expect lcdg/LCD screen.count=1 screen.text="" screen.script=none
+
+set lcdg/LCD screen.text=HelloLCD
+expect lcdg/LCD screen.text=HelloLCD screen.content=TEXT_AND_IMAGE
+
+expect lcdg/LCD screen.scripts~TSS_ClockDigital
+set lcdg/LCD screen.script=TSS_ClockDigital
+expect lcdg/LCD screen.content=SCRIPT screen.script=TSS_ClockDigital
+
+set lcdg/LCD screen.image=Cross
+expect lcdg/LCD screen.image=Cross screen.content=TEXT_AND_IMAGE
+expect lcdg/LCD screen.sprites~Cross
+expect world screen.gentex=true
+
+build ck LargeBlockCockpitSeat LargeBlockBatteryBlock
+expect ck/Cockpit screen.count>1 screen.text:1=""
+set ck/Cockpit screen.text:1=CockpitTwo
+expect ck/Cockpit screen.text:1=CockpitTwo screen.text:0=""

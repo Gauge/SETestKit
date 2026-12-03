@@ -1,0 +1,18 @@
+# Models, subparts, subpart animation tracking, paint color, ownership change, and gamelogic
+build mg LargeBlockSlideDoor LargeBlockBatteryBlock
+until mg/Door working=true within=5
+
+expect mg/Door model~SlideDoor subparts~DoorLeft
+expect mg/Door status=Closed subpart:DoorLeft=-1.209,0,-1.051
+press mg/Door Open_On
+until mg/Door status=Open within=5
+expect mg/Door subpart:DoorLeft!=-1.209,0,-1.051
+
+expect mg/Battery color!=0.5,0.2,0.1
+set mg/Battery color=0.5,0.2,0.1
+expect mg/Battery color=0.5,0.2,0.1
+
+expect mg/Battery owner!=0
+set mg/Battery owner=0
+expect mg/Battery owner=0
+expect mg/Door gamelogic!=none

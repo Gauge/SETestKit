@@ -1,0 +1,8 @@
+# Particle effect observation, HUD objective line, and campaign state
+expect world campaign=none hud.objective=hidden
+build pg LargeBlockArmorBlock
+view pg
+expect world particles.count=0
+explode pg radius=5
+expect world particles.count>0 within=2
+view player

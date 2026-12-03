@@ -41,7 +41,7 @@ class Game:
         """The game's command line. LIVE_PULSAR=1 goes through Pulsar and its plugins, as Steam's own
         launch does when Pulsar is installed; the default starts the game bare, for a quicker boot."""
         exe = str(self.bin64 / 'SpaceEngineers.exe')
-        full = [] if self.low else ['-useallavailablecores']
+        full = ['-skipintro'] + ([] if self.low else ['-useallavailablecores'])
         if env('LIVE_PULSAR', '0') != '0' and (self.bin64.parent / 'Pulsar' / 'Legacy.exe').is_file():
             return [os.path.join('..', 'Pulsar', 'Legacy.exe'), exe] + full
         return [exe] + full

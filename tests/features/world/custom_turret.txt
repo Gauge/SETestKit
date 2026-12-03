@@ -1,0 +1,13 @@
+spawn rig Container_MK-2 at=here station
+expect rig/TurretControlBlock exists=true
+expect rig/TurretControlBlock ctc.azimuth=none ctc.elevation=none ctc.camera=none
+set rig/TurretControlBlock targeting=Weapons
+expect rig/TurretControlBlock targeting=Weapons
+set rig/TurretControlBlock ctc.tools=rig/InteriorLight[0]
+expect rig/TurretControlBlock ctc.tools!=none
+build tgt LargeBlockArmorBlock at=rig+0,4,-20
+set tgt owner=pirate
+set rig/TurretControlBlock target=tgt
+expect rig/TurretControlBlock hastarget=true within=5
+set rig/TurretControlBlock target=none ctc.tools=clear
+expect rig/TurretControlBlock ctc.tools=none

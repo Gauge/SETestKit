@@ -1,0 +1,10 @@
+# Jump drive charges and jumps a dynamic ship in space to a distant target
+build g LargeBlockBatteryBlock@0,0,0 LargeJumpDrive@1,0,0 charge=100 at=space ship noplate
+until g/JumpDrive working=true within=5
+expect g/JumpDrive status=Ready charge=100
+set g/JumpDrive charge=50
+expect g/JumpDrive charge=50 status=Charging
+set g/JumpDrive charge=100
+until g/JumpDrive status=Ready within=3
+gridop g jump g+0,0,-6000 delay=0
+expect g/JumpDrive charge<100 within=3

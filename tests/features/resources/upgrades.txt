@@ -1,0 +1,9 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build up LargeAssembler@0,0,0 LargeProductivityModule@-1,0,0 LargeEnergyModule@1,0,0 LargeBlockBatteryBlock@0,0,2 LargeBlockArmorBlock@-1,-1,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@-1,-1,1 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@1,-1,1 LargeBlockArmorBlock@0,-1,2 noplate
+# Productivity at -1,0,0 already faces +X into Assembler; turn Energy at +1,0,0 so its +X port faces -X into Assembler
+turn up/Energy Backward Up
+until up/Battery working=true within=5
+until up/Assembler upgrade:Productivity>0 upgrade:PowerEfficiency>1 within=10
+expect up/Productivity upgrades~connections=1
+expect up/Assembler upgrades~Productivity

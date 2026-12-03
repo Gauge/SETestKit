@@ -39,6 +39,8 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- Code is compiled once, not again while it runs, so that Cost counts the same in every run. -->
+    <TieredCompilation>false</TieredCompilation>
     <!-- net472 game assemblies from net9 on purpose; xUnit1013: a public method that lost its [Fact] never runs -->
     <NoWarn>$(NoWarn);MSB3277;NU1701;CS1591</NoWarn>
     <WarningsAsErrors>$(WarningsAsErrors);xUnit1013</WarningsAsErrors>

@@ -1,0 +1,22 @@
+build cryo LargeBlockBatteryBlock LargeBlockCryoChamber
+until cryo/LargeBlockCryoChamber working=true within=5
+expect cryo/LargeBlockCryoChamber seated=none
+expect player seat=none
+set cryo/LargeBlockCryoChamber seated=player
+expect cryo/LargeBlockCryoChamber seated!=none
+expect player seat~Cryo
+set cryo/LargeBlockCryoChamber seated=none
+expect cryo/LargeBlockCryoChamber seated=none
+expect player seat=none
+remove cryo
+set world GameMode=Survival AutoHealing=false
+build med LargeBlockBatteryBlock LargeMedicalRoom
+until med/LargeMedicalRoom working=true within=5
+set player health=40 energy=0.3
+expect player health<=41 energy<=0.35
+move player med+0,1,2
+char player use med/LargeMedicalRoom ticks=140
+expect player health>50 within=3
+expect player energy>0.35 within=3
+set player health=100 energy=1
+set world AutoHealing=true GameMode=Creative

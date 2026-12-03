@@ -1,0 +1,9 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0 EnableSunRotation=true daylength=24
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+set world time=12
+build s LargeBlockSolarPanel
+until s/Solar solar.occluded=false res.maxout:e>0 within=15
+expect s/Solar working=true
+set world time=0
+until s/Solar solar.occluded=true res.maxout:e=0 within=15
+set world daylength=120

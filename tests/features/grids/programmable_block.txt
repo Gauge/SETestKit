@@ -1,0 +1,12 @@
+# Programmable block compiles script, runs with argument, writes Echo and Storage, and controls blocks
+set world EnableIngameScripts=true
+build g LargeBlockBatteryBlock@0,0,0 LargeProgrammableBlock@1,0,0 SmallLight@2,0,0 at=space station noplate
+until g/Programmable working=true within=5
+set g/Light enabled=false
+set g/Programmable pb.code="public void Main(string arg){ Storage = arg; Echo(arg); var l = new List<IMyInteriorLight>(); GridTerminalSystem.GetBlocksOfType(l); if (l.Count > 0) l[0].Enabled = true; }"
+expect g/Programmable pb.errors=false
+expect g/Light enabled=false
+invoke g/Programmable hello
+expect g/Programmable detail~hello pb.storage=hello
+expect g/Light enabled=true
+set world EnableIngameScripts=false

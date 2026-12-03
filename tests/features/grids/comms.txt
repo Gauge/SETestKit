@@ -1,0 +1,21 @@
+# Radio antenna, beacon, broadcast controller, laser antenna link, and transponder signal
+build a LargeBlockBatteryBlock@0,0,0 LargeBlockRadioAntenna@1,0,0 LargeBlockBeacon@2,0,0 LargeBlockBroadcastController@3,0,0 LargeBlockLaserAntenna@0,1,0:Forward,Up LargeBlockTransponder@4,0,0 at=space station noplate
+build b LargeBlockBatteryBlock@0,0,0 LargeBlockRadioAntenna@1,0,0 LargeBlockLaserAntenna@0,1,0:Backward,Up LargeBlockTransponder@3,0,0 SmallLight@2,0,0 at=a+0,0,-40 station noplate
+until a/LargeBlockRadioAntenna working=true within=5
+until b/LargeBlockRadioAntenna working=true within=5
+until a/Transponder working=true within=5
+until b/Transponder working=true within=5
+expect a/LargeBlockRadioAntenna status=Broadcasting
+set a/Beacon Radius=2000
+expect a/Beacon Radius=2000
+invoke a/Broadcast ping
+set a/Transponder channel=1
+set b/Transponder channel=1
+set b/Light enabled=false
+toolbar b/Transponder set 0 b/Light OnOff_On
+wait 2s
+invoke a/Transponder 1
+until b/Light enabled=true within=5
+invoke a/Laser b/Laser
+invoke b/Laser a/Laser
+until a/Laser status=Connected within=15

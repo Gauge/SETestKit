@@ -1,0 +1,11 @@
+expect a exists=false
+build a LargeBlockBatteryBlock*2
+until a/Battery working=true within=5
+expect a/Battery count=2 enabled=true
+set a/Battery[1] enabled=false
+expect a/Battery[0] enabled=true
+expect a/Battery[1] enabled=false working=false within=2
+press a/Battery[1] OnOff_On
+expect a/Battery[1] enabled=true
+remove a
+expect a exists=false within=2

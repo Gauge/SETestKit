@@ -1,0 +1,7 @@
+set world GameMode=Survival BlocksInventorySizeMultiplier=1 EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build iv LargeRefinery LargeBlockBatteryBlock
+expect iv/Refinery inv:0.volume=0 inv:1.volume=0 inv:0.mass=0
+set iv/Refinery inv:0.Ore/Iron=200 inv:1.Ingot/Iron=50
+expect iv/Refinery inv:0.Ore/Iron=200 inv:1.Ingot/Iron=50 inv:0.volume>0 inv:1.volume>0 inv:0.mass>0
+expect iv/Refinery inv:0.items~Ore/Iron inv:1.items~Ingot/Iron

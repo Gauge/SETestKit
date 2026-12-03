@@ -1,0 +1,18 @@
+summon spawngroup sg1 Military1 at=space
+expect sg1 exists=true blocks>0
+remove sg1
+build dr LargeBlockBatteryBlock LargeBlockRemoteControl LargeBlockGyro at=space ship
+until dr/LargeBlockRemoteControl working=true within=5
+expect dr drone=none
+set dr drone=DefaultDirect
+expect dr drone~MyDroneAI within=3
+remove dr
+build npcg LargeBlockBatteryBlock at=space
+set npcg owner=pirate
+expect npcg claim=-1
+set npcg claim=on
+expect npcg claim>0 within=5
+set npcg claim=6000
+expect npcg claim<7150 within=5
+set npcg claim=off
+expect npcg claim=-1 within=5

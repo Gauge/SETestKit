@@ -55,7 +55,7 @@ def main(argv):
         ok('Steam', 'running: the game signs in as you; LastSession.sbl is swapped and restored' if running.steam_running()
            else 'not running: the game plays as the offline user')
     load, gate = load_average(), float(os.environ.get('SETK_MAX_LOAD', '40'))
-    (ok if load < gate or not gate else warn)('load', '%.1f (setk live waits above %g)' % (load, gate))
+    ok('load', '%.1f (a full-size game, LIVE_LOW=0, waits above %g)' % (load, gate))
 
     print('\n' + ('something is missing (MISS above)' if counts['MISS'] else 'ready, with warnings' if counts['warn'] else 'ready'))
     return 1 if counts['MISS'] else 0

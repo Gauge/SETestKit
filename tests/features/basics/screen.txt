@@ -1,0 +1,12 @@
+# The keyboard, and what the screen shows.
+expect world ui.screen=none
+key i
+until world ui.screen=MyGuiScreenTerminal within=5
+key Escape
+until world ui.screen=none within=5
+build lcd LargeLCDPanel LargeBlockBatteryBlock at=space noplate
+until lcd/LCD working=true within=10
+set lcd/LCD screen.text="Cargo 42%" FontSize=3
+view lcd/LCD from=Backward dist=3
+wait 2
+looks lcd 28%,15%,44%,40%

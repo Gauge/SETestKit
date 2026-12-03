@@ -1,0 +1,10 @@
+set world events:trigger=on
+expect world events.count:trigger=0
+build runner LargeBlockBatteryBlock at=player+0,20,-15
+trigger add zone1 at=player+0,0,-30 radius=12
+move runner player+0,0,-30
+expect world events.count:trigger>=1 within=3
+expect world events:trigger~zone1
+trigger remove zone1
+set world events:trigger=off
+expect world match!=invalid

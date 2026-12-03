@@ -1,0 +1,4 @@
+build c LargeBlockSmallContainer
+expect c/Container item:Ingot/Iron=0
+set c/Container item:Ingot/Iron=250
+expect c/Container item:Ingot/Iron=250 volume>0

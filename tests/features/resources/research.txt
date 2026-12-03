@@ -1,0 +1,10 @@
+set world GameMode=Survival EnableResearch=true EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+research clear
+expect player research:LargeRefinery=false
+research unlock LargeRefinery
+expect player research:LargeRefinery=true research~LargeRefinery
+research lock LargeRefinery
+expect player research:LargeRefinery=false
+research whitelist false
+set world EnableResearch=false

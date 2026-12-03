@@ -1,0 +1,14 @@
+# Wheel suspension spawns wheels, steers, and propels a rover on a gravity-assisted deck in space
+set world AllowGravityDrives=true
+build road LargeBlockArmorBlock*10@-4,0,-4 LargeBlockArmorBlock*10@-4,0,-3 LargeBlockArmorBlock*10@-4,0,-2 LargeBlockArmorBlock*10@-4,0,-1 LargeBlockArmorBlock*10@-4,0,0 LargeBlockArmorBlock*10@-4,0,1 LargeBlockArmorBlock*10@-4,0,2 LargeBlockArmorBlock*10@-4,0,3 LargeBlockArmorBlock*10@-4,0,4 LargeBlockBatteryBlock@0,-1,0 GravityGenerator/@1,-1,0 at=space station noplate
+until road/Gravity working=true within=5
+build rover LargeBlockArmorBlock@0,0,0 LargeBlockArmorBlock@0,0,1 LargeBlockArmorBlock@0,0,2 LargeBlockBatteryBlock@0,1,1 VirtualMassLarge@0,1,2 LargeBlockCockpit@0,1,0 Suspension1x1@-1,0,0:Left,Up Suspension1x1@1,0,0:Right,Up Suspension1x1@-1,0,2:Left,Up Suspension1x1@1,0,2:Right,Up at=road+0,4,0 ship noplate
+until rover/Battery working=true within=5
+expect rover/Wheel attached=true
+set rover/Cockpit HandBrake=false
+set rover/Wheel steer=0.5
+until rover/Wheel[0] angle!=0 within=5
+set rover/Wheel steer=0 propulsion=0.5
+until rover speed>1 within=10
+set rover/Wheel propulsion=0
+set world AllowGravityDrives=false

@@ -1,0 +1,39 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+# Store block offers, orders and custom gas listings
+build st StoreBlock LargeBlockBatteryBlock
+until st/Battery working=true within=5
+expect st/Store store.items=0
+store st/Store offer Ingot/Iron 50 10
+store st/Store order Ore/Iron 100 5
+store st/Store offer oxygen 1000 2
+expect st/Store store.items=3 store.list~Ingot/Iron
+store st/Store clear
+expect st/Store store.items=0
+# Vending machine purchase on local client (owned by NPC faction so buyer balance drops)
+faction create VND "Vendors" npc
+build vm VendingMachine LargeBlockBatteryBlock
+until vm/Battery working=true within=5
+set vm owner=VND,All
+set vm/Vending item:ConsumableItem/ClangCola=5
+store vm/Vending offer ConsumableItem/ClangCola 5 100
+set player balance=5000 item:ConsumableItem/ClangCola=0
+expect player balance=5000 item:ConsumableItem/ClangCola=0 within=5
+store vm/Vending next
+store vm/Vending buy
+expect player item:ConsumableItem/ClangCola>=1 balance<5000 within=5
+faction remove VND
+# Contracts lifecycle: create, accept, finish, and fail
+build ct ContractBlock LargeBlockBatteryBlock
+until ct/Battery working=true within=5
+expect ct/Contract contracts=0
+contract ct/Contract add custom reward=500 collateral=0 minutes=10
+expect ct/Contract contracts>=1
+contract accept last
+expect world contract:last=Active contracts.active>=1
+contract finish last
+expect world contract:last=Finished
+contract ct/Contract add custom reward=100 collateral=0 minutes=10
+contract accept last
+contract fail last
+expect world contract:last=Failed

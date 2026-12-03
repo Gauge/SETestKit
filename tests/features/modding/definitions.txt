@@ -1,0 +1,24 @@
+# Definition fields the game does not export, load errors, mods and DLCs
+expect world def.errors=none
+expect world dlcs~DecorativeBlocks
+expect world mods.detail~SETestKitBridge
+
+# Non-exported component, block, weapon, ammo, voxel, LCD and planet definition fields
+expect def:Component/SteelPlate Mass=20
+expect def:Component/Construction Mass=8
+expect def:Component/SteelPlate Volume>0 MaxIntegrity>0
+expect def:BatteryBlock/LargeBlockBatteryBlock MaxStoredPower=3
+expect def:BatteryBlock/SmallBlockBatteryBlock MaxStoredPower=1
+expect def:BatteryBlock/LargeBlockBatteryBlock DLCs=none
+expect def:BatteryBlock/LargeBlockBatteryBlockWarfare2 DLCs~Warfare2
+expect def:Thrust/LargeBlockLargeThrust ForceMagnitude>0
+expect def:OxygenTank/LargeHydrogenTank Capacity>0
+expect def:WeaponDefinition/AutomaticRifleGun ReloadTime>0
+expect def:AmmoDefinition/SmallCaliber DesiredSpeed>0 MaxTrajectory>0
+expect def:VoxelMaterialDefinition/Stone_01 CanBeHarvested=true
+expect def:LCDTextureDefinition/Offline Selectable=true
+expect def:PlanetGeneratorDefinition/EarthLike SurfaceGravity>0 HasAtmosphere=true
+
+# Typed def: and custom info on a built block
+build df LargeBlockBatteryBlock
+expect df/Battery def:MaxStoredPower=3 def:MaxPowerOutput=12 def:PCU=15 def:CubeSize=Large def:Components~PowerCell detail~Stored

@@ -1,0 +1,14 @@
+set world GameMode=Survival TemporaryContainers=true EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build co Collector@0,0,0 Connector@1,0,0 LargeBlockBatteryBlock@2,0,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@2,-1,0 noplate
+# Collector funnel is on its local -Z (Forward) face; turn Forward=Up so funnel faces skyward
+turn co/Collector Up Backward
+until co/Battery working=true within=5
+expect co/Collector item:Ingot/Iron=0
+# Local -Z (0,0,-1.5) is 1.5m directly above the upward-facing funnel
+drop co/Collector+0,0,-1.5 Ingot/Iron 25
+until co/Collector item:Ingot/Iron>0 within=10
+# Test connector status and ThrowOut / CollectAll flags
+expect co/Connector status=Unconnected
+set co/Connector ThrowOut=true CollectAll=true
+expect co/Connector ThrowOut=true CollectAll=true

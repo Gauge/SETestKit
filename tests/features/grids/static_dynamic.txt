@@ -1,0 +1,8 @@
+# Static and dynamic conversion on a large grid
+build g LargeBlockArmorBlock*2 station
+expect g static=true
+set g static=false
+until g static=false within=5
+set g speed=0
+set g static=true
+until g static=true within=5

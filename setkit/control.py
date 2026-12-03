@@ -1,0 +1,177 @@
+"""setk do "<command>; <command> ..."    run commands in the running game (setk live up starts it)
+setk do -f <file>                      the same, one command per line, # for comments
+setk do help <word>                    explains the commands that match
+
+TARGETS  player   rover (a grid, by name or part of it)   rover/Battery (its blocks, by name, subtype or type)
+         rover/Battery[1] (the second)   "rover/=Main Cell" (exact name)   rover/@1,0,2 (by cell)   */Battery (every grid)   "quote names with spaces"
+         world (settings)   def:BatteryBlock/LargeBlockBatteryBlock (a definition)
+PLACES   here  ground  space  x,y,z  rover  rover+right,up,back (metres)
+VALUES   built-in (enabled working charge items integrity ...), terminal properties, item:Ingot/Iron, storage:<guid>,
+         def:<field> of a block's definition, and any field in the saved game. props <target> lists them.
+
+reload      loads the world as last saved      upgrade     saves, then loads it with your code in place of the published version
+
+SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a part is left,top,width,height
+  key <chord> [ms]            like ctrl+shift+t     click <x> <y> [button]     type <text>
+  shot [name] [part]          a screenshot to look at
+  looks <name> [part] [within=3] [off=1]    it still looks as it did the first time (off: percent that may differ)
+
+Prints only what was asked for and what went wrong. Exit 1 on any failure or new error in the game log.
+
+"""
+import re
+import shutil
+import time
+import uuid
+from pathlib import Path
+
+from . import screen
+from .common import KIT, Context, Fail, read_text, write_text
+from .live import Live
+
+BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
+
+
+def split(text):
+    """Commands separated by ; outside quotes."""
+    return [part.strip() for part in re.findall(r'(?:"[^"]*"|[^;"])+', text) if part.strip()]
+
+
+class Control:
+    def __init__(self, live):
+        self.live, self.storage = live, live.bridge_storage()
+        self.frozen = False
+
+    def blueprint(self, line):
+        """Hands the bridge the blueprint a spawn names: a file, or one of the player's. Else it is a prefab."""
+        m = BLUEPRINT.match(line)
+        if not m:
+            return line
+        name, source, rest = m.group(1), m.group(2).strip('"'), m.group(3)
+        files = [self.live.ctx.path(source)] if source.lower().endswith('.sbc') else [
+            p / 'bp.sbc' for p in sorted((self.live.game.roaming / 'Blueprints').glob('*/*')) if p.name.lower() == source.lower()]
+        found = next((f for f in files if f.is_file()), None)
+        if found is None:
+            if source.lower().endswith('.sbc'):
+                raise Fail('no blueprint file %s' % files[0])
+            return line
+        short = re.sub(r'[^\w-]', '_', Path(source).stem)
+        shutil.copyfile(found, self.storage / ('bp-%s.sbc' % short))
+        return 'spawn %s %s%s' % (name, short, rest)
+
+    @staticmethod
+    def patience(lines):
+        """Real seconds to allow: the game time asked for, three times over for a slow game, and a margin."""
+        asked = 0.0
+        for line in lines:
+            m = re.search(r'within=([\d.]+)', line) or re.match(r'\s*wait\s+([\d.]+)', line, re.I)
+            asked += float(m.group(1)) if m else 60 if re.match(r'\s*until\b', line, re.I) else 0
+        return 30 + 3 * asked
+
+    def send(self, lines, first=1):
+        """Runs lines in the game: [(kind, line number, text)]. first is the number of the first one."""
+        name = uuid.uuid4().hex[:8]
+        answer = self.storage / ('res-%s.txt' % name)
+        write_text(self.storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(map(self.blueprint, lines))))
+        (self.storage / 'cmd.tmp').replace(self.storage / 'cmd.txt')
+        limit, begun, checked = self.patience(lines), time.time(), time.time()
+        while True:
+            text = read_text(answer) if answer.is_file() else ''
+            if text.endswith('end\n'):
+                answer.unlink()
+                return [(kind, int(n), value) for kind, n, value in (line.split('|', 2) for line in text.splitlines()[:-1])]
+            if time.time() - checked > 2:
+                checked = time.time()
+                self.live.need_alive('while this ran')
+                if checked - begun > limit:
+                    self.frozen = True
+                    return [('err', first, 'no answer after %ds: the game is frozen, paused or showing a dialog: %s' % (limit, screen.shot(self.live, 'frozen')[1]))]
+            time.sleep(.05)
+
+    def run(self, lines):
+        """Runs a script, across reloads. A failed command stops what follows it."""
+        results, start = [], 0
+        for i, line in enumerate(lines):
+            last = i == len(lines) - 1
+            words = line.split() or ['']
+            step = words[0].lower()
+            reload = step in ('reload', 'upgrade')
+            outside = reload or step in screen.STEPS
+            if not outside and not last:
+                continue
+            chunk = lines[start:i if outside else i + 1]
+            if step == 'upgrade':
+                chunk = chunk + ['save']
+            if any(c.strip() and not c.strip().startswith('#') for c in chunk):
+                results += self.send(chunk, start + 1)
+                if results[-1][0] == 'err':
+                    break
+            if reload:
+                self.live.upgrade() if step == 'upgrade' else self.live.reload_session()
+                results.append(('ok', i + 1, ''))
+            elif outside:
+                try:
+                    kind, text = screen.STEPS[step](self.live, *words[1:]) or ('ok', '')
+                except TypeError:
+                    kind, text = 'err', 'wrong number of words for %s: see setk do help' % step
+                except (Fail, ValueError) as e:
+                    kind, text = 'err', str(e)
+                results.append((kind, i + 1, text))
+                if kind == 'err':
+                    break
+            start = i + 1
+        return results
+
+
+def report(results, numbered):
+    """Only answers and problems; passes and successes are counted."""
+    out, passed = [], sum(kind == 'pass' for kind, _, _ in results)
+    failed = [r for r in results if r[0] in ('fail', 'err')]
+    for kind, number, text in results:
+        if kind in ('say', 'note'):
+            out.append(text)
+        elif kind in ('fail', 'err'):
+            out.append('%s%s %s' % ('FAIL' if kind == 'fail' else 'ERROR', ' line %d:' % number if numbered else '', text))
+    if passed:
+        out.append('%d passed%s' % (passed, ', %d failed' % len(failed) if failed else ''))
+    return out or ['ok']
+
+
+def commands():
+    """(verb, usage, explanation) of every command, from where the bridge registers them."""
+    call = re.compile(r'\bOn\("(\w+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"')
+    value = re.compile(r'\bAdds(?:<\w+>)?\("([^"]+)",\s*"((?:[^"\\]|\\.)*)"')
+    ctx = Context()
+    own = ctx.path(ctx.cfg('live', 'commands', 'tests/live/commands')) if ctx.root else KIT / 'bridge'
+    for file in sorted({*(KIT / 'bridge').rglob('*.cs'), *own.rglob('*.cs')}):
+        for verb, usage, text in call.findall(read_text(file)):
+            yield verb, usage, text.replace('\\"', '"')
+        for name, text in value.findall(read_text(file)):
+            yield None, 'value ' + name, text.replace('\\"', '"')
+
+
+def main(argv):
+    if not argv or argv[0] in ('help', '-h', '--help'):
+        if len(argv) > 1:
+            found = [c for c in commands() if argv[1].lower() in ' '.join(c[1:]).lower()]
+            found = [c for c in found if c[0] and c[0].lower() == argv[1].lower()] or found
+            print('\n'.join('%s\n    %s' % (usage, text) for _, usage, text in found) or 'nothing matches')
+        else:
+            print(__doc__ + '\n'.join('  ' + usage for verb, usage, _ in commands() if verb))
+        return 0
+    if argv[0] == '-f':
+        if len(argv) != 2 or not Path(argv[1]).is_file():
+            raise Fail('usage: setk do -f <file>')
+        lines = read_text(argv[1]).splitlines()
+    else:
+        lines = split(' '.join(argv))
+    if not any(line.strip() and not line.strip().startswith('#') for line in lines):
+        raise Fail('nothing to run')
+    live = Live()
+    live.need_bridge()
+    results = Control(live).run(lines)
+    print('\n'.join(report(results, len(lines) > 1)))
+    broke = live.new_faults()
+    if broke:
+        print('\n'.join(['--- errors in the game log since the last command'] + broke))
+    return 1 if broke or any(kind in ('fail', 'err') for kind, _, _ in results) else 0

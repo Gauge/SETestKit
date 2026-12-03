@@ -1,0 +1,16 @@
+# Combobox options, newly covered Terminal.cs interfaces (WindTurbine), and dynamic CustomControlGetter capture
+build tg LargeBlockBatteryBlock LargeBlockWindTurbine
+until tg/Battery working=true within=5
+
+expect tg/Battery combo:ChargeMode~Recharge ChargeMode=0
+set tg/Battery ChargeMode=1
+expect tg/Battery ChargeMode=1
+
+expect tg/WindTurbine controls~OnOff actions.all~OnOff
+
+expect world ui.screen=none
+terminal tg/Battery
+expect world ui.screen~Terminal
+expect tg/Battery controls~ChargeMode
+terminal close
+expect world ui.screen=none within=2

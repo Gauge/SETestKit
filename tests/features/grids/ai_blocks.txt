@@ -1,0 +1,23 @@
+# AI blocks: PathRecorder waypoints & playback, Flight Movement, Basic Mission, Offensive & Defensive Combat
+build g LargeBlockBatteryBlock@0,0,0 LargeFlightMovement@1,0,0 LargePathRecorderBlock@2,0,0 LargeBasicMission@3,0,0 LargeDefensiveCombat@4,0,0 LargeOffensiveCombat@5,0,0 LargeBlockGyro@1,1,0 LargeBlockSmallThrust@0,0,1:Forward,Up LargeBlockSmallThrust@0,0,-2:Backward,Up LargeBlockSmallThrust@2,1,0:Up,Forward LargeBlockSmallThrust@2,-2,0:Down,Forward LargeBlockSmallThrust@-2,0,0:Left,Up LargeBlockSmallThrust@6,0,0:Right,Up at=space ship noplate
+build enemy LargeBlockBatteryBlock at=g+0,0,80 owner=pirate share=None station noplate
+until g/Flight working=true within=5
+press g/Flight ActivateBehavior_On
+expect g/Recorder waypoints=0 status=Idle
+waypoint g/Recorder add g+0,0,-40 name=R1
+expect g/Recorder waypoints=1
+waypoint g/Recorder play
+expect g/Recorder status=Playing within=2
+waypoint g/Recorder stop
+expect g/Recorder status=Idle within=2
+waypoint g/Recorder clear
+expect g/Recorder waypoints=0
+press g/Offensive ActivateBehavior_On
+expect g/Offensive status=Active within=2
+press g/Basic ActivateBehavior_On
+expect g/Basic status=Active within=2
+waypoint g/Defensive add g+0,0,-100 name=Safe
+press g/Defensive ActivateBehavior_On
+expect g/Defensive status=Active within=2
+invoke g/Defensive
+expect g/Defensive status=Fleeing within=5

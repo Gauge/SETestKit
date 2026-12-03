@@ -1,0 +1,22 @@
+expect world safezones=0
+summon safezone sz1 at=space size=30
+expect sz1 exists=true safezone=true sz.radius=30
+expect world safezones>=1
+expect sz1 safezone.allowed:Damage=false
+set sz1 sz.actions=Damage
+expect sz1 sz.actions~Damage within=2
+expect sz1 safezone.allowed:Damage=true within=2
+set sz1 sz.radius=40
+expect sz1 sz.radius=40 within=2
+set sz1 safezone=false
+expect sz1 safezone=false within=2
+remove sz1
+expect world safezones=0 within=3
+build szb LargeBlockBatteryBlock SafeZoneBlock at=space
+until szb/SafeZoneBlock working=true within=5
+expect szb/SafeZoneBlock safezone=false
+set szb/SafeZoneBlock item:Component/ZoneChip=2
+set szb/SafeZoneBlock safezone=true
+expect szb/SafeZoneBlock safezone=true within=3
+set szb/SafeZoneBlock safezone=false
+expect szb/SafeZoneBlock safezone=false within=3

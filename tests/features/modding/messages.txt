@@ -1,0 +1,17 @@
+# Mod-to-mod messages (Utilities.SendModMessage) and multiplayer mod packets (MyMultiplayer)
+watch clear
+watch modmsg 424242
+watch netmsg 42421
+expect world events=none
+
+modmsg 424242 hello_mod
+expect world events~modmsg:424242:hello_mod
+
+netmsg 42421 hello_srv server
+expect world events~hello_srv within=2
+
+netmsg 42421 hello_self self
+expect world events~hello_self within=2
+
+watch off
+watch clear

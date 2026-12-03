@@ -1,0 +1,9 @@
+# Artificial gravity generator and artificial mass gravity drive gated by AllowGravityDrives
+build g LargeBlockBatteryBlock@0,0,0 GravityGenerator/@1,0,0 VirtualMassLarge@2,0,0 at=space ship noplate
+until g/Gravity working=true within=5
+until g/Artificial working=true within=5
+expect g artgravity>5
+expect g speed<0.5
+set world AllowGravityDrives=true
+until g speed>2 within=5
+set world AllowGravityDrives=false

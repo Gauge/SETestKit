@@ -1,0 +1,21 @@
+set world GameMode=Survival FoodConsumptionRate=0 EnableRadiation=true EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+# Suit gas, energy, helmet, environment
+set player hydrogen=0.4 oxygen=0.5 energy=0.6 helmet=true
+expect player hydrogen<=0.45 oxygen<=0.55 energy<=0.65 helmet=true
+expect player envoxygen>=0 temp>=0
+set player hydrogen=1 oxygen=1 energy=1
+# Hunger decay when FoodConsumptionRate > 0 (food is 0-100; test BEFORE eating so meal regen does not interfere)
+set world FoodConsumptionRate=1
+set player food=80
+until player food<80 within=15
+set world FoodConsumptionRate=0
+# Food stat and consume item
+set player food=30
+expect player food<=31
+char player consume MealPack_SteakDinner
+until player food>32 within=10
+# Radiation and immunity stats (0-100)
+set player radiation=40 radimmunity=50
+expect player radiation>=35 radimmunity>=45
+set player radiation=0 radimmunity=0

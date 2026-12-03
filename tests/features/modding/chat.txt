@@ -1,0 +1,8 @@
+# Chat command injection dispatches through MessageEnteredSender
+watch on
+watch clear
+expect world events=none
+chat /setk_ping arg1
+expect world events~chat: events~/setk_ping chat.sent=true
+watch off
+watch clear

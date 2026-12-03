@@ -1,0 +1,10 @@
+# Conveyor-aligned block orientation (:F,U) lets a sorter pull across aligned ports
+build g LargeBlockBatteryBlock@0,1,0 LargeBlockSmallContainer@0,0,0 LargeBlockConveyorSorter@1,0,0:Right,Up LargeBlockSmallContainer@2,0,0 noplate
+until g/Battery working=true within=5
+until g/ConveyorSorter working=true within=5
+set g/@0,0,0 item:Ingot/Iron=50
+expect g/@0,0,0 item:Ingot/Iron=50
+expect g/@2,0,0 item:Ingot/Iron=0
+set g/ConveyorSorter DrainAll=true
+until g/@2,0,0 item:Ingot/Iron=50 within=10
+expect g/@0,0,0 item:Ingot/Iron=0

@@ -1,0 +1,6 @@
+# Spawn a vanilla prefab into the world and verify its blocks and cleanup
+expect pod exists=false
+spawn pod Container_MK-1 at=space ship
+expect pod exists=true blocks>1 static=false
+remove pod
+expect pod exists=false within=2

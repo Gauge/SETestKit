@@ -1,0 +1,26 @@
+set player rep:SPRT=-1000
+build fort LargeBlockBatteryBlock LargeGatlingTurret/ at=here
+set fort owner=player:None
+until fort/LargeGatlingTurret working=true within=5
+view fort
+set fort/LargeGatlingTurret item:AmmoMagazine/NATO_25x184mm=4
+expect fort/LargeGatlingTurret ammo>0 hastarget=false
+set fort/LargeGatlingTurret targeting=PowerSystems
+expect fort/LargeGatlingTurret targeting=PowerSystems
+set fort/LargeGatlingTurret targeting=default
+build tgt LargeDecoy LargeBlockBatteryBlock at=fort/LargeGatlingTurret+0,8,-30 ship pin noplate
+until tgt/LargeDecoy working=true within=5
+set tgt owner=pirate
+expect tgt/LargeDecoy integrity=100
+until fort/LargeGatlingTurret hastarget=true within=8
+expect fort/LargeGatlingTurret target~Decoy
+expect fort/LargeGatlingTurret aimed=true within=6
+expect tgt/LargeDecoy integrity<100 within=6
+set fort/LargeGatlingTurret target=none
+set fort/LargeGatlingTurret azimuth=1.2 elevation=0.3
+expect fort/LargeGatlingTurret azimuth>=1.0 elevation>=0.2
+view player
+spawn sl C13_Mining_SurveyDrone at=space station
+expect sl/Searchlight exists=true
+expect sl/OffensiveCombatBlock exists=true
+expect sl/DefensiveCombatBlock exists=true

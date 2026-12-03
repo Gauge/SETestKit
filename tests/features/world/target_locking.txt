@@ -1,0 +1,14 @@
+build ship LargeBlockBatteryBlock LargeBlockCockpit
+until ship/LargeBlockCockpit working=true within=5
+build tgt LargeBlockBatteryBlock at=ship+0,0,-40
+set tgt owner=pirate
+set ship/LargeBlockCockpit seated=player
+expect ship/LargeBlockCockpit hastarget=false target=none
+set ship/LargeBlockCockpit target=tgt
+until ship/LargeBlockCockpit hastarget=true within=5
+expect ship/LargeBlockCockpit target~tgt
+expect player lockdist>10
+set ship/LargeBlockCockpit target=none
+expect ship/LargeBlockCockpit hastarget=false within=3
+set ship/LargeBlockCockpit seated=none
+expect player seat=none

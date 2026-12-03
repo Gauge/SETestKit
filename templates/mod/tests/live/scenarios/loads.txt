@@ -1,0 +1,3 @@
+# setk live test: one setk do command per line (setk guide). It also fails if {{name}} breaks while this runs.
+build a LargeBlockBatteryBlock
+until a/Battery working=true within=5

@@ -1,0 +1,9 @@
+# Block deformation, bone repair, and explosion blast damage
+build g LargeHeavyBlockArmorBlock*3 noplate
+expect g/@1,0,0 deformed=false integrity=100
+gridop g deform g/@1,0,0 1.2
+expect g/@1,0,0 deformed=true
+construct g/@1,0,0 fixbones amount=10
+expect g/@1,0,0 deformed=false
+explode g radius=5
+expect g/@1,0,0 integrity<100 within=2

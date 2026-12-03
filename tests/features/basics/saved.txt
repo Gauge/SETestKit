@@ -1,0 +1,5 @@
+build b LargeBlockBatteryBlock
+expect b/Battery charge>90
+rebuild b/Battery CurrentStoredPower=0.3
+expect b/Battery charge<20 CurrentStoredPower<1
+expect def:Component/SteelPlate mod=game

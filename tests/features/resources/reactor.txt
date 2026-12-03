@@ -1,0 +1,10 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build r LargeBlockSmallGenerator LargeRefinery*4
+expect r/SmallGenerator item:Ingot/Uranium=0 working=false
+set r/SmallGenerator item:Ingot/Uranium=1 power.mult=2
+until r/SmallGenerator working=true within=5
+expect r/SmallGenerator power.mult=2 res.maxout:e>15
+set r/Refinery inv:0.Ore/Platinum=100
+until r/Refinery[0] producing=true within=5
+expect r/SmallGenerator res.out:e>0.5 item:Ingot/Uranium<1 within=15

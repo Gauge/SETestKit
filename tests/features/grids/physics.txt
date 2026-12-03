@@ -1,0 +1,14 @@
+# Grid physics: mass, center of mass, maxspeed, presence tier, impulse, angular velocity, and collision damage
+build a LargeBlockArmorBlock at=space ship noplate
+expect a static=false mass>0 maxspeed>50 speed=0 angular=0
+expect a tier~Normal
+gridop a force 0,0,-50000
+expect a speed>0 within=2
+set a angular=0,1,0
+expect a angular>0.5 within=2
+set a speed=0 angular=0,0,0
+build ram LargeHeavyBlockArmorBlock*3@-1,0,0 LargeHeavyBlockArmorBlock*3@-1,1,0 LargeHeavyBlockArmorBlock*3@-1,0,1 LargeHeavyBlockArmorBlock*3@-1,1,1 at=space ship noplate
+build wall LargeBlockArmorBlock*5@-2,0,0 LargeBlockArmorBlock*5@-2,1,0 LargeBlockArmorBlock*5@-2,-1,0 LargeBlockArmorBlock*5@-2,2,0 at=ram+0,0,-15 station noplate
+expect wall blocks=20
+set ram speed=90
+until wall blocks<20 within=5

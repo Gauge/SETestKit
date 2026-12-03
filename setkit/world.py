@@ -123,6 +123,17 @@ def setting(text, key, value):
     return text
 
 
+def with_mods(text, mods):
+    items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n' % (m, m) for m in mods)
+    return re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
+
+
+def set_mods(dst, mods):
+    """Makes an existing world load exactly these mods."""
+    for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
+        write_text(os.path.join(str(dst), f), with_mods(read(os.path.join(str(dst), f)), mods))
+
+
 def build(src, dst, mods=(), grids=None, settings=(), copy=(), seed=65489):
     """Builds the world folder dst from the save src. settings and copy are 'key=value' strings."""
     src, dst = str(src), str(dst).rstrip('/\\')
@@ -149,12 +160,10 @@ def build(src, dst, mods=(), grids=None, settings=(), copy=(), seed=65489):
         sector = sector.replace(anchor, ''.join(made) + anchor, 1)
     write_text(os.path.join(dst, 'SANDBOX_0_0_0_.sbs'), sector)
 
-    items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n' % (m, m) for m in mods)
     values = [('SessionName', name), ('EnableSpectator', 'true'), ('AutoSaveInMinutes', '0')]
     values += [tuple(part.strip() for part in kv.split('=', 1)) for kv in settings]
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
-        text = read(os.path.join(src, f))
-        text = re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
+        text = with_mods(read(os.path.join(src, f)), mods)
         for k, v in values:
             text = setting(text, k, v)
         write_text(os.path.join(dst, f), text)

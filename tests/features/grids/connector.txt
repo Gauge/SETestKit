@@ -1,0 +1,14 @@
+# Connectors dock two grids into one physical group without joining mechanical construct
+build a LargeBlockBatteryBlock@0,1,0 Connector@0,0,0:Forward,Up at=space station noplate
+build b LargeBlockBatteryBlock@0,1,0 Connector@0,0,0:Backward,Up at=a+0,0,-2.6 ship noplate
+until a/Connector working=true within=5
+until b/Connector working=true within=5
+until a/Connector status=Connectable within=5
+expect a/Connector attached=false
+expect a subgrids=1 construct=1
+press a/Connector Lock
+until a/Connector status=Connected attached=true within=5
+expect a subgrids=2 construct=1
+press a/Connector Unlock
+until a/Connector attached=false within=5
+expect a subgrids=1

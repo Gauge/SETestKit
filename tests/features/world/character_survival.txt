@@ -1,0 +1,31 @@
+set world GameMode=Survival EnableRadiation=true EnableSurvivalBuffs=true FoodConsumptionRate=1 EnableOxygen=true EnableOxygenPressurization=true
+save
+reload
+expect world creative=false EnableRadiation=true EnableSurvivalBuffs=true
+expect player food>0 dead=false sheltered=false
+set player food=25
+expect player food<=26 food>=24
+set world events:consume=on
+expect world events.count:consume=0
+char player consume MealPack_FruitBar
+expect world events.count:consume>=1 events:consume~MealPack_FruitBar within=3
+expect player food>25 within=3
+set player radiation=0 radimmunity=0
+expect player radiation=0 radimmunity=0
+char player hazard 30
+expect player radiation>0 within=3
+set player radimmunity=50
+expect player radimmunity>=49
+expect player buffs!=none
+set player buff:WeldingSpeed=0
+expect player buff:WeldingSpeed=0
+set player buff:WeldingSpeed=2
+expect player buff:WeldingSpeed=2
+char player buffstep
+expect player buff:WeldingSpeed>=2
+set player item:Ingot/Iron=10
+char player kill
+expect player dead=true
+expect world bags>=1 within=3
+char player respawn here
+expect player dead=false

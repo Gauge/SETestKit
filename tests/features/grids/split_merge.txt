@@ -1,0 +1,12 @@
+# Manual grid split, grid merge, and disconnect split via block removal
+build g LargeBlockArmorBlock@0,0,0 LargeBlockArmorBlock@1,0,0 LargeBlockArmorBlock@2,0,0 noplate
+expect g blocks=3
+expect piece exists=false
+gridop g split piece g/@2,0,0
+expect piece exists=true blocks=1
+expect g blocks=2
+gridop g merge piece 2,0,0
+expect g blocks=3
+expect piece exists=false within=2
+remove g/@1,0,0
+expect g blocks=1 within=3

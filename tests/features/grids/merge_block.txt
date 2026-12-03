@@ -1,0 +1,7 @@
+# Magnetic merge blocks pull a dynamic grid onto a station and merge them into one grid
+build a LargeBlockArmorBlock@-1,0,0 LargeBlockBatteryBlock@0,1,0 LargeShipMergeBlock@0,0,0:Forward,Up at=space station noplate
+build b LargeBlockBatteryBlock@0,1,0 LargeShipMergeBlock@0,0,0:Backward,Up at=a+2.6,0,0 ship noplate
+until a/MergeBlock working=true within=5
+until b/MergeBlock working=true within=5
+until a blocks=5 within=10
+expect b exists=false within=2

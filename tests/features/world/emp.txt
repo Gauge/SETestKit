@@ -1,0 +1,9 @@
+build em LargeBlockBatteryBlock LargeBlockPrototechMicroEmitter
+until em/LargeBlockPrototechMicroEmitter working=true within=5
+expect em/LargeBlockPrototechMicroEmitter countdown=0
+set em/LargeBlockPrototechMicroEmitter countdown=8
+expect em/LargeBlockPrototechMicroEmitter countdown>0
+set em/LargeBlockPrototechMicroEmitter countdown=0
+expect em/LargeBlockPrototechMicroEmitter countdown=0
+fire em/LargeBlockPrototechMicroEmitter emp
+expect em/LargeBlockPrototechMicroEmitter working=true

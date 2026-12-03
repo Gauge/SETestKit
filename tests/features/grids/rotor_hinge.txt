@@ -1,0 +1,12 @@
+# Rotor and hinge spin attached top parts and honor angle limits
+build g LargeBlockBatteryBlock@0,0,0 LargeStator@1,0,0:Forward,Up LargeHinge@3,0,0:Forward,Up at=space station noplate
+until g/Rotor working=true within=5
+until g/Hinge working=true within=5
+expect g/Rotor attached=true
+expect g/Hinge attached=true
+set g/Rotor Velocity=15 Torque=10000000
+set g/Hinge Velocity=15 Torque=10000000
+until g/Rotor angle>30 within=5
+until g/Hinge angle>20 within=5
+set g/Rotor Velocity=0 RotorLock=true
+set g/Hinge Velocity=0 RotorLock=true

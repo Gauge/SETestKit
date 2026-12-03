@@ -1,0 +1,21 @@
+build wh LargeBlockArmorBlock*2 LargeWarhead at=here
+expect wh/LargeWarhead armed=false countdown=0
+set wh/LargeWarhead armed=true
+expect wh/LargeWarhead armed=true
+set wh/LargeWarhead countdown=10
+expect wh/LargeWarhead countdown>5
+set wh/LargeWarhead countdown=0
+expect wh/LargeWarhead countdown=0
+set world events:explosion=on
+expect world events.count:explosion=0
+build near LargeHeavyBlockArmorBlock*8 at=wh+18,0,0
+expect near blocks=16
+fire wh/LargeWarhead detonate
+expect world events.count:explosion>=1 within=3
+expect world events:explosion~WARHEAD
+expect near blocks<16 within=3
+set world events:explosion=clear
+expect world events.count:explosion=0
+explode near radius=6
+expect world events.count:explosion>=1 within=3
+set world events:explosion=off

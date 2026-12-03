@@ -1,0 +1,22 @@
+# Event recording: entity add/remove, damage handler, and GUI screen add/remove
+watch on
+watch clear
+expect world events=none events.count=0
+
+build evgrid LargeBlockArmorBlock
+expect world events~entity+:evgrid within=2
+damage evgrid/LargeBlockArmorBlock[0] 200
+expect world events~damage:Bullet:200 within=2
+remove evgrid
+expect world events~entity-:evgrid within=2
+
+build evterm LargeBlockBatteryBlock
+watch clear
+expect world events=none
+terminal evterm/Battery
+expect world events~screen+:MyGuiScreenTerminal within=2
+terminal close
+expect world events~screen-:MyGuiScreenTerminal within=2
+
+watch off
+watch clear

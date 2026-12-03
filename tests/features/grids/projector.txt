@@ -1,0 +1,10 @@
+# Projector loads a grid projection asynchronously and builds buildable blocks
+build src LargeBlockArmorBlock@0,0,0 LargeBlockArmorBlock@1,0,0 noplate
+build p LargeBlockBatteryBlock@0,0,0 LargeProjector@1,0,0 noplate
+until p/Projector working=true within=5
+expect p/Projector status=Idle
+expect p blocks=2
+project p/Projector src offset=0,1,0
+expect p/Projector status~Projecting remaining>0 buildable>0
+project p/Projector build instant
+expect p blocks>2 within=5

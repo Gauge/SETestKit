@@ -1,0 +1,38 @@
+set world GameMode=Survival WelderSpeedMultiplier=5 GrinderSpeedMultiplier=5 EnableVoxelDestruction=true EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+# Ship welder builds an incomplete block
+build wl LargeShipWelder@0,0,0 LargeBlockBatteryBlock@0,0,2 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@0,-1,2 noplate
+turn wl/Welder Forward Up
+until wl/Battery working=true within=5
+set wl/Welder enabled=false item:Component/SteelPlate=50
+build wt LargeBlockArmorBlock at=wl/Welder+0,0,-3.75 built=20 noplate
+expect wt/LargeBlockArmorBlock[0] built<=25
+expect wl/Welder activated=false
+set wl/Welder enabled=true
+until wl/Welder activated=true within=5
+until wt/LargeBlockArmorBlock[0] built>25 within=10
+set wl/Welder enabled=false
+# Ship grinder grinds a separate block and collects components
+build gr LargeShipGrinder@0,0,0 LargeBlockBatteryBlock@0,0,2 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@0,-1,2 noplate
+turn gr/Grinder Forward Up
+until gr/Battery working=true within=5
+set gr/Grinder enabled=false
+build gt LargeBlockArmorBlock at=gr/Grinder+0,0,-3.75 noplate
+expect gt/LargeBlockArmorBlock[0] integrity=100
+set gr/Grinder enabled=true
+until gt/LargeBlockArmorBlock[0] integrity<100 within=10
+expect gr/Grinder item:Component/SteelPlate>0 within=5
+set gr/Grinder enabled=false
+# Ship drill mines a summoned asteroid filled with Iron_01
+summon asteroid ore size=16 at=here
+voxel fill ore radius=10 mat=Iron_01
+until world voxel.mat:ore=Iron_01 within=5
+build dr LargeBlockDrill LargeBlockBatteryBlock at=ore
+set dr/Drill power.mult=2 enabled=true
+expect dr/Drill power.mult=2
+until dr/Drill item:Ore/Iron>0 within=15
+set dr/Drill enabled=false
+# Ore detector range and broadcast
+build od LargeOreDetector LargeBlockBatteryBlock
+set od/OreDetector Range=100 BroadcastUsingAntennas=true
+expect od/OreDetector Range=100 BroadcastUsingAntennas=true

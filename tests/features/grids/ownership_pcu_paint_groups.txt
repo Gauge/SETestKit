@@ -1,0 +1,15 @@
+# Ownership, sharing, access checks, PCU, paint color, armor skins, and block groups
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockArmorBlock@1,0,0 SmallLight@2,0,0 TimerBlockLarge@3,0,0 owner=pirate share=None group=Lamps:2,0,0 at=space station noplate
+until g/Battery working=true within=5
+expect g pcu>0 groups~Lamps
+expect g/Battery pcu>0 share=None access:nobody=false
+set g/Battery share=All
+expect g/Battery share=All access:nobody=true
+set g owner=player
+set g/Light enabled=false
+toolbar g/Timer group 0 g/Light Lamps OnOff_On
+toolbar g/Timer trigger 0
+expect g/Light enabled=true within=2
+expect g/@1,0,0 skin=none
+set g/@1,0,0 color=0.5,0.2,-0.1 skin=Battered_Armor
+until g/@1,0,0 color=0.5,0.2,-0.1 skin=Battered_Armor within=3

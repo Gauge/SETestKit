@@ -1,0 +1,3 @@
+# Localisation key lookup distinguishes existing keys from missing ones
+expect world loc:DisplayName_Block_WindTurbine="Wind Turbine"
+expect world loc:SETestKit_NoSuchKey_999=missing

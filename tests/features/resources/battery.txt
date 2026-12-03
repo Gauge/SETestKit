@@ -1,0 +1,15 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build b LargeBlockBatteryBlock LargeRefinery*4
+set b/Battery charge=50 charge.mode=Discharge
+expect b/Battery charge<=51 charge>=49 charge.mode=Discharge charging=false
+set b/Refinery inv:0.Ore/Platinum=100
+until b/Refinery[0] producing=true within=5
+# Battery discharges visibly under 4-refinery load in survival
+expect b/Battery charge<49.9 within=15
+# Switch to recharge with a reactor online
+build b2 LargeBlockBatteryBlock LargeBlockSmallGenerator
+set b2/SmallGenerator item:Ingot/Uranium=10
+set b2/Battery charge=20 charge.mode=Recharge
+until b2/Battery charging=true within=5
+expect b2/Battery charge>20.1 within=15

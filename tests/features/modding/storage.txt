@@ -1,0 +1,23 @@
+# Claimed vs unclaimed ModStorage GUIDs (warning + save/reload survival vs drop) and GlobalStorage
+expect world storage.guids~74de02b3-27f9-4960-b1c4-27351f2b06d1
+build sg LargeBlockBatteryBlock
+expect sg/Battery storage.unclaimed=none storage:74de02b3-27f9-4960-b1c4-27351f2b06d1=none storage:11111111-2222-3333-4444-555555555555=none
+
+set sg/Battery storage:74de02b3-27f9-4960-b1c4-27351f2b06d1=kept_val
+expect sg/Battery storage:74de02b3-27f9-4960-b1c4-27351f2b06d1=kept_val storage.unclaimed=none
+
+set sg/Battery storage:11111111-2222-3333-4444-555555555555=tempval
+expect sg/Battery storage:11111111-2222-3333-4444-555555555555=tempval storage.unclaimed~11111111-2222-3333-4444-555555555555
+
+set world global:setk_modding_test.txt=
+expect world global:setk_modding_test.txt=none
+set world global:setk_modding_test.txt=saved_global
+expect world global:setk_modding_test.txt=saved_global
+
+save
+reload
+
+expect sg/Battery storage:74de02b3-27f9-4960-b1c4-27351f2b06d1=kept_val storage:11111111-2222-3333-4444-555555555555=none
+expect world global:setk_modding_test.txt=saved_global
+set world global:setk_modding_test.txt=
+expect world global:setk_modding_test.txt=none

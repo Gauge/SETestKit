@@ -1,0 +1,13 @@
+# Remote control adds waypoints and flies the ship on autopilot
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockRemoteControl@1,0,0:Forward,Up LargeBlockGyro@2,0,0 LargeBlockSmallThrust@0,0,1:Forward,Up LargeBlockSmallThrust@0,0,-2:Backward,Up LargeBlockSmallThrust@0,1,0:Up,Forward LargeBlockSmallThrust@0,-2,0:Down,Forward LargeBlockSmallThrust@-2,0,0:Left,Up LargeBlockSmallThrust@3,0,0:Right,Up at=space ship noplate
+until g/Remote working=true within=5
+expect g/Remote waypoints=0 status=Idle
+waypoint g/Remote add g+0,0,-60 name=Target
+expect g/Remote waypoints=1
+waypoint g/Remote play
+until g/Remote status=Autopilot within=3
+until g speed>1 within=8
+waypoint g/Remote stop
+expect g/Remote status=Idle
+waypoint g/Remote clear
+expect g/Remote waypoints=0

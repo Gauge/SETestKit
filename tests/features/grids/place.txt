@@ -1,0 +1,9 @@
+# Block placement on existing grid, build options (charge, fill, owner, share), and structural neighbors
+build g LargeBlockBatteryBlock@0,0,0 LargeHydrogenTankSmall@1,0,0 charge=25 fill=40 owner=pirate share=Faction noplate
+expect g/Battery charge=25 share=Faction
+expect g/HydrogenTank fill=40 share=Faction
+expect g/@0,0,0 neighbors=1
+expect g/@2,0,0 exists=false
+place g LargeBlockArmorBlock@2,0,0:Right,Up built=50 owner=player share=All
+expect g/@2,0,0 exists=true built=50 neighbors=1
+expect g/@1,0,0 neighbors=2

@@ -1,0 +1,9 @@
+# clear puts back what a scenario changed, not only what it built.
+expect world GameMode=Creative
+set world GameMode=Survival
+move player space
+char player kill
+until player dead=true within=5
+clear
+expect world GameMode=Creative
+expect player dead=false health=100

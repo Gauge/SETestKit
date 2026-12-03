@@ -1,0 +1,26 @@
+set world GameMode=Survival
+build gun2 LargeBlockBatteryBlock LargeMissileLauncher at=space
+until gun2/LargeMissileLauncher working=true within=5
+expect gun2/LargeMissileLauncher ammo=0 shooting=false
+set gun2/LargeMissileLauncher item:AmmoMagazine/Missile200mm=4
+expect gun2/LargeMissileLauncher ammo>0 within=3
+set world events:missile=on
+expect world events.count:missile=0
+fire gun2/LargeMissileLauncher once
+expect world events.count:missile>=1 within=3
+expect world events:missile~Missile
+set gun2/LargeMissileLauncher shooting=true
+expect gun2/LargeMissileLauncher shooting=true within=2
+set gun2/LargeMissileLauncher shooting=false
+expect gun2/LargeMissileLauncher shooting=false within=2
+fire gun2/LargeMissileLauncher reload
+build wall LargeBlockArmorBlock*3 at=gun2/LargeMissileLauncher+0,0,-10
+set world events:projectile=on
+expect world events.count:projectile=0
+fire gun2/LargeMissileLauncher projectile LargeCaliber
+expect world events.count:projectile>=1 within=3
+expect world events:projectile~LargeCaliber
+set world WeaponsEnabled=false
+expect world WeaponsEnabled=false
+set world WeaponsEnabled=true GameMode=Creative events:missile=off events:projectile=off
+expect world WeaponsEnabled=true creative=true

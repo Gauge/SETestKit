@@ -1,0 +1,20 @@
+# Thruster override accelerates ship, thruster flame damages armor behind nozzle, gyro rotates ship
+set world ThrusterDamage=true
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockSmallThrust@1,0,0:Forward,Up LargeBlockGyro@2,0,0 at=space ship noplate
+until g/Thruster working=true within=5
+expect g/Thruster thrust=0 maxthrust>0
+expect g speed=0 angular=0
+set g/Thruster Override=100000
+expect g/Thruster thrust>1000 within=2
+until g speed>2 within=5
+set g/Thruster Override=0
+set g speed=0
+set g/Gyro Override=true Yaw=5
+until g angular>0.2 within=5
+set g/Gyro Override=false
+build burn LargeBlockBatteryBlock@0,0,0 LargeBlockSmallThrust@1,0,0:Forward,Up LargeBlockArmorBlock@1,0,-1 at=space station noplate
+until burn/Thruster working=true within=5
+expect burn/@1,0,-1 integrity=100
+set burn/Thruster Override=100000
+until burn/@1,0,-1 integrity<100 within=8
+set burn/Thruster Override=0

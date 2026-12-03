@@ -1,0 +1,23 @@
+set world GameMode=Survival AssemblerSpeedMultiplier=5 EnvironmentDamageMultiplier=0 EnableSunRotation=true daylength=24
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+# IrrigationSystem has top conveyor ports (+Y) at (0,0,1) and (0,0,2); FarmPlot has bottom port (-Y)
+build fm IrrigationSystem@0,0,1 LargeBlockFarmPlot@0,1,1 LargeBlockBatteryBlock@1,0,1 LargeBlockAlgaeFarm@2,0,0 FoodProcessor@5,0,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@0,-1,2 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@1,-1,1 LargeBlockArmorBlock@2,-1,0 LargeBlockArmorBlock@3,-1,0 LargeBlockArmorBlock@4,-1,0 LargeBlockArmorBlock@5,-1,0 noplate
+until fm/Battery working=true within=5
+# Irrigation fills farm plot water storage from ice via direct top-to-bottom conveyor port
+expect fm/FarmPlot farm=empty farm.harvestable=false res.fill=0
+set fm/Irrigation item:Ore/Ice=100
+until fm/FarmPlot res.fill>0 within=10
+# Plant and clear seed on farm plot
+farm fm/FarmPlot plant SeedItem/Fruit
+expect fm/FarmPlot farm=growing
+farm fm/FarmPlot clear
+expect fm/FarmPlot farm=empty
+# Algae farm produces under daytime sun
+set world time=12
+until fm/Algae algae.rate>0 within=10
+set world daylength=120
+# Food processor crafts MealPack_KelpCrisp from Algae
+expect fm/FoodProcessor inv:1.ConsumableItem/MealPack_KelpCrisp=0
+set fm/FoodProcessor inv:0.PhysicalObject/Algae=8
+queue fm/FoodProcessor MealPack_KelpCrisp 1
+until fm/FoodProcessor inv:1.ConsumableItem/MealPack_KelpCrisp>=1 within=15

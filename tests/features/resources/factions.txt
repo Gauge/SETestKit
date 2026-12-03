@@ -1,0 +1,29 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+# Create NPC faction and test solo player reputation first
+faction create FA1 "Test Traders" npc
+set player rep:FA1=1000
+expect player rep:FA1=1000 relation:FA1=Friendly
+set player rep:FA1=-1000
+expect player rep:FA1=-1000 relation:FA1=Enemies
+# Create 3-char player faction and test faction-to-faction diplomacy
+faction create FA2 "Test Pilots"
+expect player faction=FA2
+faction war FA1 FA2
+expect world relation:FA1:FA2=Enemies
+faction peace FA1 FA2
+expect world relation:FA1:FA2=Neutral
+# Ownership by faction tag
+build fn LargeBlockBatteryBlock
+set fn owner=FA1,Faction
+expect fn faction=FA1
+# Player and faction currency balances
+set player balance=12345
+expect player balance=12345 within=5
+set world faction.balance:FA1=50000
+expect world faction.balance:FA1=50000 within=5
+expect world stations>=0
+# Cleanup factions (kicking last member removes FA2 automatically)
+faction kick FA2
+expect player faction=none
+faction remove FA1

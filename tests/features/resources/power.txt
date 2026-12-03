@@ -1,0 +1,15 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build p LargeBlockSmallGenerator LargeRefinery*4 LargeHeatVentBlock
+set p/SmallGenerator item:Ingot/Uranium=10
+until p/SmallGenerator working=true within=5
+expect p power.state=Ok power.max>0 power.req>0
+expect p/Refinery[0] res.in:e>0 res.req:e>0 res.maxin:e>0 res.ratio:e=1
+expect p/SmallGenerator res.out:e>0 res.maxout:e>0
+# Force overload by turning off the reactor while refineries demand power
+set p/SmallGenerator enabled=false
+until p power.state!=Ok within=5
+expect p/Refinery[0] res.ratio:e<1
+set p/SmallGenerator enabled=true
+until p power.state=Ok within=5
+expect p/HeatVent working=true

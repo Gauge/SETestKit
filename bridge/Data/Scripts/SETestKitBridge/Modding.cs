@@ -1,0 +1,868 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Sandbox.Definitions;
+using Sandbox.Game;
+using Sandbox.Game.Entities;
+using Sandbox.ModAPI;
+using Sandbox.ModAPI.Interfaces;
+using Sandbox.ModAPI.Interfaces.Terminal;
+using VRage;
+using VRage.Game;
+using VRage.Game.Components;
+using VRage.Game.Definitions;
+using VRage.Game.Entity;
+using VRage.Game.GUI.TextPanel;
+using VRage.Game.ModAPI;
+using VRage.ModAPI;
+using VRage.Utils;
+using VRageMath;
+
+namespace SETestKitBridge
+{
+	/// <summary>Modding surfaces: definitions, localisation, chat, messages, events, PBs, LCDs, terminal controls, storage, subparts.</summary>
+	public partial class Bridge
+	{
+		bool watching, damageHooked, terminalHooked, lastChatSent = true;
+		readonly List<string> watched = new List<string>();
+		ScreenManagerEvent watchScreenAdded, watchScreenRemoved;
+		readonly Dictionary<long, Action<object>> modWatchers = new Dictionary<long, Action<object>>();
+		readonly Dictionary<ushort, Action<ushort, byte[], ulong, bool>> netWatchers = new Dictionary<ushort, Action<ushort, byte[], ulong, bool>>();
+		readonly Dictionary<long, List<IMyTerminalControl>> capturedControls = new Dictionary<long, List<IMyTerminalControl>>();
+		readonly Dictionary<long, List<IMyTerminalAction>> capturedActions = new Dictionary<long, List<IMyTerminalAction>>();
+
+		partial void AddModding()
+		{
+			MyAPIGateway.Entities.OnCloseAll += UnhookModding;
+
+			// ---- definitions, localisation, DLC, mods ------------------------------------------------
+
+			Adds("def.errors", "definition errors and criticals recorded while loading the world, or none",
+				(item, arg) => item is IMySession ? DefinitionErrors(TErrorSeverity.Error) : null);
+
+			Adds("def.warnings", "all definition notices, warnings and errors recorded while loading, or none",
+				(item, arg) => item is IMySession ? DefinitionErrors(TErrorSeverity.Notice) : null);
+
+			Adds("loc:", "localised text for a key, or missing if the key does not exist",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					MyStringId id = MyStringId.GetOrCompute(arg);
+					return MyTexts.Exists(id) ? MyTexts.GetString(id) : "missing";
+				});
+
+			Adds("dlc:", "whether the local player owns a named DLC",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					IMyDLC info;
+					if (!MyAPIGateway.DLC.TryGetDLC(arg, out info))
+					{
+						var names = new List<string>();
+						foreach (IMyDLC d in MyAPIGateway.DLC.GetDLCs()) names.Add(d.Name);
+						throw new Exception("no DLC '" + arg + "'; close to it: " + Close(arg, names));
+					}
+					ulong me = MyAPIGateway.Multiplayer != null ? MyAPIGateway.Multiplayer.MyId : 0UL;
+					return (object)MyAPIGateway.DLC.HasDLC(info.Name, me);
+				});
+
+			Adds("dlcs", "names of all DLCs known to the game",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					var names = new List<string>();
+					foreach (IMyDLC d in MyAPIGateway.DLC.GetDLCs()) names.Add(d.Name);
+					return Some(names, 40);
+				});
+
+			Adds("mods.detail", "loaded mods in load order with published IDs and dependency markers",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					var list = new List<string>();
+					foreach (MyObjectBuilder_Checkpoint.ModItem m in MyAPIGateway.Session.Mods)
+						list.Add(m.Name + "(" + m.PublishedFileId + (m.IsDependency ? ",dep" : "") + ")");
+					return Some(list, 40);
+				});
+
+			// ---- storage, ownership, models, subparts, color, gamelogic ------------------------------
+
+			Adds("storage.unclaimed", "ModStorage GUIDs on this entity that are not claimed in EntityComponents.sbc and will be lost on save",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					if (entity == null) return null;
+					if (entity.Storage == null) return "none";
+					HashSet<Guid> claimed = ClaimedStorageGuids();
+					var bad = new List<string>();
+					foreach (KeyValuePair<Guid, string> kv in entity.Storage)
+						if (!claimed.Contains(kv.Key))
+							bad.Add(kv.Key.ToString());
+					return Some(bad, 20);
+				});
+
+			Adds("storage.guids", "ModStorage GUIDs claimed across loaded mods (dup: marks duplicates)",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					var seen = new HashSet<Guid>();
+					var list = new List<string>();
+					foreach (MyModStorageComponentDefinition def in MyDefinitionManager.Static.GetEntityComponentDefinitions<MyModStorageComponentDefinition>())
+						if (def.RegisteredStorageGuids != null)
+							foreach (Guid g in def.RegisteredStorageGuids)
+								list.Add((seen.Add(g) ? "" : "dup:") + g);
+					return Some(list, 40);
+				});
+
+			Adds("global:", "text of a file in GlobalStorage (set empty to delete)",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					if (!MyAPIGateway.Utilities.FileExistsInGlobalStorage(arg)) return "none";
+					using (TextReader r = MyAPIGateway.Utilities.ReadFileInGlobalStorage(arg))
+						return r.ReadToEnd();
+				},
+				(item, arg, val) =>
+				{
+					if (!(item is IMySession)) return false;
+					if (val.Length == 0)
+					{
+						if (MyAPIGateway.Utilities.FileExistsInGlobalStorage(arg))
+							MyAPIGateway.Utilities.DeleteFileInGlobalStorage(arg);
+					}
+					else
+						using (TextWriter w = MyAPIGateway.Utilities.WriteFileInGlobalStorage(arg))
+							w.Write(val);
+					return true;
+				});
+
+			Adds("model", "asset path of a block or entity model",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					if (entity == null)
+					{
+						var slim = item as IMySlimBlock;
+						Matrix turn;
+						return slim == null ? null : slim.CalculateCurrentModel(out turn) ?? "none";
+					}
+					return entity.Model != null ? entity.Model.AssetName : "none";
+				});
+
+			Adds("subparts", "subpart names on a block or entity, or none",
+				(item, arg) =>
+				{
+					var me = EntityOf(item) as MyEntity;
+					if (me == null) return item is IMySlimBlock ? "none" : null;
+					if (me.Subparts == null || me.Subparts.Count == 0) return "none";
+					return Some(new List<string>(me.Subparts.Keys), 40);
+				});
+
+			Adds("subpart:", "local position of a named subpart (x,y,z)",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					if (entity == null) return null;
+					MyEntitySubpart sub;
+					if (!entity.TryGetSubpart(arg, out sub))
+					{
+						var me = entity as MyEntity;
+						var names = me != null && me.Subparts != null ? new List<string>(me.Subparts.Keys) : new List<string>();
+						throw new Exception("no subpart '" + arg + "' on " + Label(item) + "; it has " + Some(names, 20));
+					}
+					return Text(sub.PositionComp.LocalMatrixRef.Translation);
+				});
+
+			Adds("color", "block paint or entity ColorMaskHSV (h,s,v)",
+				(item, arg) =>
+				{
+					var slim = item as IMySlimBlock;
+					if (slim != null) return Text(slim.ColorMaskHSV);
+					var entity = item as IMyEntity;
+					return entity != null && entity.Render != null ? Text(entity.Render.ColorMaskHsv) : null;
+				},
+				(item, arg, val) =>
+				{
+					Vector3 hsv = (Vector3)Vector(val);
+					var slim = item as IMySlimBlock;
+					if (slim != null)
+					{
+						slim.CubeGrid.ColorBlocks(slim.Min, slim.Max, hsv);
+						return true;
+					}
+					var grid = item as IMyCubeGrid;
+					if (grid != null)
+					{
+						grid.ColorBlocks(grid.Min, grid.Max, hsv);
+						return true;
+					}
+					var entity = item as IMyEntity;
+					if (entity != null && entity.Render != null)
+					{
+						entity.Render.ColorMaskHsv = hsv;
+						return true;
+					}
+					return false;
+				});
+
+			Adds("gamelogic", "attached GameLogic component type and NeedsUpdate flags, or none",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					if (entity == null) return item is IMySlimBlock ? "none" : null;
+					if (entity.GameLogic == null) return "none";
+					var gl = entity.GameLogic as MyGameLogicComponent;
+					return gl == null ? entity.GameLogic.GetType().Name : gl.GetType().Name + " update=" + gl.NeedsUpdate;
+				});
+
+			// ---- comboboxes, dynamic terminal controls, GUI & HUD ------------------------------------
+
+			Adds("combo:", "options (key=text) of a terminal combobox control",
+				(item, arg) =>
+				{
+					IMyTerminalBlock block = TerminalBlockOf(item);
+					if (block == null) return null;
+					List<IMyTerminalControl> all = ControlsOf(block);
+					IMyTerminalControl found = all.Find(c => Same(c.Id, arg));
+					var combo = found as IMyTerminalControlCombobox;
+					if (combo == null)
+					{
+						var combos = new List<string>();
+						foreach (IMyTerminalControl c in all)
+							if (c is IMyTerminalControlCombobox) combos.Add(c.Id);
+						throw new Exception("no combobox '" + arg + "' on " + Label(item) + "; it has " + Some(combos, 20));
+					}
+					return Some(Terminal.ComboboxOptions(combo), 40);
+				});
+
+			Adds("controls", "terminal control IDs on a block (uses dynamic list after terminal <block>)",
+				(item, arg) =>
+				{
+					IMyTerminalBlock block = TerminalBlockOf(item);
+					return block == null ? null : Some(ControlsOf(block).ConvertAll(c => c.Id), 60);
+				});
+
+			Adds("actions.all", "all terminal action IDs on a block, including non-ButtonPanel and captured dynamic actions",
+				(item, arg) =>
+				{
+					IMyTerminalBlock block = TerminalBlockOf(item);
+					if (block == null) return null;
+					List<IMyTerminalAction> list;
+					if (!capturedActions.TryGetValue(block.EntityId, out list))
+						list = Terminal.ActionsOf(block);
+					return Some(list.ConvertAll(a => a.Id), 60);
+				});
+
+			Adds("ui.screen", "name of the active GUI gameplay screen, or none",
+				(item, arg) => item is IMySession ? (string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen) ? "none" : MyAPIGateway.Gui.ActiveGamePlayScreen) : null);
+
+			Adds("ui.page", "active terminal page enum",
+				(item, arg) => item is IMySession ? MyAPIGateway.Gui.GetCurrentScreen.ToString() : null);
+
+			Adds("hud.objective", "HUD objective line title and current objective, or hidden",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					IMyHudObjectiveLine obj = MyAPIGateway.Utilities.GetObjectiveLine();
+					return obj != null && obj.Visible ? obj.Title + ": " + obj.CurrentObjective : "hidden";
+				});
+
+			// ---- programmable blocks -----------------------------------------------------------------
+
+			Adds("pb.code", "programmable block script source (setting recompiles)",
+				(item, arg) => { IMyProgrammableBlock pb = PbOf(item); return pb == null ? null : pb.ProgramData ?? ""; },
+				(item, arg, val) =>
+				{
+					IMyProgrammableBlock pb = PbOf(item);
+					if (pb == null) return false;
+					pb.ProgramData = val;
+					pb.Recompile();
+					return true;
+				});
+
+			Adds("pb.errors", "whether a programmable block has compile errors",
+				(item, arg) => { IMyProgrammableBlock pb = PbOf(item); return pb == null ? null : (object)pb.HasCompileErrors; });
+
+			Adds("pb.storage", "programmable block Storage string",
+				(item, arg) => { IMyProgrammableBlock pb = PbOf(item); return pb == null ? null : pb.StorageData ?? ""; },
+				(item, arg, val) =>
+				{
+					IMyProgrammableBlock pb = PbOf(item);
+					if (pb == null) return false;
+					pb.StorageData = val;
+					return true;
+				});
+
+			Adds("pb.running", "whether a programmable block is currently running",
+				(item, arg) => { IMyProgrammableBlock pb = PbOf(item); return pb == null ? null : (object)pb.IsRunning; });
+
+			// ---- LCD screens & TextSurfaceScripts ----------------------------------------------------
+
+			Adds("screen.count", "number of LCD surfaces on a block",
+				(item, arg) =>
+				{
+					var p = EntityOf(item) as IMyTextSurfaceProvider;
+					return p == null ? null : (object)(double)p.SurfaceCount;
+				});
+
+			AddSurface("screen.text", "text on an LCD surface (optionally :index)",
+				s => s.GetText(),
+				(s, val) => { if (s.ContentType == ContentType.NONE) s.ContentType = ContentType.TEXT_AND_IMAGE; s.WriteText(val, false); });
+
+			AddSurface("screen.content", "ContentType of an LCD surface (NONE, TEXT_AND_IMAGE, SCRIPT)",
+				s => s.ContentType.ToString(),
+				(s, val) => { s.ContentType = Choice<ContentType>(val); });
+
+			AddSurface("screen.script", "running TextSurfaceScript ID on an LCD surface (setting switches to SCRIPT)",
+				s => string.IsNullOrEmpty(s.Script) ? "none" : s.Script,
+				(s, val) =>
+				{
+					if (Same(val, "none") || val.Length == 0) { s.Script = ""; return; }
+					var scripts = new List<string>();
+					s.GetScripts(scripts);
+					string exact = scripts.Find(x => Same(x, val));
+					if (exact == null)
+						throw new Exception("no LCD script '" + val + "'; close to it: " + Close(val, scripts));
+					s.ContentType = ContentType.SCRIPT;
+					s.Script = exact;
+				});
+
+			AddSurface("screen.scripts", "registered TextSurfaceScript IDs available on an LCD surface",
+				s => { var list = new List<string>(); s.GetScripts(list); return Some(list, 60); });
+
+			AddSurface("screen.image", "currently shown image ID on an LCD surface",
+				s => string.IsNullOrEmpty(s.CurrentlyShownImage) ? "none" : s.CurrentlyShownImage,
+				(s, val) =>
+				{
+					s.ClearImagesFromSelection();
+					if (!Same(val, "none") && val.Length > 0)
+					{
+						s.ContentType = ContentType.TEXT_AND_IMAGE;
+						s.AddImageToSelection(val, true);
+					}
+				});
+
+			AddSurface("screen.sprites", "available sprite texture names on an LCD surface",
+				s => { var list = new List<string>(); s.GetSprites(list); return Some(list, 40); });
+
+			Adds("screen.gentex", "whether GeneratedTextures is supported on this host",
+				(item, arg) => item is IMySession ? (object)MyAPIGateway.GeneratedTextures.IsSupported : null);
+
+			// ---- events, chat, particles, campaign ---------------------------------------------------
+
+			Adds("events", "recorded watch events separated by |, or none",
+				(item, arg) => item is IMySession ? (watched.Count == 0 ? "none" : string.Join(" | ", watched)) : null);
+
+			Adds("events.count", "number of recorded watch events",
+				(item, arg) => item is IMySession ? (object)(double)watched.Count : null);
+
+			Adds("chat.sent", "whether the last chat command was left to send to others (false if a mod handled it)",
+				(item, arg) => item is IMySession ? (object)lastChatSent : null);
+
+			Adds("particles", "names of active particle effects, or none",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					var list = new List<string>();
+					foreach (MyParticleEffect e in MyParticlesManager.Effects)
+						list.Add(e.GetName() + (e.IsStopped ? "(stopped)" : ""));
+					return Some(list, 30);
+				});
+
+			Adds("particles.count", "number of active particle effects",
+				(item, arg) => item is IMySession ? (object)(double)MyParticlesManager.InstanceCount : null);
+
+			Adds("campaign", "active campaign name, or none",
+				(item, arg) => item is IMySession ? (MyCampaignManager.Static.IsCampaignRunning ? MyCampaignManager.Static.ActiveCampaignName : "none") : null);
+
+			// ---- commands ----------------------------------------------------------------------------
+
+			On("chat", "chat <text>", "injects a chat line through mod MessageEntered and MessageEnteredSender handlers", args =>
+			{
+				args.Need(1);
+				string text = string.Join(" ", args.Words);
+				bool sendToOthers = true;
+				ulong sender = MyAPIGateway.Multiplayer != null ? MyAPIGateway.Multiplayer.MyId : 0UL;
+				MyAPIUtilities.Static.EnterMessage(sender, text, ref sendToOthers);
+				lastChatSent = sendToOthers;
+			});
+
+			On("modmsg", "modmsg <id> <text>", "sends a mod-to-mod message via Utilities.SendModMessage", args =>
+			{
+				args.Need(2);
+				long id = (long)Number(args[0]);
+				MyAPIGateway.Utilities.SendModMessage(id, string.Join(" ", args.From(1)));
+			});
+
+			On("netmsg", "netmsg <ushortId> <text> [server|self|others] [raw]", "sends a multiplayer mod message (UTF-8, or base64 with raw)", args =>
+			{
+				args.Need(2);
+				bool raw = args.Flag("raw");
+				string mode = "server";
+				if (args.Flag("others")) mode = "others";
+				else if (args.Flag("self")) mode = "self";
+				else args.Flag("server");
+				ushort id = (ushort)Number(args[0]);
+				string payload = string.Join(" ", args.From(1));
+				byte[] data = raw ? Convert.FromBase64String(payload) : Encoding.UTF8.GetBytes(payload);
+				bool ok = mode == "others" ? MyAPIGateway.Multiplayer.SendMessageToOthers(id, data, true)
+					: mode == "self" ? MyAPIGateway.Multiplayer.SendMessageTo(id, data, MyAPIGateway.Multiplayer.MyId, true)
+					: MyAPIGateway.Multiplayer.SendMessageToServer(id, data, true);
+				if (!ok)
+					throw new Exception("the game refused to send netmsg " + id);
+			});
+
+			On("watch", "watch on|off|clear | watch modmsg <id> | watch netmsg <ushortId>", "records entity, screen, damage, chat, mod and network events into world events", args =>
+			{
+				string sub = args[0].ToLowerInvariant();
+				if (sub == "on") StartWatching();
+				else if (sub == "off") StopWatching();
+				else if (sub == "clear") watched.Clear();
+				else if (sub == "modmsg")
+				{
+					long id = (long)Number(args[1]);
+					if (!modWatchers.ContainsKey(id))
+					{
+						Action<object> h = p => Record("modmsg:" + id + ":" + (p == null ? "null" : p.ToString()));
+						modWatchers[id] = h;
+						MyAPIGateway.Utilities.RegisterMessageHandler(id, h);
+					}
+				}
+				else if (sub == "netmsg")
+				{
+					ushort id = (ushort)Number(args[1]);
+					if (!netWatchers.ContainsKey(id))
+					{
+						Action<ushort, byte[], ulong, bool> h = (hid, data, sender, fromServer) =>
+							Record("netmsg:" + hid + ":" + sender + ":" + (fromServer ? "srv" : "cli") + ":" + (data == null ? "" : Encoding.UTF8.GetString(data)));
+						netWatchers[id] = h;
+						MyAPIGateway.Multiplayer.RegisterSecureMessageHandler(id, h);
+					}
+				}
+				else
+					throw new Exception("usage: watch on|off|clear | watch modmsg <id> | watch netmsg <ushortId>");
+			});
+
+			On("pb", "pb <block> [argument]", "runs a programmable block with an optional argument", args =>
+			{
+				args.Need(1);
+				if (!MyAPIGateway.Session.SessionSettings.EnableIngameScripts)
+					throw new Exception("in-game scripts are disabled (set world EnableIngameScripts=true)");
+				string arg = args.Count > 1 ? string.Join(" ", args.From(1)) : "";
+				foreach (object item in Items(Find(args[0])))
+				{
+					IMyProgrammableBlock pb = PbOf(item);
+					if (pb == null)
+						throw new Exception(Label(item) + " is not a programmable block");
+					if (pb.HasCompileErrors)
+						throw new Exception(Label(item) + " has compile errors");
+					pb.Run(arg);
+				}
+			});
+
+			On("terminal", "terminal <block>|close", "opens a block's terminal screen to capture dynamic CustomControlGetter controls, or closes it", args =>
+			{
+				if (Same(args[0], "close"))
+				{
+					MyAPIGateway.Gui.CloseTerminalScreen();
+					resumeAt = tick + 2;
+					return;
+				}
+				EnsureTerminalHooked();
+				IMyTerminalBlock block = null;
+				foreach (object item in Items(Find(args[0]))) { block = TerminalBlockOf(item); break; }
+				if (block == null)
+					throw new Exception(args[0] + " is not a terminal block");
+				if (MyAPIGateway.Session.Player == null || MyAPIGateway.Session.Player.Character == null)
+					throw new Exception("opening a terminal requires a player character on a client");
+				capturedControls.Remove(block.EntityId);
+				MyAPIGateway.Gui.ShowTerminalPage(MyTerminalPageEnum.ControlPanel, MyAPIGateway.Session.Player.Character, block);
+				WaitFor(() => capturedControls.ContainsKey(block.EntityId), 3, "terminal controls for " + block.CustomName);
+			});
+		}
+
+		// ---- helpers -------------------------------------------------------------------------------
+
+		void AddSurface(string name, string explanation, Func<Sandbox.ModAPI.Ingame.IMyTextSurface, object> read,
+			Action<Sandbox.ModAPI.Ingame.IMyTextSurface, string> write = null)
+		{
+			Func<object, string, object> r = (item, arg) =>
+			{
+				Sandbox.ModAPI.Ingame.IMyTextSurface s = SurfaceOf(item, arg);
+				return s == null ? null : read(s);
+			};
+			Func<object, string, string, bool> w = write == null ? (Func<object, string, string, bool>)null : (item, arg, val) =>
+			{
+				Sandbox.ModAPI.Ingame.IMyTextSurface s = SurfaceOf(item, arg);
+				if (s == null) return false;
+				write(s, val);
+				return true;
+			};
+			Adds(name, explanation, r, w);
+			Adds(name + ":", explanation, r, w);
+		}
+
+		static Sandbox.ModAPI.Ingame.IMyTextSurface SurfaceOf(object item, string arg)
+		{
+			var provider = EntityOf(item) as IMyTextSurfaceProvider;
+			if (provider == null) return null;
+			int index = string.IsNullOrEmpty(arg) ? 0 : (int)Number(arg);
+			if (index < 0 || index >= provider.SurfaceCount)
+				throw new Exception(Label(item) + " has " + provider.SurfaceCount + " screen(s), not #" + index);
+			return provider.GetSurface(index);
+		}
+
+		static IMyEntity EntityOf(object item)
+		{
+			var slim = item as IMySlimBlock;
+			return slim != null ? slim.FatBlock : item as IMyEntity;
+		}
+
+		static IMyTerminalBlock TerminalBlockOf(object item) { return EntityOf(item) as IMyTerminalBlock; }
+		static IMyProgrammableBlock PbOf(object item) { return EntityOf(item) as IMyProgrammableBlock; }
+
+		List<IMyTerminalControl> ControlsOf(IMyTerminalBlock block)
+		{
+			List<IMyTerminalControl> list;
+			return capturedControls.TryGetValue(block.EntityId, out list) ? list : Terminal.All(block);
+		}
+
+		void EnsureTerminalHooked()
+		{
+			if (terminalHooked) return;
+			terminalHooked = true;
+			MyAPIGateway.TerminalControls.CustomControlGetter += OnCustomControls;
+			MyAPIGateway.TerminalControls.CustomActionGetter += OnCustomActions;
+		}
+
+		void OnCustomControls(IMyTerminalBlock block, List<IMyTerminalControl> controls)
+		{
+			if (block != null && controls != null)
+				capturedControls[block.EntityId] = new List<IMyTerminalControl>(controls);
+		}
+
+		void OnCustomActions(IMyTerminalBlock block, List<IMyTerminalAction> actions)
+		{
+			if (block != null && actions != null)
+				capturedActions[block.EntityId] = new List<IMyTerminalAction>(actions);
+		}
+
+		void StartWatching()
+		{
+			if (watching) return;
+			watching = true;
+			MyAPIGateway.Entities.OnEntityAdd += OnWatchEntityAdd;
+			MyAPIGateway.Entities.OnEntityRemove += OnWatchEntityRemove;
+			if (watchScreenAdded == null)
+			{
+				watchScreenAdded = s => Record("screen+:" + (s == null ? "null" : s.GetType().Name));
+				watchScreenRemoved = s => Record("screen-:" + (s == null ? "null" : s.GetType().Name));
+			}
+			MyVisualScriptLogicProvider.ScreenAdded += watchScreenAdded;
+			MyVisualScriptLogicProvider.ScreenRemoved += watchScreenRemoved;
+			MyAPIGateway.Utilities.MessageEnteredSender += OnWatchChat;
+			if (!damageHooked)
+			{
+				damageHooked = true;
+				MyAPIGateway.Session.DamageSystem.RegisterAfterDamageHandler(int.MaxValue, OnWatchDamage);
+			}
+		}
+
+		void StopWatching()
+		{
+			if (watching)
+			{
+				watching = false;
+				MyAPIGateway.Entities.OnEntityAdd -= OnWatchEntityAdd;
+				MyAPIGateway.Entities.OnEntityRemove -= OnWatchEntityRemove;
+				if (watchScreenAdded != null)
+				{
+					MyVisualScriptLogicProvider.ScreenAdded -= watchScreenAdded;
+					MyVisualScriptLogicProvider.ScreenRemoved -= watchScreenRemoved;
+				}
+				MyAPIGateway.Utilities.MessageEnteredSender -= OnWatchChat;
+			}
+			foreach (KeyValuePair<long, Action<object>> kv in modWatchers)
+				MyAPIGateway.Utilities.UnregisterMessageHandler(kv.Key, kv.Value);
+			modWatchers.Clear();
+			foreach (KeyValuePair<ushort, Action<ushort, byte[], ulong, bool>> kv in netWatchers)
+				MyAPIGateway.Multiplayer.UnregisterSecureMessageHandler(kv.Key, kv.Value);
+			netWatchers.Clear();
+		}
+
+		void UnhookModding()
+		{
+			MyAPIGateway.Entities.OnCloseAll -= UnhookModding;
+			StopWatching();
+			if (terminalHooked)
+			{
+				terminalHooked = false;
+				MyAPIGateway.TerminalControls.CustomControlGetter -= OnCustomControls;
+				MyAPIGateway.TerminalControls.CustomActionGetter -= OnCustomActions;
+			}
+		}
+
+		void Record(string entry)
+		{
+			if (watched.Count >= 200) watched.RemoveAt(0);
+			watched.Add(entry);
+		}
+
+		void OnWatchEntityAdd(IMyEntity e) { Record("entity+:" + (string.IsNullOrEmpty(e.DisplayName) ? e.GetType().Name : e.DisplayName)); }
+		void OnWatchEntityRemove(IMyEntity e) { Record("entity-:" + (string.IsNullOrEmpty(e.DisplayName) ? e.GetType().Name : e.DisplayName)); }
+		void OnWatchChat(ulong sender, string msg, ref bool send) { Record("chat:" + sender + ":" + msg); }
+		void OnWatchDamage(object target, MyDamageInformation info)
+		{
+			if (watching) Record("damage:" + info.Type.String + ":" + Num(info.Amount));
+		}
+
+		static string DefinitionErrors(TErrorSeverity minimum)
+		{
+			var list = new List<string>();
+			foreach (MyDefinitionErrors.Error e in MyDefinitionErrors.GetErrors())
+				if (e.Severity >= minimum)
+					list.Add(e.ErrorSeverity + ":" + e.ModName + ":" + e.Message);
+			return list.Count == 0 ? "none" : Some(list, 20);
+		}
+
+		static HashSet<Guid> ClaimedStorageGuids()
+		{
+			var set = new HashSet<Guid>();
+			foreach (MyModStorageComponentDefinition def in MyDefinitionManager.Static.GetEntityComponentDefinitions<MyModStorageComponentDefinition>())
+				if (def.RegisteredStorageGuids != null)
+					foreach (Guid g in def.RegisteredStorageGuids)
+						set.Add(g);
+			return set;
+		}
+
+		/// <summary>Finds a definition across all game definition collections, not only GetAllDefinitions().</summary>
+		/// <summary>Definitions the game keeps apart from GetAllDefinitions.</summary>
+		static MyDefinitionBase OtherDefinition(MyDefinitionId id)
+		{
+			MyDefinitionBase found = MyDefinitionManager.Static.GetDefinition<MyDefinitionBase>(id)
+				?? FindIn(id, MyDefinitionManager.Static.GetPlanetsGeneratorsDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetVoxelMaterialDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetLCDTexturesDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetWeaponDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetSoundDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetSpawnGroupDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetWeatherDefinitions())
+				?? FindIn(id, MyDefinitionManager.Static.GetTransparentMaterialDefinitions());
+			if (found != null)
+				return found;
+			MyAmmoDefinition ammo;
+			if (MyDefinitionManager.Static.TryGetAmmoDefinition(id, out ammo)) return ammo;
+			MyWeaponDefinition weapon;
+			if (MyDefinitionManager.Static.TryGetWeaponDefinition(id, out weapon)) return weapon;
+			MyPrefabDefinition prefab = MyDefinitionManager.Static.GetPrefabDefinition(id.SubtypeName);
+			return prefab != null && prefab.Id == id ? prefab : null;
+		}
+
+		static MyDefinitionBase FindIn<T>(MyDefinitionId id, IEnumerable<T> defs) where T : MyDefinitionBase
+		{
+			if (defs == null) return null;
+			foreach (T def in defs)
+				if (def != null && def.Id == id)
+					return def;
+			return null;
+		}
+
+		/// <summary>
+		/// Reads common typed fields directly from definition classes, including fields GetObjectBuilder() omits
+		/// (e.g. Component Mass, Battery MaxStoredPower). Returns null if not handled here so XML fallback can run.
+		/// </summary>
+		static object TypedDefinitionValue(MyDefinitionBase def, string name)
+		{
+			string k = name.ToLowerInvariant();
+			switch (k)
+			{
+				case "id": return Short(def.Id);
+				case "type": return def.Id.TypeId.ToString().Replace("MyObjectBuilder_", "");
+				case "subtype": return def.Id.SubtypeName;
+				case "displayname": return def.DisplayNameText ?? "";
+				case "public": return def.Public;
+				case "enabled": return def.Enabled;
+				case "mod": return def.Context == null || def.Context.IsBaseGame ? "game" : def.Context.ModName;
+				case "dlcs": return def.DLCs == null || def.DLCs.Length == 0 ? "none" : string.Join(", ", def.DLCs);
+			}
+			var phys = def as MyPhysicalItemDefinition;
+			if (phys != null)
+			{
+				switch (k)
+				{
+					case "mass": return (double)phys.Mass;
+					case "volume": return (double)phys.Volume;
+					case "maxstackamount": return (double)phys.MaxStackAmount;
+					case "minimalpriceperunit": return (double)phys.MinimalPricePerUnit;
+					case "health": return (double)phys.Health;
+					case "model": return phys.Model ?? "none";
+				}
+				var comp = def as MyComponentDefinition;
+				if (comp != null)
+				{
+					if (k == "maxintegrity") return (double)comp.MaxIntegrity;
+					if (k == "dropprobability") return (double)comp.DropProbability;
+				}
+				var mag = def as MyAmmoMagazineDefinition;
+				if (mag != null)
+				{
+					if (k == "capacity") return (double)mag.Capacity;
+					if (k == "ammodefinitionid") return Short(mag.AmmoDefinitionId);
+				}
+			}
+			var cube = def as MyCubeBlockDefinition;
+			if (cube != null)
+			{
+				switch (k)
+				{
+					case "cubesize": return cube.CubeSize.ToString();
+					case "size": return cube.Size.X + "," + cube.Size.Y + "," + cube.Size.Z;
+					case "pcu": return (double)cube.PCU;
+					case "maxintegrity": return (double)cube.MaxIntegrity;
+					case "buildtimeseconds": return cube.IntegrityPointsPerSec > 0 ? (double)(cube.MaxIntegrity / cube.IntegrityPointsPerSec) : 0.0;
+					case "integritypointspersec": return (double)cube.IntegrityPointsPerSec;
+					case "disassembleratio": return (double)cube.DisassembleRatio;
+					case "deformationratio": return (double)cube.DeformationRatio;
+					case "model": return cube.Model ?? "none";
+					case "blockpairname": return cube.BlockPairName ?? "";
+					case "mass": return (double)cube.Mass;
+					case "isairtight": return cube.IsAirTight.HasValue ? (object)cube.IsAirTight.Value : "auto";
+					case "generaldamagemultiplier": return (double)cube.GeneralDamageMultiplier;
+					case "components":
+						if (cube.Components == null || cube.Components.Length == 0) return "none";
+						var parts = new List<string>();
+						foreach (MyCubeBlockDefinition.Component c in cube.Components)
+							parts.Add(c.Definition.Id.SubtypeName + "x" + c.Count);
+						return string.Join(", ", parts);
+				}
+			}
+			var power = def as MyPowerProducerDefinition;
+			if (power != null && k == "maxpoweroutput") return (double)power.MaxPowerOutput;
+			var bat = def as MyBatteryBlockDefinition;
+			if (bat != null)
+			{
+				if (k == "maxstoredpower") return (double)bat.MaxStoredPower;
+				if (k == "initialstoredpowerratio") return (double)bat.InitialStoredPowerRatio;
+				if (k == "requiredpowerinput") return (double)bat.RequiredPowerInput;
+				if (k == "rechargemultiplier") return (double)bat.RechargeMultiplier;
+			}
+			var reactor = def as MyReactorDefinition;
+			if (reactor != null)
+			{
+				if (k == "fuelproductiontocapacitymultiplier") return (double)reactor.FuelProductionToCapacityMultiplier;
+				if (k == "inventorymaxvolume") return (double)reactor.InventoryMaxVolume;
+			}
+			var thrust = def as MyThrustDefinition;
+			if (thrust != null)
+			{
+				if (k == "forcemagnitude") return (double)thrust.ForceMagnitude;
+				if (k == "maxpowerconsumption") return (double)thrust.MaxPowerConsumption;
+				if (k == "minpowerconsumption") return (double)thrust.MinPowerConsumption;
+				if (k == "thrustertype") return thrust.ThrusterType.String;
+			}
+			var tank = def as MyGasTankDefinition;
+			if (tank != null)
+			{
+				if (k == "capacity") return (double)tank.Capacity;
+				if (k == "storedgasid") return Short(tank.StoredGasId);
+			}
+			var cargo = def as MyCargoContainerDefinition;
+			if (cargo != null && k == "inventorysize") return Text(cargo.InventorySize);
+			var prod = def as MyProductionBlockDefinition;
+			if (prod != null)
+			{
+				if (k == "standbypowerconsumption") return (double)prod.StandbyPowerConsumption;
+				if (k == "operationalpowerconsumption") return (double)prod.OperationalPowerConsumption;
+				if (k == "inventorymaxvolume") return (double)prod.InventoryMaxVolume;
+			}
+			var asm = def as MyAssemblerDefinition;
+			if (asm != null && k == "assemblyspeed") return (double)asm.AssemblySpeed;
+			var refn = def as MyRefineryDefinition;
+			if (refn != null)
+			{
+				if (k == "refinespeed") return (double)refn.RefineSpeed;
+				if (k == "materialefficiency") return (double)refn.MaterialEfficiency;
+			}
+			var jump = def as MyJumpDriveDefinition;
+			if (jump != null)
+			{
+				if (k == "powerneededforjump") return (double)jump.PowerNeededForJump;
+				if (k == "maxjumpdistance") return (double)jump.MaxJumpDistance;
+				if (k == "maxjumpmass") return (double)jump.MaxJumpMass;
+				if (k == "requiredpowerinput") return (double)jump.RequiredPowerInput;
+			}
+			var gyro = def as MyGyroDefinition;
+			if (gyro != null)
+			{
+				if (k == "forcemagnitude") return (double)gyro.ForceMagnitude;
+				if (k == "requiredpowerinput") return (double)gyro.RequiredPowerInput;
+			}
+			var antenna = def as MyRadioAntennaDefinition;
+			if (antenna != null && k == "maxbroadcastradius") return (double)antenna.MaxBroadcastRadius;
+			var beacon = def as MyBeaconDefinition;
+			if (beacon != null && k == "maxbroadcastradius") return (double)beacon.MaxBroadcastRadius;
+			var ore = def as MyOreDetectorDefinition;
+			if (ore != null && k == "maximumrange") return (double)ore.MaximumRange;
+			var piston = def as MyPistonBaseDefinition;
+			if (piston != null)
+			{
+				if (k == "minimum") return (double)piston.Minimum;
+				if (k == "maximum") return (double)piston.Maximum;
+				if (k == "maxvelocity") return (double)piston.MaxVelocity;
+			}
+			var bp = def as MyBlueprintDefinitionBase;
+			if (bp != null && k == "baseproductiontimeinseconds") return (double)bp.BaseProductionTimeInSeconds;
+			var wep = def as MyWeaponDefinition;
+			if (wep != null && k == "reloadtime") return (double)wep.ReloadTime;
+			var ammo = def as MyAmmoDefinition;
+			if (ammo != null)
+			{
+				if (k == "desiredspeed") return (double)ammo.DesiredSpeed;
+				if (k == "maxtrajectory") return (double)ammo.MaxTrajectory;
+				if (k == "backkickforce") return (double)ammo.BackkickForce;
+			}
+			var proj = def as MyProjectileAmmoDefinition;
+			if (proj != null)
+			{
+				if (k == "projectilemassdamage") return (double)proj.ProjectileMassDamage;
+				if (k == "projectilehealthdamage") return (double)proj.ProjectileHealthDamage;
+			}
+			var mis = def as MyMissileAmmoDefinition;
+			if (mis != null)
+			{
+				if (k == "missileexplosionradius") return (double)mis.MissileExplosionRadius;
+				if (k == "missileexplosiondamage") return (double)mis.MissileExplosionDamage;
+			}
+			var vox = def as MyVoxelMaterialDefinition;
+			if (vox != null)
+			{
+				if (k == "minedore") return vox.MinedOre ?? "none";
+				if (k == "minedoreratio") return (double)vox.MinedOreRatio;
+				if (k == "canbeharvested") return vox.CanBeHarvested;
+			}
+			var planet = def as MyPlanetGeneratorDefinition;
+			if (planet != null)
+			{
+				if (k == "surfacegravity") return (double)planet.SurfaceGravity;
+				if (k == "hasatmosphere") return planet.HasAtmosphere;
+			}
+			var sg = def as MySpawnGroupDefinition;
+			if (sg != null)
+			{
+				if (k == "frequency") return (double)sg.Frequency;
+				if (k == "ispirate") return sg.IsPirate;
+				if (k == "iscargoship") return sg.IsCargoShip;
+				if (k == "isencounter") return sg.IsEncounter;
+			}
+			var lcd = def as MyLCDTextureDefinition;
+			if (lcd != null)
+			{
+				if (k == "texturepath") return lcd.TexturePath ?? "none";
+				if (k == "spritepath") return lcd.SpritePath ?? "none";
+				if (k == "selectable") return lcd.Selectable;
+			}
+			return null;
+		}
+	}
+}

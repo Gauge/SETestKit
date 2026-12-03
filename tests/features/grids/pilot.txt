@@ -1,0 +1,10 @@
+# Cockpit seating and synthetic MoveAndRotate control input drives thrusters
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockCockpit@1,0,0:Forward,Up LargeBlockSmallThrust@0,0,1:Forward,Up LargeBlockSmallThrust@0,0,-2:Backward,Up at=space ship noplate
+until g/Battery working=true within=5
+expect g/Cockpit status=Empty controlled=false
+expect g controlled=false speed=0
+pilot g/Cockpit move=0,0,-1 for=1.5s
+expect g/Cockpit status=Occupied controlled=true
+expect g controlled=true speed>1
+pilot exit g/Cockpit
+expect g/Cockpit status=Empty within=2

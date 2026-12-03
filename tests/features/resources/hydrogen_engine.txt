@@ -1,0 +1,10 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build h LargeHydrogenEngine@0,0,0 LargeBlockConveyor@0,0,-1 LargeHydrogenTankSmall@0,1,-1 LargeBlockBatteryBlock@1,0,0 LargeBlockArmorBlock@0,-1,-1 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@1,-1,0 noplate
+# Keep battery in Auto first so conveyor system is powered while engine fills its internal tank
+until h/Battery working=true within=5
+until h/Engine working=true Capacity>0 within=10
+# Switch battery to Recharge so the Hydrogen Engine supplies real load and drains the H2 tank
+set h/Battery charge=10 charge.mode=Recharge
+until h/Engine res.out:e>0 res.in:h2>0 within=10
+expect h/Tank fill<100 within=10

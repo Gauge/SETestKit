@@ -1,0 +1,22 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build cv LargeBlockSmallContainer@0,0,0 LargeBlockConveyor@1,0,0 LargeBlockSmallContainer@2,0,0 OxygenGenerator/@1,1,0 LargeBlockSmallContainer@5,0,0 LargeBlockBatteryBlock@1,0,1 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@2,-1,0 LargeBlockArmorBlock@3,-1,0 LargeBlockArmorBlock@4,-1,0 LargeBlockArmorBlock@5,-1,0 LargeBlockArmorBlock@1,-1,1 noplate
+set cv/OxygenGenerator enabled=false
+until cv/Battery working=true within=5
+until cv/@0,0,0 connected:cv/@2,0,0=true within=5
+expect cv/@0,0,0 connected:cv/@2,0,0:Ore/Iron=true
+expect cv/@0,0,0 connected:cv/@5,0,0=false
+# Transfer through conveyor
+set cv/@0,0,0 item:Ore/Iron=100 item:Ore/Ice=50
+expect cv/@2,0,0 item:Ore/Iron=0
+transfer cv/@0,0,0 cv/@2,0,0 Ore/Iron 40
+expect cv/@0,0,0 item:Ore/Iron=60
+expect cv/@2,0,0 item:Ore/Iron=40
+# Pull through conveyor system (into a pulling block with non-null PullInformation)
+expect cv/OxygenGenerator item:Ore/Ice=0
+transfer cv/@0,0,0 cv/OxygenGenerator Ore/Ice 20 pull
+expect cv/@0,0,0 item:Ore/Ice=30
+expect cv/OxygenGenerator item:Ore/Ice=20
+# Direct transfer skips conveyors (works even to isolated container)
+transfer cv/@0,0,0 cv/@5,0,0 Ore/Iron 10 direct
+expect cv/@5,0,0 item:Ore/Iron=10

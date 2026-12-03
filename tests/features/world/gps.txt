@@ -1,0 +1,8 @@
+expect world gps:TestHome=none
+set world gps:TestHome=100,200,300
+expect world gps~TestHome
+expect world gps:TestHome=100,200,300
+set world gps:TestHome=400,500,600
+expect world gps:TestHome=400,500,600
+set world gps:TestHome=remove
+expect world gps:TestHome=none

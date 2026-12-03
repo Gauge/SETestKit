@@ -1,0 +1,8 @@
+# A world saved with the published Grid Garage, loaded with the repository's code.
+build g GridStorageBlock LargeBlockBatteryBlock
+set g/GridStorageBlock data=kept
+expect def:UpgradeModule/GridStorageBlock mod=LT.1893742731
+upgrade
+expect def:UpgradeModule/GridStorageBlock mod=gridstorage
+expect g/GridStorageBlock data=kept
+until g/GridStorageBlock working=true within=10

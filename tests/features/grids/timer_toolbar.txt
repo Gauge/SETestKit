@@ -1,0 +1,14 @@
+# Timer block countdown and Button Panel wired and triggered via toolbar
+build g LargeBlockBatteryBlock@0,0,0 TimerBlockLarge@1,0,0 ButtonPanelLarge@2,0,0 SmallLight@3,0,0 at=space station noplate
+until g/Timer working=true within=5
+set g/Light enabled=false
+expect g/Light enabled=false
+expect g/Timer status=Idle
+toolbar g/Timer set 0 g/Light OnOff_On
+set g/Timer TriggerDelay=1
+press g/Timer Start
+expect g/Timer status=CountingDown
+until g/Light enabled=true within=5
+toolbar g/Button set 0 g/Light OnOff_Off
+toolbar g/Button trigger 0
+expect g/Light enabled=false within=2

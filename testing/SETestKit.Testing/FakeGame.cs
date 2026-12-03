@@ -64,8 +64,10 @@ namespace SETestKit.Testing
         public ulong MyId { get; }
         public ulong ServerId { get; }
 
-        readonly Dictionary<ushort, Action<ushort, byte[], ulong, bool>> secureHandlers = new();
-        readonly Dictionary<ushort, Action<byte[]>> legacyHandlers = new();
+        readonly Dictionary<ushort, List<Action<ushort, byte[], ulong, bool>>> secureHandlers = new();
+        readonly Dictionary<ushort, List<Action<byte[]>>> legacyHandlers = new();
+        /// <summary>Takes what the mod sends, when this machine is part of a <see cref="FakeNetwork"/>.</summary>
+        internal Action<SentMessage> Carry;
 
         public static FakeGame Server(ulong steamId = 1) => new(isServer: true, isDedicated: false, myId: steamId, serverId: steamId);
         public static FakeGame DedicatedServer(ulong serverId = 1) => new(isServer: true, isDedicated: true, myId: serverId, serverId: serverId);
@@ -123,10 +125,10 @@ namespace SETestKit.Testing
                 .Returns("get_MyId", myId)
                 .Returns("get_ServerId", serverId)
                 .On("IsServerPlayer", a => isServer)
-                .On("RegisterSecureMessageHandler", a => { secureHandlers[(ushort)a[0]] = (Action<ushort, byte[], ulong, bool>)a[1]; return null; })
-                .On("UnregisterSecureMessageHandler", a => { secureHandlers.Remove((ushort)a[0]); return null; })
-                .On("RegisterMessageHandler", a => { legacyHandlers[(ushort)a[0]] = (Action<byte[]>)a[1]; return null; })
-                .On("UnregisterMessageHandler", a => { legacyHandlers.Remove((ushort)a[0]); return null; })
+                .On("RegisterSecureMessageHandler", a => { Add(secureHandlers, a); return null; })
+                .On("UnregisterSecureMessageHandler", a => { Remove(secureHandlers, a); return null; })
+                .On("RegisterMessageHandler", a => { Add(legacyHandlers, a); return null; })
+                .On("UnregisterMessageHandler", a => { Remove(legacyHandlers, a); return null; })
                 .On("SendMessageToServer", a => Send(a, 0, "server"))
                 .On("SendMessageToOthers", a => Send(a, 0, "others"))
                 .On("SendMessageTo", a => Send(a, (ulong)a[2], "to"));
@@ -168,8 +170,22 @@ namespace SETestKit.Testing
         object Send(object[] a, ulong to, string via)
         {
             bool reliable = a.Length < 4 ? (a.Length < 3 || a[2] is not bool b || b) : a[3] is not bool r || r;
-            Sent.Add(new SentMessage((ushort)a[0], (byte[])a[1], to, reliable, via));
+            var message = new SentMessage((ushort)a[0], (byte[])a[1], to, reliable, via);
+            if (!reliable && message.Data.Length > 1024) return false;  // the game refuses these
+            Sent.Add(message);
+            Carry?.Invoke(message);
             return true;
+        }
+
+        static void Add<T>(Dictionary<ushort, List<T>> handlers, object[] a)
+        {
+            if (!handlers.TryGetValue((ushort)a[0], out var list)) handlers[(ushort)a[0]] = list = new List<T>();
+            list.Add((T)a[1]);
+        }
+
+        static void Remove<T>(Dictionary<ushort, List<T>> handlers, object[] a)
+        {
+            if (handlers.TryGetValue((ushort)a[0], out var list)) list.Remove((T)a[1]);
         }
 
         void Run(object[] a)
@@ -184,12 +200,20 @@ namespace SETestKit.Testing
         /// <summary>Hands a packet to the mod's handler on that channel, as the game does on receipt.</summary>
         public void Deliver(ushort channel, byte[] data, ulong sender, bool fromServer = true)
         {
-            if (secureHandlers.TryGetValue(channel, out var secure)) { secure(channel, data, sender, fromServer); return; }
-            if (legacyHandlers.TryGetValue(channel, out var legacy)) { legacy(data); return; }
-            throw new InvalidOperationException($"nothing registered a message handler on channel {channel}");
+            if (!HasHandler(channel)) throw new InvalidOperationException($"nothing registered a message handler on channel {channel}");
+            Receive(channel, data, sender, fromServer);
         }
 
-        public bool HasHandler(ushort channel) => secureHandlers.ContainsKey(channel) || legacyHandlers.ContainsKey(channel);
+        /// <summary>Every handler on the channel, legacy ones first, as the game calls them. None: the packet is ignored.</summary>
+        internal void Receive(ushort channel, byte[] data, ulong sender, bool fromServer)
+        {
+            if (legacyHandlers.TryGetValue(channel, out var legacy))
+                foreach (var handler in legacy) handler(data);
+            if (secureHandlers.TryGetValue(channel, out var secure))
+                foreach (var handler in secure) handler(channel, data, sender, fromServer);
+        }
+
+        public bool HasHandler(ushort channel) => secureHandlers.TryGetValue(channel, out var s) && s.Count > 0 || legacyHandlers.TryGetValue(channel, out var l) && l.Count > 0;
 
         /// <summary>Runs work queued for the game thread, including work that work queues.</summary>
         public void Pump() { while (GameThread.Count > 0) GameThread.Dequeue()(); }

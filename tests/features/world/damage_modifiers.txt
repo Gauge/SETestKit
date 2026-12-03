@@ -1,0 +1,23 @@
+set world events:damage=on
+expect world events.count:damage=0
+build a LargeBlockArmorBlock*2
+expect a destructible=true immune=false
+expect a/LargeBlockArmorBlock[0] integrity=100
+set a destructible=false
+expect a destructible=false
+damage a/LargeBlockArmorBlock[0] 500 type=Bullet
+expect a/LargeBlockArmorBlock[0] integrity=100
+set a destructible=true immune=true
+expect a destructible=true immune=true
+damage a/LargeBlockArmorBlock[0] 500 type=Bullet
+expect a/LargeBlockArmorBlock[0] integrity=100
+set a immune=false dmgmod=0.5
+expect a immune=false
+damage a/LargeBlockArmorBlock[0] 500 type=Grind
+expect a/LargeBlockArmorBlock[0] integrity<100
+expect world events.count:damage>=1
+expect world events:damage~Grind
+set world DestructibleBlocks=false
+expect world DestructibleBlocks=false
+set world DestructibleBlocks=true events:damage=off
+expect world DestructibleBlocks=true

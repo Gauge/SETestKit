@@ -1,0 +1,15 @@
+# Sensor detects an entering grid and triggers enter/exit toolbar slots
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockSensor@1,0,0:Forward,Up SmallLight@2,0,0 at=500,200000,500 station noplate
+until g/Sensor working=true within=5
+set g/Light enabled=false
+set g/Sensor "Detect Players"=false "Detect Stations"=false "Detect Large Ships"=true Front=20 Back=5 Left=10 Right=10 Top=10 Bottom=10
+toolbar g/Sensor set 0 g/Light OnOff_On
+toolbar g/Sensor set 1 g/Light OnOff_Off
+wait 0.5s
+expect g/Sensor status=Idle
+build intruder LargeBlockArmorBlock at=g+0,0,-8 ship noplate
+until g/Sensor status=Active within=5
+expect g/Light enabled=true within=2
+remove intruder
+until g/Sensor status=Idle within=5
+expect g/Light enabled=false within=2

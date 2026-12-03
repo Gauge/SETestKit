@@ -1,0 +1,8 @@
+# Doors open and close over game time, updating status and open ratio
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockSlideDoor@1,0,0 at=space station noplate
+until g/Sliding working=true within=5
+expect g/Sliding status=Closed open=0
+press g/Sliding Open_On
+until g/Sliding status=Open open=1 within=5
+press g/Sliding Open_Off
+until g/Sliding status=Closed open=0 within=5

@@ -3,6 +3,7 @@
 One test kit for every Space Engineers mod in this folder, current or new. It came from the
 harnesses GrappleHook, Thermodynamics and GridGarage each grew by themselves. What they shared now
 lives here, driven by a small `setk.ini` in each mod. Linux and Windows run the same code and commands.
+`setk guide` is the one-page version of this file; `ROADMAP.md` says what it covers.
 
 | Layer | Command | What it catches | Needs |
 |---|---|---|---|
@@ -10,6 +11,7 @@ lives here, driven by a small `setk.ini` in each mod. Linux and Windows run the 
 | Compile | `setk check` | what the game's compiler rejects: C# 6, .NET 4.8, removed game API, whitelist violations (MDK01), in the mod and in its probe | dotnet, the game |
 | Unit | the mod's `tests/` | logic, save and wire formats, server/client flows, using the real game assemblies with `FakeGame` | dotnet 9, the game |
 | Mutation | `setk mutate` | tests that pass whether the code is right or wrong | the mod's tests |
+| Scenarios | `setk live test` | behaviour in the real game, written as text files of `setk do` commands | the game |
 | Live | `setk live e2e` | everything else: the real game, headless, with a scripted probe inside it | the game, Steam; on Linux also gamescope, Proton |
 
 ```
@@ -105,6 +107,15 @@ A test project then gets:
     `InvokeOnGameThread` → `Pump()`), Multiplayer (handlers, `Sent`, `Deliver`), Session, Entities
     (`World`), Parallel (`DeferBackground`/`RunBackground`) and Players. Anything not set up throws
     and names the member. Add members with `game.Utilities.On("Name", ...)`.
+  - `FakeNetwork`: a server and its players in one test, for multiplayer. Each runs its own copy of the mod, so
+    statics are separate, and messages follow the game's rules: who receives them, and who they seem to come from.
+    Multiplayer is tested this way only, never with a real server. It does not fake the game's own syncing of
+    blocks and grids.
+    `var player = net.Join(); player.Do(() => Core.Ask()); net.Deliver(); net.Server.Get(() => Core.Asked)`
+  - `Cost`: fails a test when mod code became slower. `Cost.Check("a tick with 100 garages", () => core.Tick())`
+    records the cost in `tests/costs.json` the first time (commit it) and fails when it grows by more than 3%.
+    It counts instructions, so a busy machine does not change the result. Accept a new cost: `SETK_ACCEPT=1`.
+    On Windows it measures time instead, and only a quarter more fails.
   - `Fake<T>`: the same for any other game interface (a block, a grid, a player).
   - `KnownDefect`: `[Fact, KnownDefect("R01", "what is wrong")]`. The test passes while the defect
     exists, so the suite stays green and the defect stays documented. Fixing the code makes the test
@@ -148,12 +159,44 @@ world for the load and put back straight away. If any other world starts loading
 stopped before it can save. `down` never stops a game you started yourself. Other mods are linked into Mods/, never copied over a real folder. Only
 the mod's own folder is replaced on each deploy.
 
-**Load gate.** `up`/`e2e` first wait until the 1-minute load average is under `SETK_MAX_LOAD`
-(default 40), for up to `SETK_LOAD_WAIT` seconds (default 3600). `SETK_MAX_LOAD=0` skips the gate.
+**Load gate.** At its default low settings the game runs at the lowest priority on 8 cores, so it starts however
+busy the machine is. A full-size game (`LIVE_LOW=0`), or any run with `SETK_MAX_LOAD` set, first waits until the
+1-minute load average is under `SETK_MAX_LOAD` (default 40), for up to `SETK_LOAD_WAIT` seconds (default 3600).
 Windows has no load average, so setk measures the same thing, running plus waiting threads, for 3
 seconds. Every build runs at low priority (`SETK_NICE`, default 10) on one node.
 
+### Control: `setk do`
+
+`setk live up` adds a small bridge mod (`bridge/`) to the test world, and `setk do` sends it commands: build,
+change, operate and check anything in the running game, about a quarter of a second each.
+
+```
+setk do "build a LargeBlockBatteryBlock; until a/Battery working=true; expect a/Battery charge>90"
+```
+
+For menus, displays and hand tools, `key`, `click` and `type` use the keyboard and mouse, `shot` takes a screenshot
+and `looks` checks that the screen, or a part of it, still looks as it did. The first time, `looks` keeps the picture
+in `tests/live/scenarios/looks/`: check it, and commit it.
+
+`setk do help` lists the targets, values and commands. The list is read from the bridge's source, so it is always
+current. The bridge never stays in the Mods folder. `setk live reload` loads changed code into the running game in
+about 9 seconds.
+
+### Scenarios: `setk live test`
+
+Each `tests/live/scenarios/*.txt` is a list of those commands, one per line. They all run in one game session, and
+only failures are printed. `save` and `reload` test that data survives. The kit's own scenarios, which check the
+commands against the plain game, are in `tests/features`.
+
+### A mod's own commands
+
+Classes in `tests/live/commands/*.cs` add values and commands that use the mod's internals, and work everywhere the
+kit's own do: `expect base/Garage stored=3 within=5`. They are compiled into the mod when the test game starts and
+removed when it stops. `probe/ModCommands.cs` explains them, and `examples/gridgarage` has an example.
+
 ### Probes
+
+For code that runs every tick.
 
 A probe is the in-game test: a session component that logs one line per check, which setk reads back
 from the game log. Subclass `probe/ProbeBase.cs`; setk deploys it beside the probe.
@@ -223,18 +266,10 @@ Give the probe's grids distinctive names and find them by `DisplayName`.
 - **Keep game-independent rules pure** (a `Rules` class), so the offline tests can cover them fully.
   Keep the probe for what only the game can show.
 
-## Not here yet
-
-Two things in individual mods could become kit features:
-
-- Thermodynamics' **live command bridge** (`tools/live-game/bridge`): an RPC channel for driving the
-  running game from the test script.
-- GrappleHook's and Thermodynamics' **benchmark harnesses**, which compare against a frozen baseline
-  copy of the code.
-
 ## What has been tested where
 
-Linux: everything. Windows: Windows Python under Wine ran the offline selftest, and drove the real game in
+Linux: everything. Windows: nothing newer than `setk live e2e` has run there (`setk do`, scenarios, the screen
+commands, `Cost`). Before that, Windows Python under Wine ran the offline selftest, and drove the real game in
 Proton through a full `e2e` with clicks, chat and a screenshot. Not run on Windows yet: anything using
 `dotnet` (`check`, `test`, packing an MDK2 mod), bringing your own window back after a click, and a real
 Windows desktop in general. Start there with `setk doctor`, then `setk selftest`, then
@@ -244,12 +279,15 @@ Windows desktop in general. Start there with `setk doctor`, then `setk selftest`
 
 ```
 setk, setk.cmd        the command (Linux, Windows)
+bridge/               the mod that runs setk do's commands in the game (bridge/README.md)
+tests/features/       the kit's own scenarios
+docs/research/        each game feature: how a test reaches it
 setkit/               one module per command, and:
   common.py             config, paths, links, load gate, low-priority builds
   game.py               the running game; game_linux.py and game_windows.py are the only per-system code
   world.py, lowcfg.py   the test world, the low graphics settings
 templates/mod/        what setk new writes
-testing/              SETestKit.props, SETestKit.Testing (FakeGame, Fake<T>, KnownDefect, ModPaths)
-probe/ProbeBase.cs    the probe base class
+testing/              SETestKit.props, SETestKit.Testing (FakeGame, FakeNetwork, Fake<T>, Cost, KnownDefect, ModPaths)
+probe/                base classes for a mod's probe and its own setk do commands
 examples/gridgarage/  GridGarage driven by the kit
 ```

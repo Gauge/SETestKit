@@ -1,0 +1,12 @@
+expect world bots=0
+summon bot b1 CombatAstronaut at=here faction=SPRT
+expect b1 exists=true bot=true dead=false health>0
+expect world bots>=1
+char b1 kill
+expect b1 dead=true
+remove b1
+summon bot w1 Wolf at=ground
+expect w1 exists=true bot=true dead=false
+expect world bots>=1
+remove w1
+expect world bots=0 within=2

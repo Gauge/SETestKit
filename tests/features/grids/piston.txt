@@ -1,0 +1,9 @@
+# Piston spawns a mechanical subgrid top, extends, and retracts
+build g LargeBlockBatteryBlock@0,0,0 LargePistonBase@1,0,0:Forward,Up at=space station noplate
+until g/Piston working=true within=5
+expect g/Piston attached=true extension<1
+expect g construct=2 subgrids=2
+set g/Piston Velocity=5
+until g/Piston extension>4 within=5
+press g/Piston Retract
+until g/Piston extension<2 within=5

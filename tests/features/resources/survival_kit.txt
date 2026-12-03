@@ -1,0 +1,10 @@
+set world GameMode=Survival AssemblerSpeedMultiplier=5 EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build sk SurvivalKitLarge LargeBlockBatteryBlock
+until sk/Battery working=true within=5
+expect sk/Survival inv:1.Ingot/Iron=0 queue=empty
+set sk/Survival inv:0.Ore/Stone=200
+queue sk/Survival StoneOreToIngotBasic 2
+expect sk/Survival queue.count=1
+until sk/Survival inv:1.Ingot/Iron>0 within=10
+expect sk/Survival inv:0.Ore/Stone<200

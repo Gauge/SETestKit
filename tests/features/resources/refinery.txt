@@ -1,0 +1,8 @@
+set world GameMode=Survival RefinerySpeedMultiplier=5 EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build rf LargeRefinery LargeBlockBatteryBlock
+until rf/Battery working=true within=5
+expect rf/Refinery producing=false inv:1.Ingot/Iron=0
+set rf/Refinery inv:0.Ore/Iron=100
+until rf/Refinery inv:1.Ingot/Iron>0 within=10
+expect rf/Refinery inv:0.Ore/Iron<100

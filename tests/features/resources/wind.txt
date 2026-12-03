@@ -1,0 +1,9 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build w LargeBlockWindTurbine at=ground
+until w/Turbine working=true within=5
+# 9 parallel raycasts settle over ~1.5s
+until w/Turbine clearance>0 within=10
+expect w/Turbine turbine.wind>0 effectivity>0 res.maxout:e>0
+set w/Turbine effectivity=0.5
+expect w/Turbine effectivity=0.5

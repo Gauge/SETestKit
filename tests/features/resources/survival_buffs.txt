@@ -1,0 +1,13 @@
+# Survival buffs only initialize on character spawn in Survival with EnableSurvivalBuffs=true
+set world GameMode=Survival EnableSurvivalBuffs=true EnvironmentDamageMultiplier=0 FoodConsumptionRate=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+save
+reload
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+expect player buffs!=none
+set player buff:WeldingSpeed=1
+expect player buff:WeldingSpeed=1
+char player buffstep
+expect player buff:WeldingSpeed>=1
+set player buff:WeldingSpeed=0
+expect player buff:WeldingSpeed=0

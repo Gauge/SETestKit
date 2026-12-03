@@ -1,0 +1,16 @@
+# Ship welder welds an incomplete block; ship grinder grinds a separate grid's block down
+build g LargeBlockBatteryBlock@0,0,0 LargeShipWelder@1,0,0:Right,Up noplate
+place g LargeBlockArmorBlock@3,0,0 built=10
+until g/Battery working=true within=5
+expect g/@3,0,0 built<25
+set g/Welder enabled=true
+until g/@3,0,0 built=100 within=10
+expect g/Welder status=Activated
+set g/Welder enabled=false
+build h LargeBlockBatteryBlock@0,0,0 LargeShipGrinder@1,0,0:Right,Up at=space station noplate
+build victim LargeBlockArmorBlock@0,0,0 at=h+7.5,0,0 station noplate
+until h/Battery working=true within=5
+expect victim/@0,0,0 built=100
+set h/Grinder enabled=true
+until victim/@0,0,0 built<100 within=10
+set h/Grinder enabled=false

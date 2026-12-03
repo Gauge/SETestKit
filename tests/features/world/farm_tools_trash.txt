@@ -1,0 +1,21 @@
+build fgrid LargeBlockBatteryBlock LargeBlockFarmPlot
+until fgrid/LargeBlockFarmPlot working=true within=5
+expect fgrid/LargeBlockFarmPlot farm=empty
+farm fgrid/LargeBlockFarmPlot plant SeedItem/Fruit
+expect fgrid/LargeBlockFarmPlot farm=growing
+farm fgrid/LargeBlockFarmPlot clear
+expect fgrid/LargeBlockFarmPlot farm=empty
+remove fgrid
+build wtarget LargeBlockArmorBlock built=50
+expect wtarget/LargeBlockArmorBlock[0] built<60
+build welder LargeShipWelder LargeBlockBatteryBlock at=wtarget+0,0,4
+set welder/LargeShipWelder enabled=true
+until welder/LargeShipWelder working=true within=5
+expect wtarget/LargeBlockArmorBlock[0] built>60 within=5
+remove welder wtarget
+build trash LargeBlockArmorBlock at=space noplate ship
+expect trash exists=true
+set world TrashRemovalEnabled=true BlockCountThreshold=5 PlayerDistanceThreshold=20
+until trash exists=false within=15
+set world TrashRemovalEnabled=false
+expect world TrashRemovalEnabled=false

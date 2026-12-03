@@ -1,0 +1,16 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build sr LargeBlockSmallContainer@0,0,0 LargeBlockConveyorSorter@0,0,1 LargeBlockSmallContainer@0,0,2 LargeBlockBatteryBlock@1,0,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@0,-1,1 LargeBlockArmorBlock@0,-1,2 LargeBlockArmorBlock@1,-1,0 noplate
+turn sr/Sorter Forward Up
+until sr/Battery working=true within=5
+set sr/Sorter sorter.filter=whitelist:Ore/Iron
+expect sr/Sorter sorter.mode=Whitelist sorter.filter~Ore/Iron
+expect sr/@0,0,2 connected:sr/@0,0,0:Ore/Iron=true
+expect sr/@0,0,2 connected:sr/@0,0,0:Ore/Stone=false
+# Put both Iron and Stone in source; enable DrainAll so only Iron moves
+set sr/@0,0,2 item:Ore/Iron=50 item:Ore/Stone=50
+set sr/Sorter DrainAll=true
+until sr/@0,0,0 item:Ore/Iron>0 within=10
+expect sr/@0,0,0 item:Ore/Stone=0
+set sr/Sorter sorter.filter=clear
+expect sr/Sorter sorter.filter=empty

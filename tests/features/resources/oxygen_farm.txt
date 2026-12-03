@@ -1,0 +1,10 @@
+set world GameMode=Survival EnvironmentDamageMultiplier=0 EnableSunRotation=true daylength=24
+set player dmgmod=0 helmet=true oxygen=1 energy=1
+build o LargeBlockConveyor@-1,0,0 OxygenTank/@-1,1,0 LargeBlockOxygenFarm@0,0,0 LargeBlockBatteryBlock@-1,0,1 LargeBlockArmorBlock@-1,-1,0 LargeBlockArmorBlock@0,-1,0 LargeBlockArmorBlock@1,-1,0 LargeBlockArmorBlock@2,-1,0 LargeBlockArmorBlock@-1,-1,1 noplate
+set o/OxygenTank fill=0
+expect o/OxygenTank fill=0
+set world time=12
+until o/OxygenFarm working=true within=5
+until o/OxygenFarm o2farm>0 res.out:o2>0 within=10
+until o/OxygenTank res.in:o2>0 within=10
+set world daylength=120

@@ -1,0 +1,16 @@
+summon asteroid ast1 at=space size=32
+expect ast1 exists=true
+voxel fill ast1 radius=8 mat=Stone_01
+until world voxel.content:ast1>200 within=5
+expect world voxel.mat:ast1=Stone_01
+expect world voxel:ast1~Stone_01
+voxel paint ast1 radius=8 mat=Iron_01
+until world voxel.mat:ast1=Iron_01 within=5
+voxel cut ast1 radius=8
+until world voxel.content:ast1=0 within=5
+expect world voxel.mat:ast1=air
+voxel fill ast1 radius=8 mat=Stone_01
+until world voxel.content:ast1>200 within=5
+voxel crater ast1 radius=6 mat=Stone_01
+voxel revert ast1 radius=10
+remove ast1

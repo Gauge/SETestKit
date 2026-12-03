@@ -1,0 +1,12 @@
+# Landing gear detects surface contact, locks, and unlocks
+build pad LargeBlockArmorBlock*5@0,0,0 LargeBlockArmorBlock*5@0,0,1 LargeBlockArmorBlock*5@0,0,2 at=space station noplate
+build ship LargeBlockBatteryBlock@0,2,0 LargeBlockLandingGear@0,0,0:Forward,Up at=pad+5,2.75,0 ship noplate
+until ship/LandingGear working=true within=5
+set ship/LandingGear AutoLock=false
+gridop ship force 0,-15000,0
+until ship/LandingGear status=ReadyToLock within=5
+expect ship/LandingGear attached=false
+press ship/LandingGear Lock
+until ship/LandingGear status=Locked attached=true within=5
+press ship/LandingGear Unlock
+until ship/LandingGear attached=false within=5

@@ -1,0 +1,11 @@
+# A ship goes into the garage, and is still there after the world is saved and loaded.
+build base GridStorageBlock LargeBlockBatteryBlock at=space
+build cargo1 SmallBlockBatteryBlock ship at=base+20,0,0
+until base/GridStorageBlock working=true within=10
+expect base/GridStorageBlock stored=0
+garage base cargo1
+until base/GridStorageBlock stored=1 within=10
+until cargo1 exists=false within=10
+save
+reload
+expect base/GridStorageBlock stored=1

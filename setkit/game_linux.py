@@ -2,7 +2,7 @@
 display and frames are read back with XGetImage, so nothing appears on the desktop.
 
 Environment: LIVE_LOW (1: 960x540 at 20 fps, lowest graphics, niced and pinned; 0: full size),
-LIVE_WIDTH/HEIGHT/FPS, LIVE_NICE (10), LIVE_CPUS (0-7), LIVE_PULSAR (1: through Pulsar and its
+LIVE_WIDTH/HEIGHT/FPS, LIVE_NICE (19), LIVE_CPUS (0-7), LIVE_PULSAR (1: through Pulsar and its
 plugins), LIVE_PROTON, LIVE_RUNTIME, LIVE_STEAM, LIVE_ALLOW_PREFIX_CHANGE.
 """
 import os
@@ -131,7 +131,7 @@ class LinuxGame(Game):
                        STEAM_COMPAT_MOUNTS='%s:%s' % (common / 'Steamworks Shared', runtime),
                        STEAM_COMPAT_SHADER_PATH=str(self.library / 'shadercache' / APP), STEAM_COMPAT_FLAGS='search-cwd',
                        DISABLE_MANGOHUD='1', ENABLE_GAMESCOPE_WSI='0', PULSE_SINK='live_game_null')
-        wrap = ['nice', '-n', env('LIVE_NICE', '10'), 'taskset', '-c', env('LIVE_CPUS', '0-7')] if self.low else []
+        wrap = ['nice', '-n', env('LIVE_NICE', '19'), 'taskset', '-c', env('LIVE_CPUS', '0-7')] if self.low else []
         size = [str(self.width), str(self.height)]
         cmd = wrap + ['gamescope', '--backend', 'headless', '-W', size[0], '-H', size[1], '-w', size[0], '-h', size[1],
                       '-r', str(self.fps), '--force-windows-fullscreen', '--',

@@ -1,0 +1,14 @@
+# Camera raycast, light properties, and LCD text surface read/write
+build g LargeBlockBatteryBlock@0,0,0 LargeCameraBlock@1,0,0:Forward,Up SmallLight@2,0,0 LargeLCDPanel@3,0,0 at=space station noplate
+build target LargeBlockArmorBlock*2 at=g+2.5,0,-15 station
+until g/Camera working=true within=5
+expect g/Camera raycast=none
+set g/Camera EnableRaycast=true
+until g/Camera scanrange>25 within=5
+invoke g/Camera 25
+expect g/Camera raycast~Grid
+set g/Light Radius=12 Intensity=4 Color=255,128,0
+expect g/Light Radius=12 Intensity=4
+expect g/LCD screen.text!=Hello
+set g/LCD screen.text=Hello
+expect g/LCD screen.text=Hello

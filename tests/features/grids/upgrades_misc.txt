@@ -1,0 +1,11 @@
+# Upgrade module attaches to assembler ports; parachute opens and sound block configures range/volume
+build g LargeBlockBatteryBlock@1,1,0 LargeAssembler@1,0,0:Forward,Up LgParachute@1,2,0 LargeBlockSoundBlock@1,3,0 at=space station noplate
+until g/Assembler working=true within=5
+expect g/Assembler upgrades~Productivity=0
+place g LargeProductivityModule@0,0,0:Forward,Up
+until g/Assembler upgrades~Productivity=1 within=5
+expect g/Parachute status=Closed open=0
+press g/Parachute Open_On
+until g/Parachute open>0.5 within=5
+set g/Sound RangeSlider=100 VolumeSlider=0.5
+expect g/Sound RangeSlider=100 VolumeSlider=0.5

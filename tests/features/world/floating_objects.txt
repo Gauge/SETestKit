@@ -1,0 +1,5 @@
+summon item f1 Ore/Iron at=here size=25
+expect f1 exists=true
+expect world floatings>=1
+remove f1
+expect f1 exists=false within=2

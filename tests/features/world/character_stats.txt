@@ -1,0 +1,17 @@
+set world GameMode=Survival
+expect world creative=false
+set player health=100 oxygen=1 hydrogen=1 energy=1 dmgmod=1 helmet=true jetpack=true dampeners=true lights=false
+expect player health=100 oxygen=1 hydrogen=1 energy=1 dmgmod=1 helmet=true jetpack=true dampeners=true lights=false dead=false bot=false
+set player helmet=false jetpack=false dampeners=false lights=true oxygen=0.4 hydrogen=0.3 energy=0.5
+expect player helmet=false jetpack=false dampeners=false lights=true oxygen<=0.45 hydrogen<=0.35 energy<=0.55
+expect player movement!=none sprint=true temp>=0 envoxygen>=0 roomoxygen>=0
+set player speeddebuff=0.5
+damage player 20 type=Bullet
+expect player health<90 health>70
+set player health=100 dmgmod=0.5
+expect player health=100 dmgmod=0.5
+damage player 20 type=Bullet
+expect player health>85 health<95
+set player health=100 oxygen=1 hydrogen=1 energy=1 dmgmod=1 speeddebuff=1 helmet=true jetpack=true dampeners=true lights=false
+set world GameMode=Creative
+expect world creative=true

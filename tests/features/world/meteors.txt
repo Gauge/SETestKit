@@ -1,0 +1,10 @@
+set world EnvironmentHostility=NORMAL
+expect world EnvironmentHostility=NORMAL
+summon meteor m1 at=space
+expect m1 exists=true
+expect world meteors>=1
+remove m1
+summon shower sh1 at=space size=2
+expect world meteors>=1 within=5
+set world EnvironmentHostility=SAFE
+expect world EnvironmentHostility=SAFE
