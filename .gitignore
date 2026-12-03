@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+.tools/
+live/bin/
+local.ini
+*.user
+.vs/
+__pycache__/

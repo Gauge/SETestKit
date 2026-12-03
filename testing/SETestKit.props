@@ -1,0 +1,76 @@
+<Project>
+
+  <!--
+    SETestKit for a mod's offline tests. Import it from the mod's tests/Directory.Build.props:
+
+      <Import Project="$(MSBuildThisFileDirectory)../../SETestKit/testing/SETestKit.props" />
+
+    It finds the game, references its assemblies (copied next to the tests, so they load), links the
+    kit's test library (Fake<T>, FakeGame, KnownDefect, ModPaths), and turns on the checks every mod
+    wants. A test project then only adds xunit and its own Compile items, e.g.
+
+      <Compile Include="$(SetkModRoot)Source/**/*.cs" LinkBase="Mod" />
+
+    Where Space Engineers lives (Bin64), first match wins:
+      1. -p:GameBin=<Bin64>
+      2. SETK_BIN64, SE_BIN64 or SE_BIN in the environment
+      3. binarypath in the mod's mdk.local.ini, then in SETestKit/local.ini
+      4. the default Steam library paths on Linux and Windows
+    The mod root is the nearest folder above the test project with a setk.ini (or set SetkModRoot).
+  -->
+
+  <PropertyGroup>
+    <SetkRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../'))</SetkRoot>
+    <SetkModRoot Condition="'$(SetkModRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'setk.ini'))</SetkModRoot>
+    <SetkModRoot Condition="'$(SetkModRoot)' != '' And !HasTrailingSlash('$(SetkModRoot)')">$(SetkModRoot)/</SetkModRoot>
+
+    <GameBin Condition="'$(GameBin)' == ''">$(SETK_BIN64)</GameBin>
+    <GameBin Condition="'$(GameBin)' == ''">$(SE_BIN64)</GameBin>
+    <GameBin Condition="'$(GameBin)' == ''">$(SE_BIN)</GameBin>
+    <_SetkModIni>$(SetkModRoot)mdk.local.ini</_SetkModIni>
+    <_SetkKitIni>$(SetkRoot)local.ini</_SetkKitIni>
+    <GameBin Condition="'$(GameBin)' == '' And '$(SetkModRoot)' != '' And Exists('$(_SetkModIni)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SetkModIni)')), '(?m)^\s*binarypath\s*=\s*(.+?)\s*$').Groups[1].Value)</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(_SetkKitIni)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SetkKitIni)')), '(?m)^\s*binarypath\s*=\s*(.+?)\s*$').Groups[1].Value)</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/Steam/SteamLibrary/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/Steam/SteamLibrary/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/.steam/steam/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/.steam/steam/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('C:/Program Files (x86)/Steam/steamapps/common/SpaceEngineers/Bin64')">C:/Program Files (x86)/Steam/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameContent>$(GameBin)/../Content</GameContent>
+
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- net472 game assemblies from net9 on purpose; xUnit1013: a public method that lost its [Fact] never runs -->
+    <NoWarn>$(NoWarn);MSB3277;NU1701;CS1591</NoWarn>
+    <WarningsAsErrors>$(WarningsAsErrors);xUnit1013</WarningsAsErrors>
+  </PropertyGroup>
+
+  <Target Name="SetkRequireGame" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(GameBin)/VRage.Game.dll')">
+    <Error Text="Space Engineers not found (looked in '$(GameBin)'). Set binarypath in SETestKit/local.ini or the mod's mdk.local.ini, SETK_BIN64, or -p:GameBin=&lt;SpaceEngineers/Bin64&gt;." />
+  </Target>
+
+  <ItemGroup>
+    <!-- The assemblies mod scripts compile against; protobuf-net is the game's own build. -->
+    <SetkGameAssembly Include="Sandbox.Common;Sandbox.Game;Sandbox.Graphics;SpaceEngineers.Game;SpaceEngineers.ObjectBuilders;VRage;VRage.Game;VRage.Input;VRage.Library;VRage.Math;VRage.Render;VRage.Scripting;ProtoBuf.Net;ProtoBuf.Net.Core;System.Collections.Immutable" />
+  </ItemGroup>
+
+  <!-- Test projects (and the kit's own library) get the game assemblies; a test project also gets the kit. -->
+  <ItemGroup Condition="'$(SetkNoGameReferences)' != 'true'">
+    <Reference Include="@(SetkGameAssembly)" HintPath="$(GameBin)/%(Identity).dll" Private="$(SetkCopyGame)" />
+  </ItemGroup>
+  <PropertyGroup>
+    <SetkCopyGame Condition="'$(SetkCopyGame)' == ''">true</SetkCopyGame>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <ProjectReference Include="$(SetkRoot)testing/SETestKit.Testing/SETestKit.Testing.csproj" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SetkModRoot</_Parameter1>
+      <_Parameter2>$(SetkModRoot)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SetkGameBin</_Parameter1>
+      <_Parameter2>$(GameBin)</_Parameter2>
+    </AssemblyAttribute>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
