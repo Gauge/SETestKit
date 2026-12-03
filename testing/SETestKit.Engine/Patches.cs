@@ -12,6 +12,7 @@ using System.Xml;
 using System.Xml.Serialization;
 using HarmonyLib;
 using Sandbox.Definitions;
+using Sandbox.Game.World;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
@@ -45,6 +46,16 @@ namespace SETestKit.Testing
         /// <summary>There is no main menu, and main-menu preloading would bypass the base-game definition cache on reload.</summary>
         [HarmonyPatch(typeof(MyDefinitionManager), "PreloadDefinitions")]
         static class SkipMainMenuPreload
+        {
+            static bool Prefix()
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Models load on demand in MyModels.GetModelOnlyData, so eager background preloading is unnecessary.</summary>
+        [HarmonyPatch(typeof(MySession), "PreloadModels")]
+        static class SkipModelPreload
         {
             static bool Prefix()
             {
