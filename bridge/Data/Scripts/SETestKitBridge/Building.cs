@@ -380,7 +380,13 @@ namespace SETestKitBridge
 			Vector3D up = planet != null ? Vector3D.Normalize(view.Translation - planet.PositionComp.GetPosition()) : view.Up;
 			Vector3D ahead = Vector3D.Reject(view.Forward, up);
 			ahead = ahead.LengthSquared() > 1e-4 ? Vector3D.Normalize(ahead) : Vector3D.CalculatePerpendicularVector(up);
-			Vector3D spot;
+			Vector3D spot, offset = Vector3D.Zero;
+			int plus = at.IndexOf('+');
+			if (plus > 0 && (Same(at.Substring(0, plus), "here") || Same(at.Substring(0, plus), "ground") || Same(at.Substring(0, plus), "space")))
+			{
+				offset = Vector3D.TransformNormal(Vector(at.Substring(plus + 1)), MatrixD.CreateWorld(Vector3D.Zero, ahead, up));
+				at = at.Substring(0, plus);
+			}
 
 			if (Same(at, "here"))
 				spot = view.Translation + ahead * (radius + 10) + up * (radius + 2);
@@ -395,15 +401,16 @@ namespace SETestKitBridge
 				spot = view.Translation + up * 200000;
 			else
 			{
-				int plus = at.IndexOf('+');
 				if (plus < 0 && at.IndexOf('/') < 0 && at.Split(',').Length == 3)
 					return MatrixD.CreateWorld(Vector(at), ahead, up);
 				Target target = Find(plus < 0 ? at : at.Substring(0, plus));
 				MatrixD m = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock.WorldMatrix : target.Entity.WorldMatrix;
-				Vector3D offset = plus < 0 ? Vector3D.Zero : Vector(at.Substring(plus + 1));
+				if (plus >= 0)
+					offset = Vector(at.Substring(plus + 1));
 				m.Translation = Vector3D.Transform(offset, m);
 				return m;
 			}
+			spot += offset;
 			if (clear)
 				spot = MyAPIGateway.Entities.FindFreePlace(spot, (float)radius) ?? spot;
 			return MatrixD.CreateWorld(spot, ahead, up);

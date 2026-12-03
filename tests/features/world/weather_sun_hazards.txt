@@ -6,7 +6,8 @@ expect world weather.intensity>0 within=5
 expect world weather.wind>=0 weather.solar>=0 weather.temp>=0 weather.o2>=0
 set world weather=clear
 until world weather=Clear within=5
-build zap LargeBlockArmorBlock
+# above the trees: one within 20 m would be struck instead
+build zap LargeBlockArmorBlock at=here+0,60,0
 expect zap/LargeBlockArmorBlock[0] integrity=100
 lightning zap damage=500
 expect zap/LargeBlockArmorBlock[0] integrity<100 within=3

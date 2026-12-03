@@ -5,7 +5,7 @@ setk do help <word>                    explains the commands that match
 TARGETS  player   rover (a grid, by name or part of it)   rover/Battery (its blocks, by name, subtype or type)
          rover/Battery[1] (the second)   "rover/=Main Cell" (exact name)   rover/@1,0,2 (by cell)   */Battery (every grid)   "quote names with spaces"
          world (settings)   def:BatteryBlock/LargeBlockBatteryBlock (a definition)
-PLACES   here  ground  space  x,y,z  rover  rover+right,up,back (metres)
+PLACES   here  ground  space  x,y,z  rover  rover+right,up,back (metres, also here+0,40,0)
 VALUES   built-in (enabled working charge items integrity ...), terminal properties, item:Ingot/Iron, storage:<guid>,
          def:<field> of a block's definition, and any field in the saved game. props <target> lists them.
 
