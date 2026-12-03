@@ -31,6 +31,7 @@ namespace SETestKit.Testing
             public readonly HashSet<IntPtr> PhantomOverlaps = new HashSet<IntPtr>();
             public readonly List<ContactListener> ContactListeners = new List<ContactListener>();
             public SimBodyRecord Sim;
+            public int ConstraintCount;
 
             public ref Vector3 Velocity { get { return ref *(Vector3*)(At + Linear); } }
             public ref Vector3 Spin { get { return ref *(Vector3*)(At + Angular); } }
@@ -84,6 +85,7 @@ namespace SETestKit.Testing
             public readonly List<AabbPhantom> AabbPhantoms = new List<AabbPhantom>();
             public SimulationState Simulation;
             public BreakOffExtension BreakOff;
+            public readonly List<ConstraintRecord> Constraints = new List<ConstraintRecord>();
         }
 
         static readonly ConcurrentDictionary<IntPtr, Body> Bodies = new ConcurrentDictionary<IntPtr, Body>();

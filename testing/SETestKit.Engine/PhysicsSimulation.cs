@@ -120,6 +120,7 @@ namespace SETestKit.Testing
             SimulationState state = world.Simulation;
             if (state == null)
                 return;
+            ClearAllConstraintHandles(world);
             for (int i = 0; i < world.Bodies.Count; i++)
             {
                 Body body = world.Bodies[i];
@@ -139,6 +140,7 @@ namespace SETestKit.Testing
             SimBodyRecord sim = body.Sim;
             if (state == null || sim == null || !sim.InSim)
                 return;
+            DetachConstraintsForBody(world, state, body);
             if (sim.IsStatic)
             {
                 state.ByStaticHandle.Remove(sim.StaticHandle.Value);
@@ -345,8 +347,8 @@ namespace SETestKit.Testing
 
             Shape shape;
             int shapeVersion = Shapes.TryGetValue(body.Shape, out shape) ? shape.ComputeVersion() : 0;
-            bool wantStatic = body.Kind == Motion.Fixed;
-            bool wantKinematic = body.Kind == Motion.Keyframed;
+            bool wantStatic = body.Kind == Motion.Fixed && body.ConstraintCount == 0;
+            bool wantKinematic = body.Kind == Motion.Keyframed || (body.Kind == Motion.Fixed && body.ConstraintCount > 0);
             bool needRebuild = !sim.InSim
                 || sim.IsStatic != wantStatic
                 || sim.SyncedKind != body.Kind
@@ -382,7 +384,7 @@ namespace SETestKit.Testing
                     return;
                 }
 
-                var velocity = new BodyVelocity(ToNum(body.Velocity), ToNum(body.Spin));
+                var velocity = body.Kind == Motion.Fixed ? default(BodyVelocity) : new BodyVelocity(ToNum(body.Velocity), ToNum(body.Spin));
                 var collidable = hasShape ? new CollidableDescription(shapeIndex, 0.1f) : new CollidableDescription();
                 var activity = new BodyActivityDescription(-1f);
                 BodyDescription desc = wantKinematic
@@ -415,8 +417,8 @@ namespace SETestKit.Testing
                 sim.SyncedInertia = body.Inertia;
             }
             bodyRef.Pose = BodyPoseToBepu(body, true);
-            bodyRef.Velocity = new BodyVelocity(ToNum(body.Velocity), ToNum(body.Spin));
-            if (body.Active && !bodyRef.Awake)
+            bodyRef.Velocity = body.Kind == Motion.Fixed ? default(BodyVelocity) : new BodyVelocity(ToNum(body.Velocity), ToNum(body.Spin));
+            if ((body.Active || body.ConstraintCount > 0) && !bodyRef.Awake)
                 bodyRef.Awake = true;
         }
 
@@ -444,6 +446,8 @@ namespace SETestKit.Testing
                 }
             }
 
+            SyncConstraintsToSimulation(world, state);
+
             state.Sim.Timestep(dt);
 
             // Dispatch collision damage while bodies still hold their pre-collision impact velocities.
@@ -468,7 +472,7 @@ namespace SETestKit.Testing
             {
                 Body body = snapshot[i];
                 SimBodyRecord sim = body.Sim;
-                if (sim == null || !sim.InSim || sim.IsStatic)
+                if (sim == null || !sim.InSim || sim.IsStatic || body.Kind == Motion.Fixed)
                     continue;
                 if (!state.Sim.Bodies.BodyExists(sim.BodyHandle))
                     continue;
@@ -492,6 +496,8 @@ namespace SETestKit.Testing
                 m.Translation = FromNum(bodyRef.Pose.Position) - Vector3.Transform(body.CenterOfMass, m);
                 body.Place(m);
             }
+
+            UpdateConstraintRuntime(world);
         }
 
         // ---- BepuPhysics callbacks
