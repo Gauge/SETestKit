@@ -58,7 +58,8 @@ def play(live, file):
 
 def main(live, names):
     files = find(live, names)
-    left = [f for f in files if isinstance(live, sim.Sim) and sim.needs_game(f)]
+    offline = isinstance(live, sim.Sim)
+    left = [f for f in files if (sim.needs_game(f) if offline else '# needs the engine' in read_text(f))]
     files = [f for f in files if f not in left]
     live.need_own_world()
     was_up = live.game.running()
@@ -103,10 +104,10 @@ def main(live, names):
                 failed.append(file.stem)
                 print('\n'.join(lines), flush=True)
     finally:
-        if not was_up and not isinstance(live, sim.Sim):
+        if not was_up and not offline:
             live.stop()
         write_text(live.ctx.state / 'scenarios.txt', '\n'.join(record) + '\n')
     if left:
-        print('%d need the game: setk live test %s' % (len(left), ' '.join(f.stem for f in left)))
+        print('%d need the %s test %s' % (len(left), 'game: setk live' if offline else 'engine: setk sim', ' '.join(f.stem for f in left)))
     print('%d of %d scenarios passed, %d checks, %ds' % (len(files) - len(failed), len(files), total, time.time() - begun))
     return 1 if failed else 0

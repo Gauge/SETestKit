@@ -1,0 +1,13 @@
+# needs the engine: in the game, use shot and looks
+# What was drawn, by material, and the notifications on the screen.
+build gun LargeGatlingTurret/ LargeBlockBatteryBlock at=here+0,20,0 fill=100
+until gun/Turret working=true within=5
+view gun
+expect world drawn:ProjectileTrailLine=0
+press gun/Turret Shoot_On
+until world drawn:ProjectileTrailLine>0 drawn~ProjectileTrailLine within=3
+press gun/Turret Shoot_Off
+expect world notes=none within=10
+notify Garage full
+expect world notes="Garage full" within=1
+expect world notes=none within=4
