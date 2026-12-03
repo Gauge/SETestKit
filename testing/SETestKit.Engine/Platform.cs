@@ -71,6 +71,14 @@ namespace SETestKit.Testing
             return at;
         }
 
+        /// <summary>Forgets what is in the folders of mods and saves, which change between worlds.</summary>
+        internal void Refresh()
+        {
+            lock (folders)
+                foreach (string folder in folders.Keys.Where(f => !f.StartsWith(MyFileSystem.ContentPath)).ToList())
+                    folders.Remove(folder);
+        }
+
         Dictionary<string, string> Inside(string folder)
         {
             lock (folders)
@@ -101,8 +109,14 @@ namespace SETestKit.Testing
 
         public IEnumerable<string> GetFiles(string path, string filter, MySearchOption option)
         {
-            path = Find(path);
-            return Directory.Exists(path) ? Directory.GetFiles(path, filter, (SearchOption)option) : null;
+            int inside = Path.DirectorySeparatorChar == '/' ? filter.LastIndexOf('\\') : -1;     // Models\x.mwm is one name to .NET here
+            path = Find(inside < 0 ? path : Path.Combine(path, filter.Substring(0, inside)));
+            if (!Directory.Exists(path))
+                return null;
+            string[] found = Directory.GetFiles(path, filter.Substring(inside + 1), new EnumerationOptions
+                { MatchCasing = MatchCasing.CaseInsensitive, MatchType = MatchType.Win32, AttributesToSkip = 0, RecurseSubdirectories = option == MySearchOption.AllDirectories });
+            // As Windows lists them: which of two definitions with the same id wins depends on it.
+            return found.OrderBy(Path.GetDirectoryName, StringComparer.OrdinalIgnoreCase).ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
         }
     }
 }

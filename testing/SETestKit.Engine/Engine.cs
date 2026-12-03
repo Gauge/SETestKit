@@ -50,7 +50,7 @@ namespace SETestKit.Testing
             MyFileSystem.InitUserSpecific(PlayerId.ToString());
             MyLog.Default.Init("game.log", new System.Text.StringBuilder("1"));
             MyDefaultLogInject.Init(MyLog.Default.WriteLine);
-            MyFileSystem.ReplaceFileProvider<MyClassicFileProvider>(new AnyCaseFiles());
+            MyFileSystem.ReplaceFileProvider<MyClassicFileProvider>(Files);
             ParallelTasks.Parallel.Scheduler = new Later();
             Platform();
 
@@ -93,9 +93,12 @@ namespace SETestKit.Testing
             MySession.LoadingStep += LoadingStep;
         }
 
+        static readonly AnyCaseFiles Files = new AnyCaseFiles();
+
         internal static void Load(string path)
         {
             ulong size;
+            Files.Refresh();
             Later.Loading = true;
             var checkpoint = MyLocalCache.LoadCheckpoint(path, out size);
             MySession.Load(path, checkpoint, size, false);
@@ -122,6 +125,7 @@ namespace SETestKit.Testing
                 MySandboxGame.Static.m_simulationTimeWithSpeed += MyTimeSpan.FromMilliseconds(1000.0 / 60.0 * MyFakes.SIMULATION_SPEED);
                 MySession.Static.Update(MySandboxGame.Static.TotalTime);
                 MyGuiSandbox.HandleInputAfterSimulation();
+                Screens.Draw();
                 Particles.Tick();
                 Later.Work();
             }

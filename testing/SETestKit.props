@@ -50,7 +50,7 @@
     <Error Text="Space Engineers not found (looked in '$(GameBin)'). Set binarypath in SETestKit/local.ini or the mod's mdk.local.ini, SETK_BIN64, or -p:GameBin=&lt;SpaceEngineers/Bin64&gt;." />
   </Target>
 
-  <!-- These call native code: GameWorld makes copies of them that do not, which must be found instead. -->
+  <!-- These call native code: the engine makes copies of them that do not, which must be found instead. -->
   <Target Name="SetkNatives" AfterTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'HavokWrapper' Or '%(Filename)' == 'VRage.NativeWrapper' Or '%(Filename)' == 'RecastDetourWrapper'" />
