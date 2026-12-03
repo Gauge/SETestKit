@@ -118,6 +118,8 @@ namespace SETestKit.Testing
                 MyGuiSandbox.HandleInput();
                 MySession.Static.HandleInput();
                 MySandboxGame.Static.m_totalTime += MyTimeSpan.FromSeconds(1 / 60.0);
+                MySandboxGame.Static.m_updateCounter++;
+                MySandboxGame.Static.m_simulationTimeWithSpeed += MyTimeSpan.FromMilliseconds(1000.0 / 60.0 * MyFakes.SIMULATION_SPEED);
                 MySession.Static.Update(MySandboxGame.Static.TotalTime);
                 MyGuiSandbox.HandleInputAfterSimulation();
                 Later.Work();
