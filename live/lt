@@ -3,7 +3,8 @@
 # game made of the mod. The mod is described by its setk.ini (README.md, "setk.ini"). Commands:
 #
 #   up            deploy, build the world if missing, boot, load it (waits for the load gate)
-#   down          stop the game, give the player back their graphics settings and LastSession
+#   down          stop the game, give the player back their graphics settings and LastSession,
+#                 and take the probe back out of the Mods folder
 #   reload        down, then up
 #   world         rebuild the test world from the source save
 #   deploy        pack or copy the mod (and the probe, with LT_PROBE=1) into the Mods folder
@@ -115,6 +116,22 @@ deploy_probe() {
   mkdir -p "$dest/Data/Scripts/$sf/SETestKit" && cp "$kit/probe/ProbeBase.cs" "$dest/Data/Scripts/$sf/SETestKit/"
 }
 
+# Takes the probe back out, so the Mods folder never holds test code once the game is down (the
+# mod is published from there). Removes only files identical to the probe's own.
+undeploy_probe() {
+  [ -n "$probe_dir" ] && [ -d "$probe_dir/Data" ] || return 0
+  if [ "$probe_mode" = mod ]; then rm -rf "${mods:?}/$probe_tag"; return 0; fi
+  local dest="$mods/$folder" f sf
+  [ -d "$dest/Data" ] && [ ! -L "$dest" ] || return 0
+  (cd "$probe_dir" && find Data -type f) | while read -r f; do
+    cmp -s "$probe_dir/$f" "$dest/$f" && rm -f "$dest/$f"
+  done
+  sf=$(script_folder "$dest")
+  [ -n "$sf" ] && cmp -s "$kit/probe/ProbeBase.cs" "$dest/Data/Scripts/$sf/SETestKit/ProbeBase.cs" && rm -f "$dest/Data/Scripts/$sf/SETestKit/ProbeBase.cs"
+  find "$dest/Data" -depth -type d -empty -delete 2>/dev/null
+  return 0
+}
+
 deploy() {
   [ "${LT_MOD:-local}" = local ] || { [ "${LT_PROBE:-0}" = 1 ] && [ "$probe_mode" = mod ] && deploy_probe; return; }
   local dest="$mods/$folder"
@@ -161,7 +178,7 @@ restore_last() { [ -f "$kept" ] && cp "$kept" "$profile/LastSession.sbl" && rm -
 guard() {
   local log; log=$(newest_log)
   grep -q "Loading session: .*\\\\$(basename "$profile")\\\\$world_name" "$log" && return 0
-  stop >/dev/null 2>&1; restore_last
+  stop >/dev/null 2>&1; restore_last; undeploy_probe
   echo "ERR stopped: the game loaded $(grep -o 'Loading session: .*' "$log" | tail -1 | cut -c18-) instead of the test world"
   return 1
 }
@@ -205,7 +222,7 @@ up() {
   load; local loaded=$?
   # A game left at the menu must not be handed the player's LastSession.sbl back: stop it first.
   if [ "$loaded" != 0 ]; then
-    stop >/dev/null 2>&1; restore_last
+    stop >/dev/null 2>&1; restore_last; undeploy_probe
     [ "$loaded" = 2 ] || echo "ERR world did not load ($(( $(date +%s) - t0 ))s), game stopped: $(newest_log)"
     errors 8; return 1
   fi
@@ -215,7 +232,7 @@ up() {
   errors 8
 }
 
-down() { stop >/dev/null 2>&1; restore_last; echo "down"; }
+down() { stop >/dev/null 2>&1; restore_last; undeploy_probe; echo "down"; }
 
 # --- reading the log ---------------------------------------------------------------------------
 
@@ -286,6 +303,6 @@ case "${1:-}" in
   key) input key "$2" "${3:-60}" ;;
   click) input click "$2" "$3" "${4:-1}" ;;
   status) status ;;
-  ""|help|-h) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|help|-h) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "usage: setk live up|down|reload|world|deploy|e2e|errors [n]|log [n]|probe|shot [name] [scale]|say <text>|key <chord>|click <x> <y> [button]|status" >&2; exit 2 ;;
 esac
