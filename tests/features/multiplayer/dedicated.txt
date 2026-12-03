@@ -1,0 +1,10 @@
+# dedicated server
+expect world dedicated=true
+expect player exists=false
+build base LargeBlockBatteryBlock at=here+0,-3,10
+client until base blocks=2 within=5
+client expect world dedicated=false
+set base/Battery ChargeMode=2
+client expect base/Battery ChargeMode=2 within=5
+client set base/Battery ChargeMode=1
+expect base/Battery ChargeMode=1 within=5

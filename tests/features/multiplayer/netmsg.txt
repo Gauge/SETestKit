@@ -1,0 +1,9 @@
+# Bridge netmsg sends mod network messages both ways between server and client
+watch netmsg 4201
+client watch netmsg 4202
+client netmsg 4201 hello-server
+expect world events~netmsg:4201: within=5
+expect world events~hello-server
+netmsg 4202 hello-client others
+client expect world events~netmsg:4202: within=5
+client expect world events~hello-client

@@ -12,11 +12,23 @@ code on the world it saved.
 Prints failures and one line of totals; the whole record is in out/setk/scenarios.txt. A game that was already
 up is left up. Exit 1 on any failure.
 """
+import re
 import time
 
 from . import sim
 from .common import Fail, read_text, write_text
 from .control import Control, report
+
+MODE_ORDER = {'offline': 0, 'hosted': 1, 'dedicated': 2}
+
+
+def scenario_mode(file):
+    text = read_text(file)
+    if re.search(r'#\s*dedicated server\b', text, re.I):
+        return 'dedicated'
+    if re.search(r'^\s*client\d*\s+\S', text, re.I | re.M):
+        return 'hosted'
+    return 'offline'
 
 
 def find(live, names):
@@ -57,9 +69,12 @@ def play(live, file):
 
 
 def main(live, names):
+    is_sim = isinstance(live, sim.Sim)
     files = find(live, names)
-    left = [f for f in files if isinstance(live, sim.Sim) and sim.needs_game(f)]
+    left = [f for f in files if is_sim and sim.needs_game(f)]
     files = [f for f in files if f not in left]
+    if is_sim:
+        files = sorted(files, key=lambda f: MODE_ORDER[scenario_mode(f)])
     live.need_own_world()
     was_up = live.game.running()
     total, failed, record, dirty, chosen = 0, [], [], False, live.which
@@ -69,6 +84,7 @@ def main(live, names):
     try:
         for i, file in enumerate(files):
             steps = {line.strip().lower() for line in read_text(file).splitlines()}
+            wanted = scenario_mode(file) if is_sim else None
             version = 'workshop' if 'upgrade' in steps else chosen
             if version != live.which:
                 if not live.workshop_id:
@@ -77,13 +93,22 @@ def main(live, names):
                 dirty = True
             if not live.game.running():
                 live.build_world()
-                live.up()
+                live.up(mode=wanted) if is_sim else live.up()
+            elif is_sim and live.game.mode() != wanted:
+                if dirty:
+                    live.build_world()
+                live.ensure_mode(wanted)
             elif dirty:
+                if is_sim:
+                    live.stop_clients()
                 live.build_world()
                 live.reload_session()
             elif i or was_up:
                 try:
-                    Control(live).send(['clear'])
+                    ctrl = Control(live)
+                    ctrl.send(['clear'])
+                    if is_sim:
+                        live.clear_clients(ctrl)
                 except Fail as e:  # it crashed: the last scenario's doing
                     last = files[i - 1].stem if i else 'what was there before'
                     record.append('FAIL clearing up after %s: %s' % (last, e))
@@ -91,7 +116,7 @@ def main(live, names):
                     if last not in failed:
                         failed.append(last)
                     live.build_world()
-                    live.up()
+                    live.up(mode=wanted) if is_sim else live.up()
             live.new_faults()
             dirty = bool(steps & {'save', 'reload', 'upgrade'})
             started = time.time()

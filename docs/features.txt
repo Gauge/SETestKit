@@ -112,7 +112,8 @@ session component | modding/definitions basics/persist | Draw and HandleInput ne
 game logic component, block logic | modding/subparts | UpdateOnceBeforeFrame runs a tick after Init.
 chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
 chat output, notification, HUD, objective line, mission screen | modding/particles modding/events basics/screen | Text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
-network messages, multiplayer, sync, MySync | modding/messages | Test with FakeNetwork (setk how FakeNetwork). In single player messages to the server come back at once and messages to others go nowhere.
+network messages, multiplayer, sync, MySync | modding/messages multiplayer/grid multiplayer/terminal_sync multiplayer/movement multiplayer/netmsg multiplayer/late_join multiplayer/leave | Prefix lines with client or client2 in setk sim to test real replication across joined player processes; client leave disconnects.
+dedicated server | multiplayer/dedicated | Add "# dedicated server" to a scenario in setk sim to run without a local player, camera or HUD.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/storage | Each mod sees only its own files: look in the world's Storage/<mod>_<script folder>/, or start with a file (setk how setk.ini, copy).
 mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Never synced to clients.

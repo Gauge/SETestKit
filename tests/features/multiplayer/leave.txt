@@ -1,0 +1,8 @@
+# A joined player leaves cleanly and the server sees the player count drop
+client expect world players>=2 within=5
+expect world players=2 within=5
+client2 expect world players=3 within=5
+expect world players=3 within=5
+client2 leave
+expect world players=2 within=5
+client expect world players=2 within=5

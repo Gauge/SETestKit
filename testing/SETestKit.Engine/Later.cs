@@ -23,7 +23,7 @@ namespace SETestKit.Testing
             if (Loading && task.Item.Work.Options.MaximumThreads > 1)
                 for (int i = 0; i < Math.Min(4, Environment.ProcessorCount / 2); i++)
                     ThreadPool.UnsafeQueueUserWorkItem(Help, task, false);
-            else if (Loading)
+            else if (Loading && task.Item.Callback == null && task.Item.DataCallback == null)
                 task.DoWork();
             else
                 Waiting.Enqueue(task);

@@ -381,6 +381,18 @@ namespace SETestKitBridge
 			Adds("campaign", "active campaign name, or none",
 				(item, arg) => item is IMySession ? (MyCampaignManager.Static.IsCampaignRunning ? MyCampaignManager.Static.ActiveCampaignName : "none") : null);
 
+			Adds("players", "number of online human players",
+				(item, arg) =>
+				{
+					if (!(item is IMySession)) return null;
+					var list = new List<IMyPlayer>();
+					MyAPIGateway.Players.GetPlayers(list, p => !p.IsBot);
+					return (object)(double)list.Count;
+				});
+
+			Adds("dedicated", "whether this machine is a dedicated server",
+				(item, arg) => item is IMySession ? (object)MyAPIGateway.Utilities.IsDedicated : null);
+
 			// ---- commands ----------------------------------------------------------------------------
 
 			On("chat", "chat <text>", "injects a chat line through mod MessageEntered and MessageEnteredSender handlers", args =>

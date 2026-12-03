@@ -1,0 +1,8 @@
+# A moving grid replicates its physics motion to the joined player
+build flyer LargeBlockBatteryBlock@0,0,0 LargeBlockSmallThrust@1,0,0:Forward,Up at=here+0,25,0 ship noplate
+until flyer/Thruster working=true within=5
+client until flyer exists=true within=5
+set flyer/Thruster Override=500000
+until flyer speed>2 within=5
+client expect flyer speed>1 within=5
+set flyer/Thruster Override=0

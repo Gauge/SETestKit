@@ -52,12 +52,21 @@ namespace SETestKitBridge
 			});
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts world settings and the player back", args =>
 			{
-				foreach (string name in new List<string>(named.Keys))
-					Discard(name);
-				RemoveNew();
-				pinned.Clear();
-				RestoreSettings();
-				RestorePlayer();
+				if (server)
+				{
+					foreach (string name in new List<string>(named.Keys))
+						Discard(name);
+					RemoveNew();
+					pinned.Clear();
+					RestoreSettings();
+					RestorePlayer();
+				}
+				else
+				{
+					named.Clear();
+					pinned.Clear();
+					watched.Clear();
+				}
 			});
 
 			Adds("owner", "who owns a grid or block: player, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);

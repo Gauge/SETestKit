@@ -182,15 +182,13 @@ namespace SETestKitBridge
 			ListenToMods();
 			UpdateOnPause = true;
 			server = MyAPIGateway.Multiplayer == null || MyAPIGateway.Multiplayer.IsServer;
-			if (!server)
-				return;
 			Delete(ReadyFile);
 			Delete(CommandFile);
 		}
 
 		public override void UpdateAfterSimulation()
 		{
-			if (!server || reloading || Paused())
+			if (reloading || Paused())
 				return;
 			tick++;
 			HoldPinned();
@@ -198,13 +196,16 @@ namespace SETestKitBridge
 			if (!ready)
 			{
 				bool playing = MyAPIGateway.Session.Player != null && MyAPIGateway.Session.Player.Character != null;
-				if (tick < Hz / 2 || (!playing && tick < 5 * Hz))
+				bool dedicated = MyAPIGateway.Utilities.IsDedicated;
+				if (tick < Hz / 2 || (!dedicated && !playing && tick < 5 * Hz))
 					return;
 				// The trash collector deletes small unpowered grids within seconds: test rigs, mostly.
-				MyAPIGateway.Session.SessionSettings.TrashRemovalEnabled = false;
+				if (server)
+					MyAPIGateway.Session.SessionSettings.TrashRemovalEnabled = false;
 				if (playing)
 					startedAt = MyAPIGateway.Session.Player.Character.WorldMatrix;
-				RememberOriginal();
+				if (server)
+					RememberOriginal();
 				Write(ReadyFile, "ready");
 				ready = true;
 			}

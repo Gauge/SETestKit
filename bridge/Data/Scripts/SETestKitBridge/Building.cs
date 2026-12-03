@@ -375,7 +375,8 @@ namespace SETestKitBridge
 		MatrixD Site(string at, double radius, bool clear)
 		{
 			IMyPlayer player = MyAPIGateway.Session.Player;
-			MatrixD view = player != null && player.Character != null ? player.Character.WorldMatrix : MyAPIGateway.Session.Camera.WorldMatrix;
+			MatrixD view = player != null && player.Character != null ? player.Character.WorldMatrix
+				: MyAPIGateway.Session.Camera != null ? MyAPIGateway.Session.Camera.WorldMatrix : MatrixD.Identity;
 			MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(view.Translation);
 			Vector3D up = planet != null ? Vector3D.Normalize(view.Translation - planet.PositionComp.GetPosition()) : view.Up;
 			Vector3D ahead = Vector3D.Reject(view.Forward, up);

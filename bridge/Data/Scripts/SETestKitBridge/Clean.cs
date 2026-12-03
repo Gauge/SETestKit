@@ -37,9 +37,17 @@ namespace SETestKitBridge
 		{
 			var all = new HashSet<IMyEntity>();
 			MyAPIGateway.Entities.GetEntities(all, Passing);
-			IMyPlayer player = MyAPIGateway.Session.Player;
+			var players = new List<IMyPlayer>();
+			MyAPIGateway.Players.GetPlayers(players);
+			var bodies = new HashSet<IMyEntity>();
+			foreach (IMyPlayer p in players)
+				if (p.Character != null)
+					bodies.Add(p.Character);
+			IMyPlayer local = MyAPIGateway.Session.Player;
+			if (local != null && local.Character != null)
+				bodies.Add(local.Character);
 			foreach (IMyEntity entity in all)
-				if (!original.Contains(entity.EntityId) && (player == null || entity != player.Character))
+				if (!original.Contains(entity.EntityId) && !bodies.Contains(entity))
 					entity.Close();
 		}
 

@@ -1,0 +1,7 @@
+# A player joining after state is created sees the existing grid and block settings
+build outpost LargeBlockBatteryBlock
+set outpost/Battery ChargeMode=2
+expect outpost/Battery ChargeMode=2
+client2 until outpost blocks=2 within=5
+client2 expect outpost/Battery ChargeMode=2 within=5
+client2 leave

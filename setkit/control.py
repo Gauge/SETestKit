@@ -10,6 +10,7 @@ VALUES   built-in (enabled working charge items integrity ...), terminal propert
          def:<field> of a block's definition, and any field in the saved game. props <target> lists them.
 
 reload      loads the world as last saved      upgrade     saves, then loads it with your code in place of the published version
+client ...  runs a command on a joined player (setk sim); client2 ... on a second one; client leave disconnects it
 
 SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a part is left,top,width,height
   key <chord> [ms]            like ctrl+shift+t     click <x> <y> [button]     type <text>
@@ -30,6 +31,7 @@ from .common import KIT, Context, Fail, alone, read_text, remove, write_text
 from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
+CLIENT = re.compile(r'^\s*client(\d*)\s+(.+)$', re.I)
 
 
 def split(text):
@@ -44,12 +46,20 @@ def clean(number, line):
     return re.match(r'(?:"[^"]*"|(?<!\s)#|[^"#]|#(?!\s|$))*', line).group(0).rstrip()
 
 
+def parse_target(line):
+    """(client index or None for server, command text without client prefix)."""
+    m = CLIENT.match(line)
+    if not m:
+        return None, line
+    return int(m.group(1) or '1'), m.group(2).strip()
+
+
 class Control:
     def __init__(self, live):
         self.live, self.storage = live, live.bridge_storage()
         self.frozen = False
 
-    def blueprint(self, line):
+    def blueprint(self, line, storage):
         """Hands the bridge the blueprint a spawn names: a file, or one of the player's. Else it is a prefab."""
         m = BLUEPRINT.match(line)
         if not m:
@@ -63,7 +73,7 @@ class Control:
                 raise Fail('no blueprint file %s' % files[0])
             return line
         short = re.sub(r'[^\w-]', '_', Path(source).stem)
-        shutil.copyfile(found, self.storage / ('bp-%s.sbc' % short))
+        shutil.copyfile(found, storage / ('bp-%s.sbc' % short))
         return 'spawn %s %s%s' % (name, short, rest)
 
     @staticmethod
@@ -75,23 +85,34 @@ class Control:
             asked += float(m.group(1)) if m else 60 if re.match(r'\s*until\b', line, re.I) else 0
         return 30 + 3 * asked
 
-    def send(self, lines, first=1):
-        """Runs lines in the game: [(kind, line number, text)]. first is the number of the first one."""
+    def send(self, lines, first=1, target=None):
+        """Runs lines in the game (or a joined client when target is set): [(kind, line number, text)]."""
+        client = None
+        if target is None:
+            storage = self.storage
+        else:
+            if not hasattr(self.live, 'ensure_client'):
+                raise Fail('multiplayer clients need setk sim')
+            client = self.live.ensure_client(target)
+            storage = client.storage
         name = uuid.uuid4().hex[:8]
-        answer = self.storage / ('res-%s.txt' % name)
-        write_text(self.storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(map(self.blueprint, lines))))
-        (self.storage / 'cmd.tmp').replace(self.storage / self.live.inbox)
+        answer = storage / ('res-%s.txt' % name)
+        write_text(storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(self.blueprint(l, storage) for l in lines)))
+        (storage / 'cmd.tmp').replace(storage / self.live.inbox)
         limit, begun, checked = self.patience(lines), time.time(), time.time()
         while True:
             text = read_text(answer) if answer.is_file() else ''
             if text.endswith('end\n'):
-                for old in self.storage.glob('res-*.txt'):      # not this one: the engine stops its clock when it sees it
+                for old in storage.glob('res-*.txt'):      # not this one: the engine stops its clock when it sees it
                     if old != answer:
                         remove(old)
                 return [(kind, int(n), value) for kind, n, value in (line.split('|', 2) for line in text.splitlines()[:-1])]
             if time.time() - checked > 2:
                 checked = time.time()
-                self.live.need_alive('while this ran')
+                if client is not None:
+                    self.live.need_client_alive(client, 'while this ran')
+                else:
+                    self.live.need_alive('while this ran')
                 why = self.live.frozen(checked - begun > limit)
                 if why:
                     self.frozen = True
@@ -99,38 +120,80 @@ class Control:
             time.sleep(.05)
 
     def run(self, lines):
-        """Runs a script, across reloads. A failed command stops what follows it."""
-        results, start = [], 0
-        lines = [clean(i + 1, line) for i, line in enumerate(lines)]
-        for i, line in enumerate(lines):
-            last = i == len(lines) - 1
+        """Runs a script, across reloads and joined clients. A failed command stops what follows it."""
+        results = []
+        cleaned = [clean(i + 1, line) for i, line in enumerate(lines)]
+        chunk, chunk_start, chunk_target = [], 1, None
+
+        def flush():
+            nonlocal chunk
+            if not chunk:
+                return True
+            if any(c.strip() and not c.strip().startswith('#') for c in chunk):
+                results.extend(self.send(chunk, chunk_start, target=chunk_target))
+                chunk = []
+                return results[-1][0] != 'err'
+            chunk = []
+            return True
+
+        for i, raw in enumerate(cleaned):
+            if not raw.strip():
+                if chunk:
+                    chunk.append('')
+                continue
+            target, line = parse_target(raw)
             words = line.split() or ['']
             step = words[0].lower()
-            reload = step in ('reload', 'upgrade')
-            outside = reload or step in screen.STEPS
-            if not outside and not last:
-                continue
-            chunk = lines[start:i if outside else i + 1]
-            if step == 'upgrade':
-                chunk = chunk + ['save']
-            if any(c.strip() and not c.strip().startswith('#') for c in chunk):
-                results += self.send(chunk, start + 1)
-                if results[-1][0] == 'err':
+            reload = target is None and step in ('reload', 'upgrade')
+            leave = target is not None and step == 'leave'
+            outside = reload or leave or step in screen.STEPS
+            if outside or (chunk and target != chunk_target):
+                if step == 'upgrade':
+                    if chunk and chunk_target is not None:
+                        if not flush():
+                            break
+                    if not chunk:
+                        chunk_start, chunk_target = i + 1, None
+                    chunk.append('save')
+                if not flush():
                     break
             if reload:
                 self.live.upgrade() if step == 'upgrade' else self.live.reload_session()
                 results.append(('ok', i + 1, ''))
+            elif leave:
+                if not hasattr(self.live, 'leave_client'):
+                    raise Fail('multiplayer clients need setk sim')
+                self.live.leave_client(target)
+                results.append(('ok', i + 1, ''))
             elif outside:
                 try:
-                    kind, text = screen.STEPS[step](self.live, *words[1:]) or ('ok', '')
-                except TypeError:
+                    if target is not None:
+                        if not hasattr(self.live, 'ensure_client'):
+                            raise Fail('multiplayer clients need setk sim')
+                        client = self.live.ensure_client(target)
+                        if step == 'key':
+                            client.use('key %s %s' % (words[1], words[2] if len(words) > 2 else 200))
+                        elif step == 'click':
+                            client.use('click %s %s %s' % (words[1], words[2], words[3] if len(words) > 3 else 1))
+                        elif step == 'type':
+                            client.use('type ' + ' '.join(words[1:]))
+                        else:
+                            raise Fail('%s is not supported on a client' % step)
+                        kind, text = 'ok', ''
+                    else:
+                        kind, text = screen.STEPS[step](self.live, *words[1:]) or ('ok', '')
+                except (TypeError, IndexError):
                     kind, text = 'err', 'wrong number of words for %s: see setk do help' % step
                 except (Fail, ValueError) as e:
                     kind, text = 'err', str(e)
                 results.append((kind, i + 1, text))
                 if kind == 'err':
                     break
-            start = i + 1
+            else:
+                if not chunk:
+                    chunk_start, chunk_target = i + 1, target
+                chunk.append(line)
+        flush()
         return results
 
 
@@ -180,7 +243,9 @@ def main(argv):
         raise Fail('nothing to run')
     live = running()
     with alone(live.busy, 'setk do in %s' % live.ctx.root):
-        if not live.game.running():
+        if hasattr(live, 'ensure_mode') and re.search(r'#\s*dedicated server\b', '\n'.join(lines), re.I):
+            live.ensure_mode('dedicated')
+        elif not live.game.running():
             live.up()
         return run(live, lines)
 

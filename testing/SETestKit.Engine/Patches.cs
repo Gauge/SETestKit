@@ -13,11 +13,14 @@ using System.Xml;
 using System.Xml.Serialization;
 using HarmonyLib;
 using Sandbox.Definitions;
+using Sandbox.Engine.Multiplayer;
+using Sandbox.Game.Gui;
 using Sandbox.Game.SessionComponents;
 using Sandbox.Game.World;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
+using VRage.GameServices;
 using VRage.Network;
 using VRage.ObjectBuilders;
 using VRage.Reflection;
@@ -183,6 +186,59 @@ namespace SETestKit.Testing
                     return false;
                 }
                 return true;
+            }
+        }
+
+        /// <summary>Local mods have no Steam workshop record; MyMultiplayerLobby and MyDedicatedServerBase ask for their size.</summary>
+        [HarmonyPatch(typeof(MyObjectBuilder_Checkpoint.ModItem), "GetModData")]
+        static class LocalModData
+        {
+            static readonly MyWorkshopItem Empty = new MyWorkshopItem();
+
+            static bool Prefix(MyWorkshopItem ___m_workshopItem, ref MyWorkshopItem __result)
+            {
+                if (___m_workshopItem != null)
+                    return true;
+                __result = Empty;
+                return false;
+            }
+        }
+
+        /// <summary>Receive the server's world snapshot directly on joined clients, bypassing Workshop checks and progress screens.</summary>
+        [HarmonyPatch(typeof(MyJoinGameHelper), "WorldReceived")]
+        static class ClientWorldReceived
+        {
+            static bool Prefix(MyObjectBuilder_World world, MyMultiplayerBase multiplayer)
+            {
+                if (Network.OnWorldReceived == null)
+                    return true;
+                Network.OnWorldReceived(world, multiplayer);
+                return false;
+            }
+        }
+
+        /// <summary>Keep lockstep clients on the server's exact simulation clock instead of wall-clock drift or frame delays.</summary>
+        [HarmonyPatch(typeof(MyReplicationClient), "GetSimulationUpdateTime")]
+        static class LockstepClientTime
+        {
+            static bool Prefix(ref VRage.Library.Utils.MyTimeSpan __result)
+            {
+                if (!Network.Active || Network.IsServer)
+                    return true;
+                __result = Sandbox.MySandboxGame.Static.SimulationTimeWithSpeed;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(MyReplicationClient), "UpdateAfter")]
+        static class LockstepClientUpdateAfter
+        {
+            static bool Prefix(MyReplicationClient __instance)
+            {
+                if (!Network.Active || Network.IsServer)
+                    return true;
+                __instance.Timestamp = Sandbox.MySandboxGame.Static.SimulationTimeWithSpeed;
+                return false;
             }
         }
 

@@ -1,0 +1,4 @@
+# A grid built on the server replicates to a joined player
+build base LargeBlockBatteryBlock
+client until base blocks=2 within=5
+client expect base/Battery exists=true
