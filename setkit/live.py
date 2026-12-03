@@ -465,6 +465,8 @@ class Live:
         self.restore_last()
         self.start_watch()
         self.started('up', begun)
+        if not self.game.steam_running():
+            print('Steam is not running: no skins, DLC or achievements')
 
     def boot(self):
         begun = time.time()

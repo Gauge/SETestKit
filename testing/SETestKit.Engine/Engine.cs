@@ -84,7 +84,7 @@ namespace SETestKit.Testing
             }
             new VRage.UserInterface.MyEngine();
             VRageRender.MyRenderProxy.Initialize(new VRageRender.MyNullRender(true));
-            VRage.Audio.MyAudio.LoadData(new VRage.Audio.MyAudioInitParams { Instance = new VRage.Audio.MyNullAudio() }, new List<VRage.Data.Audio.MySoundData>(), new List<VRage.Data.Audio.MyAudioEffect>());
+            VRage.Audio.MyAudio.LoadData(new VRage.Audio.MyAudioInitParams { Instance = dedicated ? new VRage.Audio.MyNullAudio() : new Sounds() }, new List<VRage.Data.Audio.MySoundData>(), new List<VRage.Data.Audio.MyAudioEffect>());
 
             string texts = Path.Combine(MyFileSystem.ContentPath, "Data", "Localization");
             MyTexts.LoadTexts(texts);
@@ -213,6 +213,7 @@ namespace SETestKit.Testing
                 {
                     MyGuiSandbox.HandleInputAfterSimulation();
                     Screens.Draw();
+                    Sounds.Static.Tick();
                 }
                 Particles.Tick();
                 Later.Work();
@@ -248,7 +249,8 @@ namespace SETestKit.Testing
             var scripting = new Scripting();
             var window = Idle.Of<IVRageWindow>(("IsActive", a => true), ("ClientSize", a => new VRageMath.Vector2I(Screens.Width, Screens.Height)));
             var windows = Idle.Of<IVRageWindows>(("Window", a => window));
-            MyVRage.Init(Idle.Of<IVRagePlatform>(("GetTypeModel", a => types), ("System", a => system), ("Scripting", a => scripting), ("Windows", a => windows), ("Input", a => Hands.Both), ("Input2", a => Hands.Both)));
+            var render = Idle.Of<IVRageRender>(("GetMemoryBudgetForGeneratedTextures", a => 1UL << 30));    // without it no LCD is near enough to draw
+            MyVRage.Init(Idle.Of<IVRagePlatform>(("Render", a => render), ("GetTypeModel", a => types), ("System", a => system), ("Scripting", a => scripting), ("Windows", a => windows), ("Input", a => Hands.Both), ("Input2", a => Hands.Both)));
             NetworkServices.Register();
         }
 

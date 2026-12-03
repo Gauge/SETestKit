@@ -362,6 +362,37 @@ namespace SETestKitBridge
 				(item, arg) => item is IMySession ? Some(Counts(Shown("drawn")), 40) : null);
 			Adds("notes", "the notifications on the screen (setk sim only)",
 				(item, arg) => item is IMySession ? Some(new List<string>(Shown("notes").Keys), 20) : null);
+			Adds("chat", "the lines in the player's chat, \"sender: text\", also those only a mod's ShowMessage wrote (setk sim only)",
+				(item, arg) => item is IMySession ? Some(new List<string>(Shown("chat").Keys), 40) : null);
+			Adds("texts", "the texts in the open windows, like a mission screen (setk sim only)",
+				(item, arg) => item is IMySession ? Some(new List<string>(Shown("texts").Keys), 60) : null);
+			Adds("sounds", "what the player hears now, or heard in the last second; on a block or grid only what comes from there (setk sim only)",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					return entity == null && !(item is IMySession) ? null
+						: Some(new List<string>(Shown(entity == null ? "sounds" : "sounds:" + entity.EntityId).Keys), 40);
+				});
+			Adds("glow", "colours given to the glowing parts of a model, like Emissive=0,255,0 or Emissive=0,255,0*0.5 (setk sim only)",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					return entity == null ? null : Some(new List<string>(Shown("glow:" + entity.EntityId).Keys), 40);
+				});
+			Adds("glow:", "colour given to one glowing part of a model, like glow:Emissive0=0,255,0 (setk sim only)",
+				(item, arg) =>
+				{
+					IMyEntity entity = EntityOf(item);
+					if (entity == null) return null;
+					foreach (string part in Shown("glow:" + entity.EntityId).Keys)
+						if (part.StartsWith(arg + "=", StringComparison.OrdinalIgnoreCase))
+							return part.Substring(arg.Length + 1);
+					return "none";
+				});
+			Func<object, string, object> sprites = (item, arg) => SurfaceOf(item, arg) == null ? null
+				: Some(new List<string>(Shown("sprites:" + EntityOf(item).EntityId + ":" + (string.IsNullOrEmpty(arg) ? 0 : (int)Number(arg))).Keys), 60);
+			Adds("screen.drawn", "what an LCD surface shows: texts, and pictures as \"name WxH r,g,b\" (optionally :index, setk sim only)", sprites);
+			Adds("screen.drawn:", "what an LCD surface shows (setk sim only)", sprites);
 
 			Adds("screen.gentex", "whether GeneratedTextures is supported on this host",
 				(item, arg) => item is IMySession ? (object)MyAPIGateway.GeneratedTextures.IsSupported : null);
@@ -936,7 +967,7 @@ namespace SETestKitBridge
 			var counts = new Dictionary<string, int>();
 			MyAPIGateway.Utilities.SendModMessage(5354446977, new KeyValuePair<string, Dictionary<string, int>>(what, counts));
 			if (!counts.Remove("*"))
-				throw new Exception("only setk sim knows what is " + (what == "notes" ? "shown" : "drawn") + "; in the game use looks");
+				throw new Exception("only setk sim knows what is shown and heard; in the game use looks");
 			return counts;
 		}
 

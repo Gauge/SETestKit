@@ -1,9 +1,13 @@
 using System;
+using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using SETestKitFeatures;
 using VRage.Game.Components;
+using VRage.Game.Entity;
+using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI;
 using VRage.Utils;
+using VRageMath;
 
 namespace SETestKit
 {
@@ -29,7 +33,12 @@ namespace SETestKit
 		}
 
 		/// <summary>A chat command, which a mod keeps from the other players.</summary>
-		void Heard(string text, ref bool sendToOthers) { sendToOthers &= !text.StartsWith("/fixture"); }
+		void Heard(string text, ref bool sendToOthers)
+		{
+			if (!text.StartsWith("/fixture")) return;
+			sendToOthers = false;
+			MyAPIGateway.Utilities.ShowMessage("Fixture", "understood " + text.Substring(8).Trim());
+		}
 
 		public override void UpdateAfterSimulation() { ticks++; }
 
@@ -52,6 +61,19 @@ namespace SETestKit
 				return null;
 			});
 			On("notify", "notify <text>", "a notification, as a mod shows it", words => { MyAPIGateway.Utilities.ShowNotification(string.Join(" ", words), 2000); return null; });
+			On("briefing", "briefing <text>", "a window with a text", words => { MyAPIGateway.Utilities.ShowMissionScreen("Briefing", "", "", string.Join(" ", words)); return null; });
+			Adds<IMyTerminalBlock>("plays", "a sound from the block, as a mod plays it", block => null, (block, sound) => new MyEntity3DSoundEmitter((MyEntity)block).PlaySound(new MySoundPair(sound)));
+			Adds<IMyTerminalBlock>("lit", "makes the block's Emissive part green", block => null, (block, part) => block.SetEmissiveParts(part, Color.Lime, 1));
+			Adds<IMyTextPanel>("sketch", "a bar and a text on the LCD, as a script draws them", panel => null, (panel, text) =>
+			{
+				panel.ContentType = ContentType.SCRIPT;
+				panel.Script = "";
+				using (var frame = panel.DrawFrame())
+				{
+					frame.Add(new MySprite(SpriteType.TEXTURE, "SquareSimple", size: new Vector2(200, 20), color: Color.Red));
+					frame.Add(MySprite.CreateText(text, "Debug", Color.White));
+				}
+			});
 			On("shout", "shout <word>", "prints it in capitals", words => words[0].ToUpper());
 		}
 	}

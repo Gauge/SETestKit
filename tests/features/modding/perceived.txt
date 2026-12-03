@@ -1,0 +1,26 @@
+# needs the engine: in the game, use shot and looks
+# What a player hears, reads in chat and in windows, and sees on LCDs and glowing parts.
+build g LargeBlockBatteryBlock LargeBlockSoundBlock@1,0,0 LargeLCDPanel@2,0,0 at=here+0,3,8 station noplate
+until g/Sound working=true within=5
+expect g/Sound sounds=none
+set g/Sound plays=ArcBlockSensor
+expect g/Sound sounds~BlockSensor
+expect world sounds~BlockSensor
+expect g/Battery sounds=none
+until g/Sound sounds=none within=15
+chat /fixture status
+expect world chat~"Fixture: understood status"
+briefing Bring the uranium
+until world texts~uranium within=2
+key Escape
+until world texts!~uranium within=3
+set g/LCD screen.text="Garage 3 of 5"
+until g/LCD screen.drawn~"3 of 5" within=5
+set g/LCD sketch="Reactor hot"
+until g/LCD screen.drawn~"Reactor hot" screen.drawn~"SquareSimple 200x20 255,0,0" within=5
+set g/LCD screen.script=TSS_ClockDigital
+until g/LCD screen.drawn!~Reactor screen.drawn~: within=5
+until g/Battery glow:Emissive0!=none within=5
+expect g/Battery glow:Emissive=none
+set g/Battery lit=Emissive
+expect g/Battery glow:Emissive=0,255,0
