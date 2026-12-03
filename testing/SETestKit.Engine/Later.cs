@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using HarmonyLib;
+using Havok;
 using ParallelTasks;
 
 namespace SETestKit.Testing
@@ -21,11 +22,18 @@ namespace SETestKit.Testing
         {
             if (Loading && task.Item.Work.Options.MaximumThreads > 1)
                 for (int i = 0; i < Math.Min(4, Environment.ProcessorCount / 2); i++)
-                    ThreadPool.UnsafeQueueUserWorkItem(t => t.DoWork(), task, false);
+                    ThreadPool.UnsafeQueueUserWorkItem(Help, task, false);
             else if (Loading)
                 task.DoWork();
             else
                 Waiting.Enqueue(task);
+        }
+
+        static void Help(Task task)
+        {
+            if (!HkBaseSystem.IsThreadInitialized)      // models would load without their collision shapes
+                HkBaseSystem.InitThread("Help");
+            task.DoWork();
         }
 
         static readonly SemaphoreSlim Begin = new SemaphoreSlim(0), Done = new SemaphoreSlim(0);
@@ -47,6 +55,7 @@ namespace SETestKit.Testing
 
         static void Worker()
         {
+            HkBaseSystem.InitThread("Later");
             while (true)
             {
                 Begin.Wait();

@@ -14,57 +14,96 @@ namespace SETestKit.Testing
     /// </summary>
     public static class Host
     {
-        public static int Run(string data, string world)
+        static string data, storage, answer;
+        static int paused;
+        static bool reload;
+
+        public static int Run(string folder, string world)
         {
+            data = folder;
+            storage = Path.Combine(data, "Storage", "SETestKitBridge_SETestKitBridge");
             using (Alive(Path.Combine(data, "alive")))
             {
                 try
                 {
                     Engine.Start(data);
-                    Answer(data, world);
+                    while (Play(world))
+                        Engine.Unload();
                     return 0;
                 }
                 catch (Exception e)     // what would have crashed the game
                 {
                     MyLog.Default.WriteLine("MyInitializer.OnCrash\n" + e);
-                    MyLog.Default.Flush();
                     Console.WriteLine(e);
                     return 1;
                 }
             }
         }
 
-        static void Answer(string data, string world)
+        /// <summary>Whether to load the world again; not when nothing was asked for a long time.</summary>
+        static bool Play(string world)
         {
             double minutes;
             TimeSpan idle = TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 30);
-            string storage = Path.Combine(data, "Storage", "SETestKitBridge_SETestKitBridge");
-            string ready = Path.Combine(storage, "ready.txt"), command = Path.Combine(storage, "cmd.txt"), input = Path.Combine(data, "input.txt");
-            while (true)
+            string input = Path.Combine(data, "input.txt");
+            answer = Path.Combine(storage, "ready.txt");
+            reload = false;
+            Engine.Load(world);
+            Finish();
+            Ticks(60);      // the screens open
+            DateTime used = DateTime.UtcNow;
+            while (DateTime.UtcNow - used < idle)
             {
-                Engine.Load(world);
-                Until(ready);
-                Ticks(60);      // the screens open
-                while (true)
+                if (File.Exists(input))
+                    Use(input);
+                Notice();
+                if (reload)
+                    return true;
+                if (answer == null)
                 {
-                    DateTime begun = DateTime.UtcNow;
-                    MyLog.Default.Flush();
-                    while (!File.Exists(command))
-                    {
-                        if (File.Exists(input))
-                            Use(input);
-                        Thread.Sleep(2);
-                        if (DateTime.UtcNow - begun > idle)
-                            return;
-                    }
-                    string first = File.ReadLines(command).FirstOrDefault() ?? "";
-                    if (first == "@reload")
-                        break;
-                    Until(Path.Combine(storage, "res-" + first.TrimStart('@') + ".txt"));
+                    Thread.Sleep(2);
+                    continue;
                 }
-                File.Delete(command);
-                Engine.Unload();
+                Finish();
+                used = DateTime.UtcNow;
             }
+            return false;
+        }
+
+        /// <summary>The command file belongs to the bridge, which takes it during a tick. Here it only says what to wait for.</summary>
+        static void Notice()
+        {
+            string command = Path.Combine(storage, "cmd.txt");
+            if (!File.Exists(command))
+                return;
+            string id = (File.ReadLines(command).FirstOrDefault() ?? "").TrimStart('@');
+            reload = id == "reload";
+            if (reload)
+                File.Delete(command);
+            else
+                answer = Path.Combine(storage, "res-" + id + ".txt");
+        }
+
+        static void Tick()
+        {
+            Notice();
+            Engine.Tick();
+            paused = MySandboxGame.IsPaused ? paused + 1 : 0;
+            if (paused == 600)
+                File.WriteAllText(Path.Combine(data, "paused.txt"), string.Join(", ", MyScreenManager.Screens.Select(s => s.GetType().Name)));
+        }
+
+        static void Ticks(int count)
+        {
+            while (count-- > 0)
+                Tick();
+        }
+
+        static void Finish()
+        {
+            while (!reload && !File.Exists(answer))
+                Tick();
+            answer = null;
         }
 
         /// <summary>key ctrl+t 200, click 960 540 1, or type some text. Done when the file is gone.</summary>
@@ -87,22 +126,6 @@ namespace SETestKit.Testing
             Hands.Both.Release();
             Ticks(2);
             File.Delete(input);
-        }
-
-        static void Ticks(int count)
-        {
-            while (count-- > 0)
-                Engine.Tick();
-        }
-
-        static void Until(string file)
-        {
-            for (int paused = 0; !File.Exists(file); paused = MySandboxGame.IsPaused ? paused + 1 : 0)
-            {
-                Engine.Tick();
-                if (paused == 600)
-                    File.WriteAllText(Path.Combine(Engine.Data, "paused.txt"), string.Join(", ", MyScreenManager.Screens.Select(s => s.GetType().Name)));
-            }
         }
 
         /// <summary>Locked for as long as this process lives: how setk knows.</summary>
