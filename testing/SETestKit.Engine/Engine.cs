@@ -46,6 +46,8 @@ namespace SETestKit.Testing
             VRageMath.MyMath.InitializeFastSin();
             MyLog.Default = new MyLog(true);
             System.Diagnostics.Trace.Listeners.Clear();
+            MyFileSystem.ExePath = Natives.Game;
+            MyFileSystem.RootPath = Path.GetDirectoryName(Natives.Game) ?? Natives.Game;
             MyFileSystem.Init(Path.Combine(Natives.Game, "..", "Content"), Data);
             MyFileSystem.InitUserSpecific(PlayerId.ToString());
             MyLog.Default.Init("game.log", new System.Text.StringBuilder("1"));
@@ -62,6 +64,7 @@ namespace SETestKit.Testing
             MyFakes.ENABLE_WAIT_UNTIL_CLIPMAPS_READY = false;
             MyFakes.ENABLE_HAVOK_MULTITHREADING = false;
             MyFakes.ENABLE_HAVOK_PARALLEL_SCHEDULING = false;
+            MyFakes.ENABLE_PRELOAD_DEFINITIONS = true;
             MySandboxGame.Config = new MyConfig("SpaceEngineers.cfg");
             MySandboxGame.Config.Load();
             new VRage.UserInterface.MyEngine();

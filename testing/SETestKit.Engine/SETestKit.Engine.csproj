@@ -7,16 +7,19 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <PublicizerRuntimeStrategies>IgnoresAccessChecksTo</PublicizerRuntimeStrategies>
+    <_CrossgenRid Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux-x64</_CrossgenRid>
+    <_CrossgenRid Condition="$([MSBuild]::IsOSPlatform('Windows'))">win-x64</_CrossgenRid>
   </PropertyGroup>
   <Import Project="../SETestKit.props" />
   <ItemGroup>
     <Reference Include="HavokWrapper" HintPath="$(GameBin)/HavokWrapper.dll" Private="false" />
     <Reference Include="VRage.NativeWrapper" HintPath="$(GameBin)/VRage.NativeWrapper.dll" Private="false" />
-    <Reference Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;VRage.Audio;VRage.UserInterface;EmptyKeysUserInterface" HintPath="$(GameBin)/%(Identity).dll" Private="$(SetkCopyGame)" />
+    <Reference Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;VRage.Audio;VRage.Network;VRage.UserInterface;EmptyKeysUserInterface" HintPath="$(GameBin)/%(Identity).dll" Private="$(SetkCopyGame)" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
     <PackageReference Include="BepuPhysics" Version="2.4.0" />
     <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <PackageDownload Include="Microsoft.NETCore.App.Crossgen2.$(_CrossgenRid)" Version="[$(BundledNETCoreAppPackageVersion)]" Condition="'$(_CrossgenRid)' != '' And '$(BundledNETCoreAppPackageVersion)' != ''" />
     <Publicize Include="Sandbox.Game;VRage;VRage.Game;VRage.Library;SpaceEngineers.Game;VRage.Render;HavokWrapper;Sandbox.Common;Sandbox.Graphics;VRage.Input;VRage.Scripting" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
   </ItemGroup>
 </Project>
