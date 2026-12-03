@@ -109,30 +109,38 @@ namespace SETestKit.Testing
         /// <summary>Plays until the player leaves or the server is gone.</summary>
         static void Stay()
         {
-            string input = Path.Combine(data, "input.txt"), asked = Path.Combine(storage, "ask.txt");
-            answer = Path.Combine(storage, "ready.txt");
+            string input = Path.Combine(data, "input.txt");
+            Expect("ready.txt");
             leaving = false;
             int pressed = 0;    // ticks until the last key is done with
             while (Network.ServerAlive)
             {
                 bool busy = answer != null || pressed > 0;
-                if (!busy && (File.Exists(asked) || File.Exists(input)))
-                    Network.ClientWake();
-                if (!Network.ClientWaitStep(busy ? 50 : 5) || !Network.ServerAlive)
+                bool step = Network.ClientWaitStep(busy ? 50 : 5);
+                if (!busy && (!step || ++ticks % 6 == 0))
+                {
+                    if (File.Exists(input))
+                        pressed = BeginInput(input);
+                    Notice();
+                    if (leaving)
+                        return;
+                    if (pressed > 0 || answer != null)
+                        Network.ClientWake();
+                }
+                if (!step || !Network.ServerAlive)
                     continue;
-                if (pressed == 0 && File.Exists(input))
-                    pressed = BeginInput(input);
-                Notice();
-                if (leaving)
-                    return;
                 Engine.Tick();
-                if (pressed > 0 && --pressed == 2)
-                    Hands.Both.Release();
-                else if (pressed == 0)
-                    File.Delete(input);
-                if (answer != null && File.Exists(answer))
+                if (pressed > 0)
+                {
+                    pressed--;
+                    if (pressed == 2)
+                        Hands.Both.Release();
+                    if (pressed == 0)
+                        File.Delete(input);
+                }
+                if (answered)
                     answer = null;
-                Network.ClientStepDone(answer != null || pressed > 0 || File.Exists(asked) || File.Exists(input));
+                Network.ClientStepDone(answer != null || pressed > 0);
             }
         }
     }

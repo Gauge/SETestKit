@@ -86,9 +86,9 @@ def main(live, names):
                 live.reload_session()
             elif i or was_up:
                 try:
-                    Control(live).send(['clear'])
-                    for player in live.players():
+                    for player in live.players():   # before: their bodies are cleared too
                         player.leave()
+                    Control(live).send(['clear'])
                 except Fail as e:  # it crashed: the last scenario's doing
                     last = files[i - 1].stem if i else 'what was there before'
                     record.append('FAIL clearing up after %s: %s' % (last, e))

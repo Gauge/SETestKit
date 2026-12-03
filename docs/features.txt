@@ -111,10 +111,11 @@ visual scripting, trigger, campaign, scenario | world/triggers_vs | Scripts of a
 # ---- what a mod adds
 session component | modding/definitions basics/persist | Only those in the mod's first script folder run. Draw and HandleInput never run on a dedicated server. SaveData comes after the world was written: change Storage in GetObjectBuilder. An exception in an update or Draw crashes the game.
 game logic component, block logic | modding/subparts | Init gets null for a block, before its name and owner are set: use UpdateOnceBeforeFrame. GetObjectBuilder is never called: save in Storage, from IsSerialized. Not for armour. Runs on projections too, and in the background on clients.
-chat command | modding/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
+chat command | modding/chat multiplayer/chat | Use chat: IMyUtilities.SendMessage never reaches MessageEntered in single player.
 notification, chat output, HUD, objective line, mission screen | modding/shown modding/particles modding/events basics/screen | setk sim: expect world notes~text. Other text on the HUD can only be seen: shot or looks. An open mission screen takes the keyboard: key Escape.
-network messages, multiplayer, sync, MySync | modding/messages multiplayer/grid multiplayer/terminal_sync multiplayer/movement multiplayer/netmsg multiplayer/late_join multiplayer/leave | Prefix lines with client or client2 in setk sim to test real replication across joined player processes; client leave disconnects.
-dedicated server | multiplayer/dedicated | Add "# dedicated server" to a scenario in setk sim to run without a local player, camera or HUD.
+multiplayer, joined player, client, sync, MySync, NetSync | multiplayer/grid multiplayer/terminal_sync multiplayer/reach multiplayer/movement multiplayer/late_join multiplayer/leave | setk how joined. Check both machines, a change from each side, and a player who joins after it.
+network messages, packets, secure message | modding/messages multiplayer/netmsg | In single player messages to the server come back at once and messages to others go nowhere: test with a joined player.
+dedicated server | multiplayer/dedicated | A comment "# dedicated server" in the scenario: no player, camera or HUD at the server.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/files modding/storage | put gives the mod a file before a reload, wrote checks what it wrote. For every scenario: setk how setk.ini, copy.
 expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.

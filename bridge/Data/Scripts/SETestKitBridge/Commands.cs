@@ -52,23 +52,14 @@ namespace SETestKitBridge
 			});
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
+				foreach (string name in new List<string>(named.Keys))
+					Discard(name);
+				RemoveNew();
+				pinned.Clear();
 				marks.Clear();
-				if (server)
-				{
-					foreach (string name in new List<string>(named.Keys))
-						Discard(name);
-					RemoveNew();
-					pinned.Clear();
-					RestoreGround();
-					RestoreSettings();
-					RestorePlayer();
-				}
-				else
-				{
-					named.Clear();
-					pinned.Clear();
-					watched.Clear();
-				}
+				RestoreGround();
+				RestoreSettings();
+				RestorePlayer();
 			});
 
 			Adds("owner", "who owns a grid or block: player, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
@@ -336,6 +327,7 @@ namespace SETestKitBridge
 				var block = slim == null ? null : slim.FatBlock as IMyTerminalBlock;
 				if (block == null)
 					throw new Exception(Label(item) + " has no terminal");
+				WithinReach(block);
 				Terminal.Control button = Terminal.Of(block).Find(c => c.Button != null && Same(c.Id, id));
 				if (button != null)
 				{

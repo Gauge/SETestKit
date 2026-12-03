@@ -12,6 +12,9 @@ namespace SETestKitBridge
 	/// <summary>A command that names something that does not exist: fails does not count it as refused.</summary>
 	public class Mistake : Exception { public Mistake(string message) : base(message) { } }
 
+	/// <summary>A target that is not there. A joined player gets grids a little later than the server, so there it is worth waiting.</summary>
+	public class Absent : Mistake { public Absent(string message) : base(message) { } }
+
 	/// <summary>
 	/// Live control (setk do). setk writes a command file into this mod's local storage; the bridge runs the
 	/// lines in the game and writes back one result per line. Waiting happens here, in game time, so nothing
@@ -30,7 +33,7 @@ namespace SETestKitBridge
 		const string CommandFile = "cmd.txt", ReadyFile = "ready.txt";
 		const int Hz = 60;
 
-		struct Line
+		class Line
 		{
 			public int Number;
 			public string Text;
@@ -69,6 +72,7 @@ namespace SETestKitBridge
 		{
 			public Func<object, string, object> Read;
 			public Func<object, string, string, bool> Write;
+			public bool FromMod;
 		}
 
 		static readonly Dictionary<string, List<Value>> values = new Dictionary<string, List<Value>>(StringComparer.OrdinalIgnoreCase);
@@ -148,12 +152,20 @@ namespace SETestKitBridge
 			}
 		}
 
+		/// <summary>What changes the world itself: done on a joined player's machine, nobody else would see it.</summary>
+		static readonly HashSet<string> ByServer = new HashSet<string>(("build spawn remove clear rebuild move pin unpin damage explode save place construct gridop project "
+			+ "transfer drop queue farm store contract service research turn fire summon voxel lightning trigger").Split(' '));
+
+		static Exception OnlyServer(string what) { return new Mistake("only the server can " + what + ": leave out client (the joined player is a target called client there)"); }
+
 		void Run(string line)
 		{
 			List<string> words = Words(line);
 			Command command;
 			if (!commands.TryGetValue(words[0], out command))
 				throw new Mistake("no command '" + words[0] + "'; there are " + string.Join(" ", commands.Keys));
+			if (!server && ByServer.Contains(words[0].ToLowerInvariant()))
+				throw OnlyServer(words[0]);
 			command.Run(new Args(words.GetRange(1, words.Count - 1), command.Usage));
 		}
 
@@ -200,7 +212,8 @@ namespace SETestKitBridge
 			{
 				bool playing = MyAPIGateway.Session.Player != null && MyAPIGateway.Session.Player.Character != null;
 				bool dedicated = MyAPIGateway.Utilities.IsDedicated;
-				if (tick < Hz / 2 || (!dedicated && !playing && tick < 5 * Hz))
+				// A joined player gets the grids around them in the second after their character.
+				if (tick < (server ? Hz / 2 : 2 * Hz) || (!dedicated && !playing && tick < 5 * Hz))
 					return;
 				// The trash collector deletes small unpowered grids within seconds: test rigs, mostly.
 				if (server)
@@ -243,7 +256,7 @@ namespace SETestKitBridge
 				}
 				catch (Exception e)
 				{
-					if (!TryWithTerminal(e))
+					if (!TryLater(e) && !TryWithTerminal(e))
 						Stop(Reason(e));
 				}
 			}
@@ -254,6 +267,21 @@ namespace SETestKitBridge
 				Finish();
 			else if (tick % 6 == 0)
 				Poll();
+		}
+
+		Line late;
+		int latest;
+
+		bool TryLater(Exception e)
+		{
+			if (server || !(e is Absent))
+				return false;
+			if (late != current)
+				latest = tick + 3 * Hz;
+			late = current;
+			again = tick < latest;
+			resumeAt = tick + Hz / 10;
+			return again;
 		}
 
 		/// <summary>The message; and for what the game threw, where, as its messages rarely say what was wrong.</summary>
@@ -294,6 +322,8 @@ namespace SETestKitBridge
 				if (line.Length > 0 && line[0] != '#')
 					pending.Enqueue(new Line { Number = number, Text = line });
 			}
+			if (MyAPIGateway.Multiplayer.MultiplayerActive)
+				resumeAt = tick + Hz / 5;       // what the other machines did just now arrives first
 		}
 
 		void Finish()

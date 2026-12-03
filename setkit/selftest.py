@@ -13,6 +13,7 @@ Exit 1 on any failure.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import zlib
@@ -251,7 +252,7 @@ def test_knowledge():
     code = '\n'.join(read_text(f) for f in sorted((KIT / 'setkit').glob('*.py')) if f.name != 'selftest.py')
     texts = '\n'.join(read_text(f) for f in sorted((KIT / 'docs').iterdir())) + '\n'.join(re.findall(r'^"""(.*?)"""', code, re.S | re.M))
     scripts = {f.relative_to(how.SCENARIOS).with_suffix('').as_posix(): read_text(f) for f in how.SCENARIOS.glob('*/*.txt')}
-    steps = [line.split() for text in scripts.values() for line in text.splitlines() if line.strip() and not line.startswith('#')]
+    steps = [re.sub(r'^client\d* ', '', line).split() for text in scripts.values() for line in text.splitlines() if line.strip() and not line.startswith('#')]
     used = {words[0].lower() for words in steps}
     named = {re.split('[=<>!~]', word)[0].lower() for words in steps for word in words[1:]}
     ours = [c for c in control.commands() if (c[0] or c[1][6:]).lower() not in ('',)]
@@ -339,6 +340,15 @@ def test_scaffold(work, live):
     code, out = setk('mutate', 'Source/Rules.cs', 'Decisions', 'Choices', cwd=mod)
     check(code == 1 and 'SURVIVED' in out, 'mutate: a change to a comment survives', out)
     check(rules.read_bytes() == original, 'mutate puts the file back')
+
+    shutil.rmtree(next(mod.glob('tests/*.Tests')))
+    write_text(mod / 'setk.ini', re.sub(r'(?ms)^\[tests\].*?(?=^\[|\Z)', '', read_text(mod / 'setk.ini')))
+    code, out = setk('init', '--tests', cwd=mod)
+    again, refused = setk('init', '--tests', cwd=mod)
+    check(code == 0 and again and 'it has unit tests' in refused, 'init --tests adds unit tests, once', out + refused)
+    code, out = setk('test', cwd=mod)
+    setk('sim', 'down', cwd=mod)
+    check(code == 0, 'and they run', out)
 
     if live:
         print('live (setk live test on the scaffold)')

@@ -10,7 +10,7 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
 4. Wait in the game, not outside it.
 5. Leave no trace: test code never stays in the Mods folder (mods are published from there), the player's saves, settings and last session stay as they were. `Live.note` and `Live.put` remember what to take out.
 6. Every command and value has a scenario in `tests/features`, every feature a line in `docs/features.txt`, every setting and variable a text. `setk selftest` fails otherwise.
-7. Multiplayer is synthetic only (`FakeNetwork`), by the user's decision. No server, no uploads, no way around the game's checks.
+7. Multiplayer is synthetic only, by the user's decision: joined players in the engine, or `FakeNetwork`. No real server, no uploads, no way around the game's checks.
 8. Runs on Linux and Windows. Per-system code lives in `game_linux.py` and `game_windows.py` only. Python standard library only.
 9. Builds run at low priority on one node (`heavy`), and the game at the lowest settings: the machine is often busy.
 
@@ -19,7 +19,8 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
     setkit/             one module per command; its docstring is its help (and what setk how prints)
       live.py             the game: deploy, world, start, reload, stop          faults.py   what broke, from the game's log
       sim.py              the same for the engine                               tests.py    setk test
-      control.py          setk do: sends commands to the bridge                 screen.py   keys, clicks, screenshots
+      control.py          setk do: sends commands to the bridge                 steps.py    those of its commands that are not the bridge's
+      screen.py           keys, clicks, screenshots                             selftest.py
       scenarios.py        the scenarios, in either                              how.py      setk how
       world.py            builds the test world from a save                     common.py   setk.ini, paths, builds, the lock
     bridge/             the mod that runs the commands in the game (below)
@@ -40,11 +41,11 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
 
 ## The engine
 
-The game's own assemblies in a plain .NET 9 process. What is missing is replaced, not imitated: native wrappers (`Natives.cs`), Havok by BepuPhysics (`Physics*.cs`), Windows and .NET Framework differences (`Platform.cs`, `Patches.cs`), the null renderer (`Screens.cs`, `Particles.cs`). `Host.cs` is the loop: time passes only while a command runs.
+The game's own assemblies in a plain .NET 9 process. What is missing is replaced, not imitated: native wrappers (`Natives.cs`), Havok by BepuPhysics (`Physics*.cs`), Windows and .NET Framework differences (`Platform.cs`, `Patches.cs`), the null renderer (`Screens.cs`, `Particles.cs`). `Host.cs` is the loop: time passes only while a command runs. A joined player is a second process (`Guest.cs`) that ticks when the server does, with the game's own replication over `Network*.cs`.
 
 - A difference from the game is a bug: fix the cause for every mod, never a special case for one.
 - Never make the engine own, unlock or skip what the game checks for (DLC, skins, developer keys, Steam).
-- Where it stands: `output.txt` and `game.log` in `out/sim/<mod>-<hash>/`. A hang: `dotnet-stack report -p <pid>`.
+- Where it stands: `output.txt` and `game.log` in `out/sim/<mod>-<hash>/`, a player's in `players/` there. A hang: `dotnet-stack report -p <pid>`.
 
 ## The bridge
 

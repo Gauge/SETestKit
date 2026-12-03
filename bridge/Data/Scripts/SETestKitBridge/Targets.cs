@@ -40,7 +40,7 @@ namespace SETestKitBridge
 		{
 			Target target = Look(text);
 			if (target.Count == 0)
-				throw new Mistake(target.Missing);
+				throw new Absent(target.Missing);
 			return target;
 		}
 
@@ -85,6 +85,15 @@ namespace SETestKitBridge
 				if (player == null || player.Character == null)
 					missing = MyAPIGateway.Utilities.IsDedicated ? "a dedicated server has no player of its own: client expect ..." : "the player has no character";
 				return player == null ? null : player.Character;
+			}
+			int joined;
+			if (name.StartsWith("client") && int.TryParse(name == "client" ? "1" : name.Substring(6), out joined))
+			{
+				var players = new List<IMyPlayer>();
+				MyAPIGateway.Players.GetPlayers(players, p => p.SteamUserId == MyAPIGateway.Multiplayer.ServerId + (ulong)joined);
+				if (players.Count == 0 || players[0].Character == null)
+					missing = name + " has not joined: " + name + " <command>";
+				return players.Count == 0 ? null : players[0].Character;
 			}
 			IMyEntity entity;
 			if (name.StartsWith("#"))

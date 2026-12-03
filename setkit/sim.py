@@ -130,7 +130,7 @@ class Engine(Game):
 
 class Player:
     """A joined player's machine: an engine that gets its world from the server. It stays up after leaving, to join again."""
-    unseen, faults, lines = Live.unseen, Live.faults, Live.lines
+    unseen, new_errors, faults, lines = Live.unseen, Live.new_errors, Live.faults, Live.lines
 
     def __init__(self, sim, number):
         self.ctx, self.server, self.number = sim.ctx, sim, number
@@ -140,9 +140,6 @@ class Player:
 
     def bridge_storage(self):
         return self.game.roaming / 'Storage' / ('%s_%s' % (BRIDGE, BRIDGE))
-
-    def new_errors(self):
-        return [('%s: %s' % (self.name, found[0]),) + found[1:] for found in Live.new_errors(self)]
 
     def start(self):
         if self.game.running() and self.server.old(self.game):
@@ -303,7 +300,8 @@ class Sim(Live):
 
     def new_errors(self):
         found = super().new_errors()
-        return found + [e for player in self.players() for e in player.new_errors()]
+        here = [e[:2] for e in found]   # what breaks on every machine is said once
+        return found + [('%s: %s' % (player.name, e[0]),) + e[1:] for player in self.players() for e in player.new_errors() if e[:2] not in here]
 
     def up(self):
         if self.game.running():

@@ -2,11 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using HarmonyLib;
 using Sandbox;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Engine.Networking;
 using Sandbox.Game.Multiplayer;
 using Sandbox.Graphics.GUI;
+using VRage.FileSystem;
 using VRage.Game;
 using VRage.GameServices;
 using VRage.Utils;
@@ -21,7 +23,8 @@ namespace SETestKit.Testing
     {
         static string data, storage, answer;
         static int paused;
-        static bool reload, leaving;
+        static bool reload, leaving, answered;
+        static int ticks;
         static string mode;     // offline, hosted (players can join) or dedicated
 
         /// <summary>A folder for its files, then a world and how to run it, or --client and a number.</summary>
@@ -67,7 +70,7 @@ namespace SETestKit.Testing
         {
             string input = Path.Combine(data, "input.txt");
             string portFile = Path.Combine(data, "port");
-            answer = Path.Combine(storage, "ready.txt");
+            Expect("ready.txt");
             reload = false;
             Network.Stop();
             File.Delete(portFile);
@@ -123,14 +126,32 @@ namespace SETestKit.Testing
             }
             else
             {
-                answer = Path.Combine(storage, "res-" + id + ".txt");
+                Expect("res-" + id + ".txt");
                 File.Move(asked, Path.Combine(storage, "cmd.txt"), true);
+            }
+        }
+
+        static void Expect(string file)
+        {
+            answered = false;
+            answer = file;
+        }
+
+        /// <summary>Asking the disk after every tick would take longer than many a tick.</summary>
+        [HarmonyPatch(typeof(MyFileSystem), "OpenWrite", typeof(string), typeof(FileMode))]
+        static class Answered
+        {
+            static void Postfix(string path)
+            {
+                if (answer != null && Path.GetFileName(path) == answer)
+                    answered = true;
             }
         }
 
         static void Tick()
         {
-            Notice();
+            if (++ticks % 60 == 0)  // another setk may have given up on the last command
+                Notice();
             Engine.Tick();
             if (Network.Active)
                 Network.StepClients(MySandboxGame.Static.SimulationTimeWithSpeed.Ticks);
@@ -147,7 +168,7 @@ namespace SETestKit.Testing
 
         static void Finish()
         {
-            while (!reload && !File.Exists(answer))
+            while (!reload && !answered)
                 Tick();
             answer = null;
         }

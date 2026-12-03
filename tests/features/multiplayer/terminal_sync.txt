@@ -1,7 +1,8 @@
 # A terminal property change syncs both ways between server and client
 build base LargeBlockBatteryBlock at=here+0,-3,10
-client until base blocks=2 within=5
 set base/Battery ChargeMode=2
-client expect base/Battery ChargeMode=2 within=5
-client set base/Battery ChargeMode=1
-expect base/Battery ChargeMode=1 within=5
+client expect base/Battery ChargeMode=2
+client set base/Battery ChargeMode=1 name=Cell
+expect base/Cell ChargeMode=1
+client press base/Cell OnOff
+expect base/Cell Enabled=false

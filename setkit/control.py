@@ -3,7 +3,7 @@
 setk do -f <file>                      the same, one command per line, # for comments
 setk do help <word>                    explains the commands that match
 
-TARGETS  player   rover (a grid, by name or part of it)   rover/Battery (its blocks, by name, subtype or type)
+TARGETS  player   client (one who joined)   rover (a grid, by name or part of it)   rover/Battery (its blocks, by name, subtype or type)
          rover/Battery[1] (the second)   "rover/=Main Cell" (exact name)   rover/@1,0,2 (by cell)   */Battery (every grid)   "quote names with spaces"
          world (settings)   def:BatteryBlock/LargeBlockBatteryBlock (a definition)
 PLACES   here  ground  space  x,y,z  rover  rover+right,up,back (metres, also here+0,40,0)
@@ -11,7 +11,7 @@ VALUES   built-in (enabled working charge items integrity ...), terminal propert
          def:<field> of a block's definition, and any field in the saved game. props <target> lists them.
 
 reload      loads the world as last saved      upgrade     saves, then loads it with your code in place of the published version
-client ...  runs a command on a joined player (setk sim); client2 ... on a second one; client leave disconnects it
+client <command>   on the machine of a player who joins with the first one; client2 a second player; client leave (engine only)
 
 FILES    of the mod in the world's storage (ReadFileInWorldStorage)
   put <name> <file of the repository, or the text itself>      for the next reload      wrote <name> [text]   it exists, and contains that
@@ -64,6 +64,8 @@ def parts(lines):
     chunk, first, whose = [], 0, 0
     for number, line in enumerate(lines, 1):
         called = CLIENT.match(line)
+        if re.match(r'\s*client\d*\s*$', line, re.I):
+            raise Fail('line %d: client <command>: what to do on a joined player\'s machine' % number)
         player, line = (int(called.group(1) or 1), called.group(2)) if called else (0, line)
         words = line.lower().split()
         outside = words and (words[0] in OUTSIDE or words[0] == 'fails' and words[1:2] and words[1] in steps.STEPS)

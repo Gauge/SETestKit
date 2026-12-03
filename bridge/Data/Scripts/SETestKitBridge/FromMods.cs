@@ -23,6 +23,7 @@ namespace SETestKitBridge
 				var read = (Func<object, object>)parts[1];
 				var write = (Func<object, string, bool>)parts[2];
 				Adds(name, "", (item, argument) => read(item), (item, argument, text) => write(item, text));
+				values[name][values[name].Count - 1].FromMod = true;
 				return;
 			}
 			if (commands.ContainsKey(name))

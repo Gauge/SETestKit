@@ -201,8 +201,10 @@ namespace SETestKitBridge
 		{
 			string key = name.ToLowerInvariant(), argument;
 			foreach (Value known in Registered(name, out argument))
-				if (known.Write != null && known.Write(item, argument, value))
+				if (known.Write != null && (server || known.FromMod) && known.Write(item, argument, value))
 					return;
+			if (!server && (!(item is IMySlimBlock) || key.Contains(":") || key == "fill"))
+				throw OnlyServer("set " + name);
 			if (item is IMySession)
 			{
 				if (key.StartsWith("var:")) MyAPIGateway.Utilities.SetVariable(name.Substring(4), value);
@@ -248,6 +250,7 @@ namespace SETestKitBridge
 			var functional = entity as IMyFunctionalBlock;
 			var tank = entity as IMyGasTank;
 			if (terminal == null) throw new Exception(NameOf(block) + " has no terminal");
+			WithinReach(terminal);
 			if (key == "name") terminal.CustomName = value;
 			else if (key == "data") terminal.CustomData = value;
 			else if (key == "enabled" && functional != null) functional.Enabled = Bool(value);
@@ -267,6 +270,20 @@ namespace SETestKitBridge
 					default: throw new Exception("'" + name + "' holds a " + property.TypeName + ", which cannot be set here");
 				}
 			}
+		}
+
+		/// <summary>The game's server ignores what a joined player changes from further away, without a word.</summary>
+		void WithinReach(IMyCubeBlock block)
+		{
+			if (server)
+				return;
+			IMyCharacter player = MyAPIGateway.Session.Player.Character;
+			if (player != null && block.CubeGrid.WorldAABB.Distance(player.GetPosition()) <= 15)
+				return;
+			foreach (IMyRadioAntenna antenna in block.CubeGrid.GetFatBlocks<IMyRadioAntenna>())
+				if (antenna.IsWorking)
+					return;
+			throw new Exception("the server ignores what a player changes from over 15 m away without an antenna: move client <place>");
 		}
 
 		static ITerminalProperty Property(IMyTerminalBlock block, string name)

@@ -52,10 +52,22 @@ A public method that lost its [Fact] is a build error. Keep rules free of game c
 ## FakeGame | fake, mock, MyAPIGateway, Fake<T>
 FakeGame.Server(), DedicatedServer() or Client() puts fakes behind MyAPIGateway: Utilities (storage, serializers, InvokeOnGameThread until Pump()), Multiplayer (Sent, Deliver), Session, Entities (World), Parallel, Players. What is not set up throws and names the member: game.Utilities.On("Name", ...). Fake<T> does any other interface. ToBinary/FromBinary/ToXml/FromXml use the game's serializers. ModPaths finds the mod's and the game's files.
 
-## FakeNetwork | multiplayer, client, server, messages, network
-The only way multiplayer is tested: a server and its players in one unit test, each with its own copy of the mod's statics, by the game's message rules. Never start a real server.
+## joined players | multiplayer, client, server, sync, replication, dedicated server
+In the engine only: each player is a second engine, joined to the first by the game's own networking. Never start a real server.
+    build a LargeBlockBatteryBlock            at the server, whose player is the host
+    move client a+0,3,3                       client is also a target: the joined player. The server ignores what they change from over 15 m away
+    client expect a/Battery exists            client before a command: on their machine, where the player joins with the first one
+    client set a/Battery ChargeMode=2         client2 is a second player
+    expect a/Battery ChargeMode=2
+    client leave                              client ... joins again, with nothing kept
+Between two machines a fifth of a second passes, enough for most changes; give a mod that syncs less often within=2. Grids over 50 m away arrive later still.
+Each machine has its own copy of the mod: client with any of its commands and values shows that one. An error there fails the test too. What changes the world (build, damage, save, ...) only the server can do. A comment "# dedicated server" makes it one.
+The first join of a run takes about 10 s, later ones 2, every player 1 GB.
+
+## FakeNetwork | multiplayer unit test, messages, network
+For many cases at once, in a unit test: a server and its players, each with its own copy of the mod's statics, by the game's message rules.
     var player = net.Join(); player.Do(() => Core.Ask()); net.Deliver(); net.Server.Get(() => Core.Asked)
-The rules: a player's SendMessageToOthers reaches the others as if from the server (fromServer=true proves nothing). A player cannot message another player directly: SendMessageTo goes nowhere. The server's messages to itself arrive at once, with sender 0 on a dedicated server. Unreliable messages over 1024 bytes are refused. It does not fake the game's own syncing of blocks and grids.
+The rules: a player's SendMessageToOthers reaches the others as if from the server (fromServer=true proves nothing). A player cannot message another player directly: SendMessageTo goes nowhere. The server's messages to itself arrive at once, with sender 0 on a dedicated server. Unreliable messages over 1024 bytes are refused. Blocks and grids are not synced: a scenario with a joined player does that.
 
 ## Cost | performance, slow, speed
 Fails a unit test when mod code takes over 3% more instructions than before; a busy machine does not matter.

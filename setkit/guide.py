@@ -15,8 +15,9 @@ FIND OUT      setk how <feature>           how to test it: battery, turret, lcd,
               setk do "props a/Battery"    everything readable on a block, the mod's own controls included
               setk decompile <Type>        what the game really does
 
-WHICH TEST    a scenario for anything that touches blocks, players, saving, terminals or drawing; a unit test for
-              calculations and many cases at once. Never fake by hand what the engine can run.
+WHICH TEST    a scenario for anything that touches blocks, players, saving, terminals, drawing or multiplayer; a unit test
+              for calculations and many cases at once. Never fake by hand what the engine can run.
+              Multiplayer: client before a command runs it on a joined player's machine (setk how multiplayer).
 
 TRAPS         Creative mode hides resource use: set world GameMode=Survival first.
               Many blocks update every 100 ticks: use until, or expect ... within=3, not a bare expect.
