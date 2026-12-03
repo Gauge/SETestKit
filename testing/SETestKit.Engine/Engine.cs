@@ -60,6 +60,7 @@ namespace SETestKit.Testing
             MyFakes.ENABLE_WAIT_UNTIL_CLIPMAPS_READY = false;
             MyFakes.ENABLE_HAVOK_MULTITHREADING = false;
             MyFakes.ENABLE_HAVOK_PARALLEL_SCHEDULING = false;
+            MyFakes.ENABLE_PRELOAD_DEFINITIONS = true;
             MySandboxGame.Config = new MyConfig("SpaceEngineers.cfg");
             MySandboxGame.Config.Load();
             new VRage.UserInterface.MyEngine();

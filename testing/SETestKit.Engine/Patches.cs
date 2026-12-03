@@ -9,7 +9,10 @@ using System.Runtime.CompilerServices;
 using System.Xml;
 using System.Xml.Serialization;
 using HarmonyLib;
+using Sandbox.Definitions;
 using VRage;
+using VRage.FileSystem;
+using VRage.Game;
 
 namespace SETestKit.Testing
 {
@@ -31,6 +34,42 @@ namespace SETestKit.Testing
                 __instance.m_customRootType = customRootType;
                 __instance.m_currentDepth = 0;
                 target.WriteAttributeString("type", "http://www.w3.org/2001/XMLSchema-instance", customRootType);
+                return false;
+            }
+        }
+
+        /// <summary>There is no main menu, and main-menu preloading would bypass the base-game definition cache on reload.</summary>
+        [HarmonyPatch(typeof(MyDefinitionManager), "PreloadDefinitions")]
+        static class SkipMainMenuPreload
+        {
+            static bool Prefix()
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Keep the base game's scenario definitions in memory across reloads, like the other definition builders.</summary>
+        [HarmonyPatch(typeof(MyDefinitionManager), "LoadScenarios", typeof(MyModContext), typeof(MyDefinitionManager.DefinitionSet), typeof(bool))]
+        static class CachedBaseScenarios
+        {
+            static MyObjectBuilder_ScenarioDefinitions cached;
+
+            static bool Prefix(MyDefinitionManager __instance, MyModContext context, MyDefinitionManager.DefinitionSet definitionSet, bool failOnDebug)
+            {
+                if (!context.IsBaseGame)
+                    return true;
+                if (cached == null)
+                {
+                    string file = Path.Combine(context.ModPathData, "Scenarios.sbx");
+                    if (!MyFileSystem.FileExists(file))
+                        return false;
+                    cached = __instance.Load<MyObjectBuilder_ScenarioDefinitions>(file);
+                    if (cached == null)
+                        return true;
+                }
+                if (cached.Scenarios != null)
+                    MyDefinitionManager.InitScenarioDefinitions(context, definitionSet.m_definitionsById, definitionSet.m_scenarioDefinitions, cached.Scenarios, failOnDebug);
+                __instance.MergeDefinitions();
                 return false;
             }
         }
