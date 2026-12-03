@@ -31,7 +31,15 @@ namespace SETestKit.Testing
             public readonly List<IntPtr> PhantomOverlaps = new List<IntPtr>();
             public readonly List<ContactListener> ContactListeners = new List<ContactListener>();
             public SimBodyRecord Sim;
+            public Dictionary<Vector3I, VoxelCellStatic> VoxelStatics;
             public int ConstraintCount;
+            public bool CharacterSupported;
+            public Vector3 CharacterSupportNormal = Vector3.Up;
+            public Vector3 CharacterGroundVelocity;
+            public int CharacterState;
+            public float CharacterSupportDistance = 0.1f;
+            public float CharacterMaxSlope = 1.05f;
+            public bool CharacterFlying;
 
             public ref Vector3 Velocity { get { return ref *(Vector3*)(At + Linear); } }
             public ref Vector3 Spin { get { return ref *(Vector3*)(At + Angular); } }
@@ -137,6 +145,9 @@ namespace SETestKit.Testing
             float maxAngular = Memory.Get<float>(info, "MaxAngularVelocity");
             if (maxAngular > 0)
                 body.MaxAngular = maxAngular;
+            int filterInfo = Memory.Get<int>(info, "CollisionFilterInfo");
+            if (filterInfo != 0)
+                body.Filter = (uint)filterInfo;
             *(IntPtr*)(body.At + Island) = body.Island;
             int motion = Memory.Get<int>(info, "MotionType");
             body.Kind = motion == 0 ? Motion.Dynamic : (Motion)motion;
@@ -335,7 +346,14 @@ namespace SETestKit.Testing
         public static IntPtr HkCharacterRigidBody_Create(IntPtr info, float maxSpeed)
         {
             IntPtr at = HkRigidBody_Create(info);
-            Of(at).Kind = Motion.Character;
+            Body body = Of(at);
+            body.Kind = Motion.Character;
+            float maxSlope = Memory.Get<float>(info, "MaxSlope");
+            if (maxSlope > 0f)
+                body.CharacterMaxSlope = maxSlope;
+            float supportDist = Memory.Get<float>(info, "SupportDistance");
+            if (supportDist > 0f)
+                body.CharacterSupportDistance = supportDist;
             return at;
         }
 
@@ -350,6 +368,121 @@ namespace SETestKit.Testing
         public static void HkCharacterRigidBody_ApplyAngularImpulse(IntPtr at, Vector3 impulse) { HkRigidBody_ApplyAngularImpulse(at, impulse); }
         public static Matrix HkCharacterRigidBody_GetRigidBodyTransform(IntPtr at) { return Of(at).Matrix; }
         public static void HkCharacterRigidBody_SetRigidBodyTransform(IntPtr at, Matrix value) { Of(at).Matrix = value; }
+        public static int HkCharacterRigidBody_GetState(IntPtr at) { return Of(at).CharacterState; }
+        public static void HkCharacterRigidBody_SetState(IntPtr at, int value) { Of(at).CharacterState = value; }
+        public static void HkCharacterRigidBody_SetDefaultShape(IntPtr at, IntPtr shape) { if (shape != IntPtr.Zero) Of(at).Shape = shape; }
+        public static void HkCharacterRigidBody_SetShapeForCrouch(IntPtr at, IntPtr shape) { if (shape != IntPtr.Zero) Of(at).Shape = shape; }
+        public static void HkCharacterRigidBody_SetSupportDistance(IntPtr at, float distance) { Of(at).CharacterSupportDistance = Math.Max(0.02f, distance); }
+        public static void HkCharacterRigidBody_SetMaxSlope(IntPtr at, float value) { Of(at).CharacterMaxSlope = value; }
+        public static float HkCharacterRigidBody_GetMaxSlope(IntPtr at) { return Of(at).CharacterMaxSlope; }
+        public static bool HkCharacterRigidBody_IsSupported(IntPtr at) { return Of(at).CharacterSupported; }
+        public static Vector3 HkCharacterRigidBody_GetSupportNormal(IntPtr at) { return Of(at).CharacterSupportNormal; }
+        public static Vector3 HkCharacterRigidBody_GetGroundVelocity(IntPtr at) { return Of(at).CharacterGroundVelocity; }
+        public static void HkCharacterRigidBody_SetPreviousSupportedState(IntPtr at, bool supported) { Of(at).CharacterSupported = supported; }
+        public static void HkCharacterRigidBody_ResetSurfaceVelocity(IntPtr at) { Of(at).CharacterGroundVelocity = Vector3.Zero; }
+
+        public static void HkCharacterRigidBody_SetWalkingState(IntPtr at, IntPtr shape, float jumpHeight, float gainSpeed, float maxCharacterSpeed)
+        {
+            Body body = Of(at);
+            body.CharacterFlying = false;
+            if (shape != IntPtr.Zero)
+                body.Shape = shape;
+        }
+
+        public static void HkCharacterRigidBody_SetFlyingState(IntPtr at, IntPtr shape, float maxCharacterSpeed, float maxAcceleration)
+        {
+            Body body = Of(at);
+            body.CharacterFlying = true;
+            body.CharacterState = 4;
+            if (shape != IntPtr.Zero)
+                body.Shape = shape;
+        }
+
+        public static void HkCharacterRigidBody_UpdateSupport(IntPtr at, float timeInSec)
+        {
+            Body body = Of(at);
+            UpdateCharacterSupport(body, body.Matrix.Up);
+        }
+
+        public static void HkCharacterRigidBody_StepSimulation(IntPtr at, float timeInSec, bool jump, bool wantJump, bool atLadder, float posX, float posY, float speed, float elevate, Vector3 up, Vector3 forward, Vector3 elevateVector, Vector3 elevateUpVector, Vector3 gravity, float jumpHeight, out Vector3 angularVelocity)
+        {
+            angularVelocity = Vector3.Zero;
+            Body body = Of(at);
+            Vector3 upDir = up.LengthSquared() > 1e-6f ? Vector3.Normalize(up) : Vector3.Up;
+            UpdateCharacterSupport(body, upDir);
+            if (body.CharacterFlying)
+                return;
+
+            Vector3 fwdDir = forward - upDir * Vector3.Dot(forward, upDir);
+            fwdDir = fwdDir.LengthSquared() > 1e-6f ? Vector3.Normalize(fwdDir) : Vector3.Forward;
+            Vector3 rightDir = Vector3.Cross(fwdDir, upDir);
+
+            Vector3 groundVel = body.CharacterGroundVelocity;
+            Vector3 desiredHoriz = (fwdDir * posY + rightDir * posX) * speed + (groundVel - upDir * Vector3.Dot(groundVel, upDir));
+            float vUp = Vector3.Dot(body.Velocity, upDir);
+
+            if (body.CharacterSupported)
+            {
+                if (jump && jumpHeight > 0f)
+                {
+                    float g = Math.Max(gravity.Length(), 1f);
+                    vUp = (float)Math.Sqrt(2f * g * jumpHeight);
+                    body.CharacterSupported = false;
+                    body.CharacterState = 3;
+                }
+                else
+                {
+                    vUp = Math.Max(vUp, Vector3.Dot(groundVel, upDir));
+                }
+                Push(body, desiredHoriz + upDir * vUp, Vector3.Zero);
+            }
+            else if (timeInSec > 0f)
+            {
+                Push(body, body.Velocity + gravity * timeInSec, Vector3.Zero);
+            }
+        }
+
+        static void UpdateCharacterSupport(Body body, Vector3 up)
+        {
+            if (body.World == IntPtr.Zero)
+            {
+                body.CharacterSupported = false;
+                body.CharacterGroundVelocity = Vector3.Zero;
+                return;
+            }
+            Vector3 upDir = up.LengthSquared() > 1e-6f ? Vector3.Normalize(up) : Vector3.Up;
+            float bottomExtent = 0.9f;
+            Shape shape;
+            if (Shapes.TryGetValue(body.Shape, out shape))
+            {
+                float minY = shape.GetLocalBounds().Min.Y;
+                if (minY < -0.1f)
+                    bottomExtent = -minY;
+            }
+            Vector3 from = body.Position;
+            Vector3 to = from - upDir * (bottomExtent + body.CharacterSupportDistance + 0.15f);
+            HitInfoRecord hit;
+            float unused;
+            if (CastRayClosest(body.World, from, to, body.Filter, true, out unused, &hit, body))
+            {
+                float cosSlope = (float)Math.Cos(Math.Clamp(body.CharacterMaxSlope, 0.1f, 1.55f));
+                if (Vector3.Dot(hit.Normal, upDir) >= cosSlope)
+                {
+                    body.CharacterSupported = true;
+                    body.CharacterSupportNormal = hit.Normal;
+                    Body support;
+                    body.CharacterGroundVelocity = Bodies.TryGetValue(hit.Body, out support) ? support.Velocity : Vector3.Zero;
+                    if (!body.CharacterFlying)
+                        body.CharacterState = 0;
+                    return;
+                }
+            }
+            body.CharacterSupported = false;
+            body.CharacterSupportNormal = upDir;
+            body.CharacterGroundVelocity = Vector3.Zero;
+            if (!body.CharacterFlying)
+                body.CharacterState = 1;
+        }
 
         // ---- listeners
 
