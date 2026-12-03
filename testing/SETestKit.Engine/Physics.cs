@@ -21,11 +21,14 @@ namespace SETestKit.Testing
         {
             public IntPtr At, Shape, Island, GravityAction;
             public float Mass = 1, LinearDamping, AngularDamping, MaxLinear = 1000, MaxAngular = 100;
+            public float Friction = 0.5f, Restitution = 0.4f;
             public Vector3 CenterOfMass;
             public Matrix Inertia = Matrix.Identity;
             public IntPtr World;
             public uint Filter;
+            public bool ContactPointCallbackEnabled;
             public readonly List<IntPtr> Listeners = new List<IntPtr>();
+            public readonly HashSet<IntPtr> PhantomOverlaps = new HashSet<IntPtr>();
 
             public ref Vector3 Velocity { get { return ref *(Vector3*)(At + Linear); } }
             public ref Vector3 Spin { get { return ref *(Vector3*)(At + Angular); } }
@@ -70,9 +73,23 @@ namespace SETestKit.Testing
             }
         }
 
+        sealed class WorldState
+        {
+            public IntPtr At;
+            public Vector3 Gravity;
+            public readonly List<Body> Bodies = new List<Body>();
+            public readonly HashSet<IntPtr> BodySet = new HashSet<IntPtr>();
+            public readonly List<AabbPhantom> AabbPhantoms = new List<AabbPhantom>();
+        }
+
         static readonly ConcurrentDictionary<IntPtr, Body> Bodies = new ConcurrentDictionary<IntPtr, Body>();
 
-        static readonly ConcurrentDictionary<IntPtr, ConcurrentDictionary<IntPtr, Body>> Worlds = new ConcurrentDictionary<IntPtr, ConcurrentDictionary<IntPtr, Body>>();
+        static readonly ConcurrentDictionary<IntPtr, WorldState> Worlds = new ConcurrentDictionary<IntPtr, WorldState>();
+
+        static WorldState WorldOf(IntPtr at)
+        {
+            return Worlds.GetOrAdd(at, handle => new WorldState { At = handle });
+        }
 
         static Body Of(IntPtr at) { return Bodies[at]; }
 
@@ -99,6 +116,21 @@ namespace SETestKit.Testing
                 LinearDamping = Memory.Get<float>(info, "LinearDamping"),
                 AngularDamping = Memory.Get<float>(info, "AngularDamping"),
             };
+            Matrix inertia = Memory.Get<Matrix>(info, "Inertia");
+            if (inertia != default(Matrix))
+                body.Inertia = inertia;
+            float friction = Memory.Get<float>(info, "Friction");
+            if (friction > 0)
+                body.Friction = friction;
+            float restitution = Memory.Get<float>(info, "Restitution");
+            if (restitution > 0)
+                body.Restitution = restitution;
+            float maxLinear = Memory.Get<float>(info, "MaxLinearVelocity");
+            if (maxLinear > 0)
+                body.MaxLinear = maxLinear;
+            float maxAngular = Memory.Get<float>(info, "MaxAngularVelocity");
+            if (maxAngular > 0)
+                body.MaxAngular = maxAngular;
             *(IntPtr*)(body.At + Island) = body.Island;
             int motion = Memory.Get<int>(info, "MotionType");
             body.Kind = motion == 0 ? Motion.Dynamic : (Motion)motion;
@@ -138,6 +170,7 @@ namespace SETestKit.Testing
         {
             Memory.Set(info, "Mass", ((float*)properties)[1]);
             Memory.Set(info, "CenterOfMass", *(Vector3*)(properties + 8));
+            Memory.Set(info, "Inertia", *(Matrix*)(properties + 20));
         }
 
         public static void HkRigidBodyCinfo_ComputeShapeMass(IntPtr info, IntPtr shape, float mass) { Memory.Set(info, "Mass", mass); }
@@ -229,7 +262,12 @@ namespace SETestKit.Testing
         public static void HkRigidBody_SetMaxAngularVelocity(IntPtr at, float value) { Of(at).MaxAngular = value; }
         public static uint HkRigidBody_GetCollisionFilterInfo(IntPtr at) { return Of(at).Filter; }
         public static void HkRigidBody_SetCollisionFilterInfo(IntPtr at, uint value) { Of(at).Filter = value; }
-        public static void HkRigidBody_SetLayer(IntPtr at, int value) { Of(at).Filter = (Of(at).Filter & ~31u) | (uint)value; }
+        public static int HkRigidBody_GetLayer(IntPtr at) { return (int)(Of(at).Filter & 31u); }
+        public static void HkRigidBody_SetLayer(IntPtr at, int value) { Of(at).Filter = (Of(at).Filter & ~31u) | ((uint)value & 31u); }
+        public static float HkRigidBody_GetFriction(IntPtr at) { return Of(at).Friction; }
+        public static void HkRigidBody_SetFriction(IntPtr at, float value) { Of(at).Friction = value; }
+        public static float HkRigidBody_GetRestitution(IntPtr at) { return Of(at).Restitution; }
+        public static void HkRigidBody_SetRestitution(IntPtr at, float value) { Of(at).Restitution = value; }
 
         public static void HkRigidBody_Activate(IntPtr at) { Of(at).Activate(true); }
         public static void HkRigidBody_ActivateAsCriticalOperation(IntPtr at) { Of(at).Activate(true); }
@@ -322,20 +360,73 @@ namespace SETestKit.Testing
 
         // ---- the world
 
+        public static IntPtr HkWorld_Create(bool enableGlobalGravity, float broadphaseCubeSideLength, float contactRestingVelocity, bool enableMultithreading, int solverIterations, Delegate broadPhaseCallback)
+        {
+            IntPtr handle = Memory.New();
+            var state = WorldOf(handle);
+            state.Gravity = enableGlobalGravity ? new Vector3(0, -9.8f, 0) : Vector3.Zero;
+            return handle;
+        }
+
+        public static IntPtr HkWorld_CreateCInfo(IntPtr cInfo, Delegate broadPhaseCallback)
+        {
+            IntPtr handle = Memory.New();
+            var state = WorldOf(handle);
+            if (cInfo != IntPtr.Zero)
+                state.Gravity = *(Vector3*)cInfo;
+            return handle;
+        }
+
+        public static Vector3 HkWorld_GetGravity(IntPtr world)
+        {
+            WorldState state;
+            return Worlds.TryGetValue(world, out state) ? state.Gravity : Vector3.Zero;
+        }
+
+        public static void HkWorld_SetGravity(IntPtr world, Vector3 value)
+        {
+            WorldOf(world).Gravity = value;
+        }
+
+        public static void HkWorld_Release(IntPtr world, IntPtr filter, IntPtr penetrationHits, IntPtr addBatch, IntPtr removeBatch)
+        {
+            WorldState state;
+            if (Worlds.TryRemove(world, out state))
+            {
+                foreach (Body body in state.Bodies.ToArray())
+                    ClearPhantomOverlaps(state, body);
+                state.Bodies.Clear();
+                state.BodySet.Clear();
+            }
+            WorldFilters.TryRemove(world, out _);
+            Filters.TryRemove(filter, out _);
+        }
+
         public static void HkWorld_AddEntity(IntPtr world, IntPtr at)
         {
             Body body = Of(at);
+            WorldState state = WorldOf(world);
             body.World = *(IntPtr*)(at + InWorld) = world;
-            Worlds.GetOrAdd(world, w => new ConcurrentDictionary<IntPtr, Body>())[at] = body;
+            if (state.BodySet.Add(at))
+                state.Bodies.Add(body);
             body.Activate(true);
         }
 
         public static void HkWorld_RemoveEntity(IntPtr world, IntPtr at)
         {
             Body body = Of(at);
+            IntPtr currentWorld = body.World;
+            if (currentWorld != IntPtr.Zero)
+            {
+                WorldState state;
+                if (Worlds.TryGetValue(currentWorld, out state))
+                {
+                    ClearPhantomOverlaps(state, body);
+                    if (state.BodySet.Remove(at))
+                        state.Bodies.Remove(body);
+                }
+            }
             body.Activate(false);
-            if (body.World != IntPtr.Zero)
-                Worlds[body.World].TryRemove(at, out body);
             body.World = *(IntPtr*)(at + InWorld) = IntPtr.Zero;
         }
 
@@ -384,11 +475,16 @@ namespace SETestKit.Testing
 
         public static void HkWorld_StepDeltaTime(IntPtr world, float time)
         {
-            ConcurrentDictionary<IntPtr, Body> bodies;
-            if (Worlds.TryGetValue(world, out bodies))
-                foreach (Body body in bodies.Values)
-                    if (body.Active)
-                        Step(body, time);
+            WorldState state;
+            if (!Worlds.TryGetValue(world, out state))
+                return;
+            for (int i = 0; i < state.Bodies.Count; i++)
+            {
+                Body body = state.Bodies[i];
+                if (body.Active)
+                    Step(body, time);
+            }
+            UpdatePhantoms(state);
         }
 
         public static void HkWorld_StepMultiThreaded(IntPtr world, IntPtr queue, IntPtr pool, float time) { HkWorld_StepDeltaTime(world, time); }
