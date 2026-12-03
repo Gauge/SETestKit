@@ -394,7 +394,7 @@ namespace SETestKit.Testing
                         {
                             float mid = (limited.MinLimit + limited.MaxLimit) * 0.5f;
                             float half = range * 0.5f;
-                            // Rotate basisA by mid around its twist axis (-axisA) so symmetric [-half, +half] covers [min, max].
+                            // Rotate the first basis by the midpoint around its twist axis so symmetric bounds cover the limit range.
                             Quaternion shiftedBasisA = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(-axisA, mid) * basisA);
                             var limitDesc = new TwistLimit
                             {
@@ -570,7 +570,7 @@ namespace SETestKit.Testing
             Vector3 aAxis = SafeNormalize(Vector3.Transform(axisALocal, bodyA.Turn), Vector3.Up);
             Vector3 aPerp = SafeNormalize(Vector3.Transform(perpALocal, bodyA.Turn), Vector3.Forward);
             Vector3 bPerp = SafeNormalize(Vector3.Transform(perpBLocal, bodyB.Turn), Vector3.Forward);
-            // Project bPerp into plane perpendicular to aAxis.
+            // Project the second perpendicular onto the plane of the hinge axis.
             bPerp -= aAxis * Vector3.Dot(bPerp, aAxis);
             if (bPerp.LengthSquared() < 1e-8f)
                 return 0f;

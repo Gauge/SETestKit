@@ -108,6 +108,7 @@ namespace SETestKit.Testing
 
         internal static void Unload()
         {
+            ParticleAges.Clear();
             MySession.Static.Unload();
             MySession.Static = null;
         }
@@ -124,10 +125,38 @@ namespace SETestKit.Testing
                 MySandboxGame.Static.m_updateCounter++;
                 MySandboxGame.Static.m_simulationTimeWithSpeed += MyTimeSpan.FromMilliseconds(1000.0 / 60.0 * MyFakes.SIMULATION_SPEED);
                 MySession.Static.Update(MySandboxGame.Static.TotalTime);
+                RetireParticles();
                 MyGuiSandbox.HandleInputAfterSimulation();
                 Screens.Draw();
                 Particles.Tick();
                 Later.Work();
+            }
+        }
+
+        static readonly Dictionary<uint, float> ParticleAges = new Dictionary<uint, float>();
+
+        /// <summary>MyNullRender never notifies MyParticlesManager when effects finish, so expire them here.</summary>
+        static void RetireParticles()
+        {
+            if (MyParticlesManager.InstanceCount == 0)
+            {
+                ParticleAges.Clear();
+                return;
+            }
+            var remove = new List<uint>();
+            foreach (MyParticleEffect effect in MyParticlesManager.Effects)
+            {
+                float age;
+                ParticleAges.TryGetValue(effect.Id, out age);
+                age += 1f / 60f;
+                ParticleAges[effect.Id] = age;
+                if (effect.IsStopped || (effect.Autodelete && !effect.Loop && age >= Math.Max(effect.DurationMax, 0.5f)))
+                    remove.Add(effect.Id);
+            }
+            for (int i = 0; i < remove.Count; i++)
+            {
+                ParticleAges.Remove(remove[i]);
+                MyParticlesManager.OnRemoved(remove[i]);
             }
         }
 

@@ -7,8 +7,8 @@ using VRageMath;
 namespace SETestKit.Testing
 {
     /// <summary>
-    /// Stands in for the native physics library: bodies have mass and velocity, and follow forces, impulses and gravity.
-    /// They do not collide. Each method has the name of the native function it replaces (see Natives).
+    /// Stands in for the native physics library: bodies, shapes, collisions, constraints, queries, and phantoms.
+    /// Each method has the name of the native function it replaces (see Natives).
     /// </summary>
     public static unsafe partial class Physics
     {
@@ -28,7 +28,7 @@ namespace SETestKit.Testing
             public uint Filter;
             public bool ContactPointCallbackEnabled;
             public readonly List<IntPtr> Listeners = new List<IntPtr>();
-            public readonly HashSet<IntPtr> PhantomOverlaps = new HashSet<IntPtr>();
+            public readonly List<IntPtr> PhantomOverlaps = new List<IntPtr>();
             public readonly List<ContactListener> ContactListeners = new List<ContactListener>();
             public SimBodyRecord Sim;
             public int ConstraintCount;
@@ -404,6 +404,8 @@ namespace SETestKit.Testing
                 DisposeSimulation(state);
                 state.Bodies.Clear();
                 state.BodySet.Clear();
+                state.Constraints.Clear();
+                state.AabbPhantoms.Clear();
             }
             WorldFilters.TryRemove(world, out _);
             Filters.TryRemove(filter, out _);

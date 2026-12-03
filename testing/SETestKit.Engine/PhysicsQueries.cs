@@ -47,7 +47,7 @@ namespace SETestKit.Testing
             public uint Filter;
             public Action<IntPtr, IntPtr> Added;
             public Action<IntPtr, IntPtr> Removed;
-            public readonly HashSet<IntPtr> Overlapping = new HashSet<IntPtr>();
+            public readonly List<IntPtr> Overlapping = new List<IntPtr>();
         }
 
         static readonly ConcurrentDictionary<IntPtr, AabbPhantom> AabbPhantoms = new ConcurrentDictionary<IntPtr, AabbPhantom>();
@@ -214,7 +214,8 @@ namespace SETestKit.Testing
                     continue;
                 Matrix phantomMatrix = phantom.Matrix;
                 BoundingBox phantomBounds = WorldBoundsOf(phantomShape, phantomMatrix);
-                var current = new HashSet<IntPtr>();
+                var current = new List<IntPtr>();
+                var currentSet = new HashSet<IntPtr>();
 
                 for (int j = 0; j < count; j++)
                 {
@@ -232,23 +233,30 @@ namespace SETestKit.Testing
                     Matrix otherMatrix = other.Matrix;
                     if (!phantomBounds.Intersects(WorldBoundsOf(otherShape, otherMatrix)))
                         continue;
-                    if (PrimitivesListOverlap(phantomPrimitives, phantomMatrix, otherPrimitives, otherMatrix))
+                    if (PrimitivesListOverlap(phantomPrimitives, phantomMatrix, otherPrimitives, otherMatrix) && currentSet.Add(other.At))
                         current.Add(other.At);
                 }
 
-                foreach (IntPtr hit in current)
-                    if (phantom.PhantomOverlaps.Add(hit) && callback.Enter != null)
-                        events.Add((callback.Enter, callback.At, hit));
-
-                var gone = new List<IntPtr>();
-                foreach (IntPtr old in phantom.PhantomOverlaps)
-                    if (!current.Contains(old))
-                        gone.Add(old);
-                for (int g = 0; g < gone.Count; g++)
+                for (int c = 0; c < current.Count; c++)
                 {
-                    phantom.PhantomOverlaps.Remove(gone[g]);
-                    if (callback.Leave != null)
-                        events.Add((callback.Leave, callback.At, gone[g]));
+                    IntPtr hit = current[c];
+                    if (!phantom.PhantomOverlaps.Contains(hit))
+                    {
+                        phantom.PhantomOverlaps.Add(hit);
+                        if (callback.Enter != null)
+                            events.Add((callback.Enter, callback.At, hit));
+                    }
+                }
+
+                for (int g = phantom.PhantomOverlaps.Count - 1; g >= 0; g--)
+                {
+                    IntPtr old = phantom.PhantomOverlaps[g];
+                    if (!currentSet.Contains(old))
+                    {
+                        phantom.PhantomOverlaps.RemoveAt(g);
+                        if (callback.Leave != null)
+                            events.Add((callback.Leave, callback.At, old));
+                    }
                 }
             }
 
@@ -256,7 +264,8 @@ namespace SETestKit.Testing
             {
                 AabbPhantom phantom = state.AabbPhantoms[i];
                 BoundingBox box = new BoundingBox(phantom.Min, phantom.Max);
-                var current = new HashSet<IntPtr>();
+                var current = new List<IntPtr>();
+                var currentSet = new HashSet<IntPtr>();
                 for (int j = 0; j < count; j++)
                 {
                     Body other = snapshot[j];
@@ -267,21 +276,28 @@ namespace SETestKit.Testing
                     Shape otherShape;
                     if (!Shapes.TryGetValue(other.Shape, out otherShape))
                         continue;
-                    if (box.Intersects(WorldBoundsOf(otherShape, other.Matrix)))
+                    if (box.Intersects(WorldBoundsOf(otherShape, other.Matrix)) && currentSet.Add(other.At))
                         current.Add(other.At);
                 }
-                foreach (IntPtr hit in current)
-                    if (phantom.Overlapping.Add(hit) && phantom.Added != null)
-                        events.Add((phantom.Added, phantom.At, hit));
-                var gone = new List<IntPtr>();
-                foreach (IntPtr old in phantom.Overlapping)
-                    if (!current.Contains(old))
-                        gone.Add(old);
-                for (int g = 0; g < gone.Count; g++)
+                for (int c = 0; c < current.Count; c++)
                 {
-                    phantom.Overlapping.Remove(gone[g]);
-                    if (phantom.Removed != null)
-                        events.Add((phantom.Removed, phantom.At, gone[g]));
+                    IntPtr hit = current[c];
+                    if (!phantom.Overlapping.Contains(hit))
+                    {
+                        phantom.Overlapping.Add(hit);
+                        if (phantom.Added != null)
+                            events.Add((phantom.Added, phantom.At, hit));
+                    }
+                }
+                for (int g = phantom.Overlapping.Count - 1; g >= 0; g--)
+                {
+                    IntPtr old = phantom.Overlapping[g];
+                    if (!currentSet.Contains(old))
+                    {
+                        phantom.Overlapping.RemoveAt(g);
+                        if (phantom.Removed != null)
+                            events.Add((phantom.Removed, phantom.At, old));
+                    }
                 }
             }
 
