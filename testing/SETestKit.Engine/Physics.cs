@@ -29,6 +29,8 @@ namespace SETestKit.Testing
             public bool ContactPointCallbackEnabled;
             public readonly List<IntPtr> Listeners = new List<IntPtr>();
             public readonly HashSet<IntPtr> PhantomOverlaps = new HashSet<IntPtr>();
+            public readonly List<ContactListener> ContactListeners = new List<ContactListener>();
+            public SimBodyRecord Sim;
 
             public ref Vector3 Velocity { get { return ref *(Vector3*)(At + Linear); } }
             public ref Vector3 Spin { get { return ref *(Vector3*)(At + Angular); } }
@@ -80,6 +82,8 @@ namespace SETestKit.Testing
             public readonly List<Body> Bodies = new List<Body>();
             public readonly HashSet<IntPtr> BodySet = new HashSet<IntPtr>();
             public readonly List<AabbPhantom> AabbPhantoms = new List<AabbPhantom>();
+            public SimulationState Simulation;
+            public BreakOffExtension BreakOff;
         }
 
         static readonly ConcurrentDictionary<IntPtr, Body> Bodies = new ConcurrentDictionary<IntPtr, Body>();
@@ -395,6 +399,7 @@ namespace SETestKit.Testing
             {
                 foreach (Body body in state.Bodies.ToArray())
                     ClearPhantomOverlaps(state, body);
+                DisposeSimulation(state);
                 state.Bodies.Clear();
                 state.BodySet.Clear();
             }
@@ -422,6 +427,7 @@ namespace SETestKit.Testing
                 if (Worlds.TryGetValue(currentWorld, out state))
                 {
                     ClearPhantomOverlaps(state, body);
+                    RemoveFromSimulation(state, body);
                     if (state.BodySet.Remove(at))
                         state.Bodies.Remove(body);
                 }
@@ -478,12 +484,7 @@ namespace SETestKit.Testing
             WorldState state;
             if (!Worlds.TryGetValue(world, out state))
                 return;
-            for (int i = 0; i < state.Bodies.Count; i++)
-            {
-                Body body = state.Bodies[i];
-                if (body.Active)
-                    Step(body, time);
-            }
+            StepSimulation(state, time);
             UpdatePhantoms(state);
         }
 
