@@ -26,7 +26,8 @@ expect rover altitude>0.3 altitude<3 underground=false speed>1
 remove rover
 remove gate
 
-# Landing gear locks to planet ground
+# Landing gear locks to planet ground. It would break at this speed.
+set world DestructibleBlocks=false
 build lander LargeBlockArmorBlock@-1,2,0 LargeBlockBatteryBlock@0,2,0 LargeBlockArmorBlock@1,2,0 LargeBlockLandingGear@-1,0,0:Forward,Up LargeBlockLandingGear@1,0,0:Forward,Up at=ground+0,6,0 ship noplate
 until lander/LandingGear working=true within=5
 set lander/LandingGear AutoLock=true

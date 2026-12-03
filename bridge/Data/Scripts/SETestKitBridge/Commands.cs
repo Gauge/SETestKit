@@ -50,13 +50,14 @@ namespace SETestKitBridge
 				foreach (string name in args.Words)
 					Remove(Find(name));
 			});
-			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts world settings and the player back", args =>
+			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
 				foreach (string name in new List<string>(named.Keys))
 					Discard(name);
 				RemoveNew();
 				pinned.Clear();
 				marks.Clear();
+				RestoreGround();
 				RestoreSettings();
 				RestorePlayer();
 			});

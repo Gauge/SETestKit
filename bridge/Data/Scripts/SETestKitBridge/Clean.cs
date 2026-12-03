@@ -5,6 +5,8 @@ using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
+using VRage;
+using VRage.Voxels;
 using VRageMath;
 
 namespace SETestKitBridge
@@ -28,8 +30,17 @@ namespace SETestKitBridge
 				&& (entity is IMyCubeGrid || entity is IMyFloatingObject || entity is IMyCharacter || entity is MyInventoryBagEntity);
 		}
 
+		// Ground that was dug, filled or blown up since the world loaded.
+		readonly List<MyTuple<IMyVoxelBase, Vector3I, Vector3I>> dug = new List<MyTuple<IMyVoxelBase, Vector3I, Vector3I>>();
+		bool restoring;
+
 		void RememberOriginal()
 		{
+			var ground = new List<IMyVoxelBase>();
+			MyAPIGateway.Session.VoxelMaps.GetInstances(ground);
+			foreach (IMyVoxelBase voxels in ground)
+				if (((MyVoxelBase)voxels).RootVoxel == voxels)
+					((MyVoxelBase)voxels).RangeChanged += (changed, min, max, data) => { if (!restoring) dug.Add(MyTuple.Create((IMyVoxelBase)changed, min, max)); };
 			var all = new HashSet<IMyEntity>();
 			MyAPIGateway.Entities.GetEntities(all, Passing);
 			foreach (IMyEntity entity in all)
@@ -105,6 +116,16 @@ namespace SETestKitBridge
 				}
 			}
 			return true;
+		}
+
+		void RestoreGround()
+		{
+			restoring = true;
+			foreach (MyTuple<IMyVoxelBase, Vector3I, Vector3I> range in dug)
+				if (!range.Item1.Closed && range.Item1.Storage != null)     // whole leaves of the octree, 16 voxels wide
+					range.Item1.Storage.DeleteRange(MyStorageDataTypeFlags.ContentAndMaterial, range.Item2 / 16 * 16, range.Item3 / 16 * 16 + 15, true);
+			dug.Clear();
+			restoring = false;
 		}
 
 		void RestoreSettings()

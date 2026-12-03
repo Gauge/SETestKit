@@ -123,7 +123,7 @@ class Control:
                 chunk = chunk + ['save']
             if any(c.strip() and not c.strip().startswith('#') for c in chunk):
                 results += self.send(chunk, start + 1)
-                if results[-1][0] == 'err':
+                if results and results[-1][0] == 'err':
                     break
             if reload:
                 self.live.upgrade() if step == 'upgrade' else self.live.reload_session()
