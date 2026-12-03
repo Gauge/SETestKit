@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
 using HarmonyLib;
@@ -13,6 +14,7 @@ using Sandbox.Definitions;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
+using VRage.Scripting;
 
 namespace SETestKit.Testing
 {
@@ -84,6 +86,22 @@ namespace SETestKit.Testing
             static void Postfix(MyDefinitionManager __instance)
             {
                 DefinitionCache.TrySave(__instance);
+            }
+        }
+
+        /// <summary>The game compiles an empty dummy programmable block on every load just to warm up Roslyn.</summary>
+        [HarmonyPatch(typeof(IVRageScriptingFunctions), "CompileIngameScriptAsync")]
+        static class SkipDummyScript
+        {
+            static bool Prefix(string assemblyName, string program, ref List<Message> diagnostics, ref Task<Assembly> __result)
+            {
+                if (assemblyName == "Dummy" && string.IsNullOrEmpty(program))
+                {
+                    diagnostics = new List<Message>();
+                    __result = Task.FromResult<Assembly>(null);
+                    return false;
+                }
+                return true;
             }
         }
 
