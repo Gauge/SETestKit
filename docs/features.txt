@@ -95,11 +95,11 @@ turret, targeting, decoy, target dummy, subsystem | world/turrets_targeting | Sh
 custom turret controller | world/custom_turret | Tools must be on the subgrid and added with AddTool.
 EMP | world/emp |
 target locking | world/target_locking | Locks for a seated pilot only. No script can lock with the crosshair.
-NPC, bot, wolf, spider, animal | world/bots_npcs | Nothing appears over TotalBotLimit. Natural spawning cannot be forced.
-drone, encounter, cargo ship, pirate, spawn group, unknown signal, grid claim | world/drones_spawngroups_claims | Natural spawning cannot be forced: summon spawngroup. A claim takes 120 minutes: set its progress.
+NPC, bot, wolf, spider, animal | world/bots_npcs | Nothing appears over TotalBotLimit. Wolves and spiders do not spawn by themselves in test worlds.
+drone, encounter, cargo ship, pirate, spawn group, unknown signal, grid claim | world/drones_spawngroups_claims | Off in test worlds (set = EnableEncounters=true in setk.ini turns it on), and it cannot be forced: summon spawngroup. A claim takes 120 minutes: set its progress.
 planet, atmosphere, wind | world/weather_sun_hazards modding/definitions | SpawnPlanet takes the corner, not the centre.
-asteroid, voxel, dig, crater, terrain | world/voxels |
-weather, lightning, sun, time of day, night | world/weather_sun_hazards | Weather changes gradually.
+asteroid, voxel, dig, crater, terrain, ground, planet surface | world/voxels grids/ground | The ground is put back after each scenario.
+weather, lightning, sun, time of day, night | world/weather_sun_hazards | Weather changes gradually, and only when a test changes it.
 fog, skybox, environment definition | basics/screen | Read once when the world loads. Visible only: looks.
 meteor | world/meteors |
 safe zone | world/safezones | A safe zone block works on stations only. Admins are exempt.

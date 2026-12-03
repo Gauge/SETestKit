@@ -12,8 +12,7 @@ build tgt LargeDecoy LargeBlockBatteryBlock at=fort/LargeGatlingTurret+0,8,-30 s
 until tgt/LargeDecoy working=true within=5
 set tgt owner=pirate
 expect tgt/LargeDecoy integrity=100
-until fort/LargeGatlingTurret hastarget=true within=8
-expect fort/LargeGatlingTurret target~Decoy
+until fort/LargeGatlingTurret hastarget=true target~Decoy within=8
 expect fort/LargeGatlingTurret aimed=true within=6
 expect tgt/LargeDecoy integrity<100 within=6
 set fort/LargeGatlingTurret target=none

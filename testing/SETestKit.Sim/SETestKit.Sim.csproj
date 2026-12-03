@@ -5,10 +5,7 @@
     <SetkCopyGame>false</SetkCopyGame>
   </PropertyGroup>
   <Import Project="../SETestKit.props" />
-  <PropertyGroup>
-    <TieredCompilation>true</TieredCompilation>
-    <TieredPGO>false</TieredPGO>
-  </PropertyGroup>
+  <!-- TieredCompilation stays off (SETestKit.props): a method compiled again while it runs can lose its patch. -->
   <ItemGroup>
     <ProjectReference Include="../SETestKit.Engine/SETestKit.Engine.csproj" />
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

@@ -1,7 +1,7 @@
 """Builds a live-test world from one of the player's saves (setk live world). The source is only read.
 
 Copies the planet (.vx2) and the player, drops every grid, loads exactly the given mods (local mod
-folder names, in order), turns spectator on and autosave off, applies session settings (added when the
+folder names, in order), turns spectator on, autosave, wildlife and encounters off, applies session settings (added when the
 source world lacks them), and copies extra files in, such as a mod's config under Storage/.
 """
 import os
@@ -9,6 +9,10 @@ import re
 import shutil
 
 from .common import write_text
+
+# Off, or things that no test made would turn up in it. setk.ini can turn them on again.
+CHANCE = ('EnableEncounters=false', 'EnablePlanetaryEncounters=false', 'GlobalEncounterCap=0', 'CargoShipsEnabled=false', 'EnableDrones=false',
+          'EnableWolfs=false', 'EnableSpiders=false', 'WeatherSystem=false')
 
 GRID = re.compile(r'<MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_CubeGrid">(.*?)</MyObjectBuilder_EntityBase>\s*', re.S)
 
@@ -24,9 +28,7 @@ def setting(text, key, value):
     tag = '<%s>%s</%s>' % (key, value, key)
     if pattern.search(text):
         return pattern.sub(lambda m: tag, text, count=1)
-    if '<Settings>' in text:
-        return text.replace('<Settings>', '<Settings>\n    ' + tag, 1)
-    return text
+    return re.sub(r'<Settings\b[^>]*(?<!/)>', lambda m: m.group() + '\n    ' + tag, text, count=1)
 
 
 def with_mods(text, mods):
@@ -55,7 +57,7 @@ def build(src, dst, mods=(), settings=(), copy=()):
     write_text(os.path.join(dst, 'SANDBOX_0_0_0_.sbs'), sector)
 
     values = [('SessionName', name), ('EnableSpectator', 'true'), ('AutoSaveInMinutes', '0')]
-    values += [tuple(part.strip() for part in kv.split('=', 1)) for kv in settings]
+    values += [tuple(part.strip() for part in kv.split('=', 1)) for kv in (*CHANCE, *settings)]
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
         text = with_mods(read(os.path.join(src, f)), mods)
         for k, v in values:

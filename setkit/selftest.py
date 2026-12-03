@@ -33,7 +33,7 @@ SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-
 '''
 CHECKPOINT = '''<MyObjectBuilder_Checkpoint>
   <SessionName>Old</SessionName>
-  <Settings>
+  <Settings xsi:type="MyObjectBuilder_SessionSettings">
     <EnableSpectator>false</EnableSpectator>
   </Settings>
   <Mods />

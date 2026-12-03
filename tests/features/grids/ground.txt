@@ -28,10 +28,10 @@ remove gate
 
 # Landing gear locks to planet ground. It would break at this speed.
 set world DestructibleBlocks=false
-build lander LargeBlockArmorBlock@-1,2,0 LargeBlockBatteryBlock@0,2,0 LargeBlockArmorBlock@1,2,0 LargeBlockLandingGear@-1,0,0:Forward,Up LargeBlockLandingGear@1,0,0:Forward,Up at=ground+0,6,0 ship noplate
+build lander LargeBlockBatteryBlock@0,2,0 LargeBlockLandingGear@0,0,0:Forward,Up at=ground+0,6,0 ship noplate
 until lander/LandingGear working=true within=5
 set lander/LandingGear AutoLock=true
-until lander/LandingGear[0] status=Locked attached=true within=8
+until lander/LandingGear status=Locked attached=true within=8
 remove lander
 
 # Landing gear locks to an asteroid
@@ -52,7 +52,7 @@ set cam/Camera EnableRaycast=true
 until cam/Camera scanrange>60 within=5
 invoke cam/Camera 18
 expect cam/Camera raycast=none
-invoke cam/Camera 26
+invoke cam/Camera 40
 expect cam/Camera raycast~Planet
 remove cam
 
