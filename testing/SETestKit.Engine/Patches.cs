@@ -17,6 +17,8 @@ using VRage;
 using VRage.FileSystem;
 using VRage.Game;
 using VRage.Network;
+using VRage.ObjectBuilders;
+using VRage.Reflection;
 using VRage.Scripting;
 
 namespace SETestKit.Testing
@@ -59,6 +61,43 @@ namespace SETestKit.Testing
         {
             static bool Prefix()
             {
+                return false;
+            }
+        }
+
+        /// <summary>Filter to MyObjectBuilder_Base subclasses before sorting by full name instead of sorting every type in the assembly.</summary>
+        [HarmonyPatch(typeof(MyObjectBuilderType), "RegisterFromAssembly", typeof(Assembly), typeof(bool))]
+        static class FastObjectBuilderTypeRegistration
+        {
+            static bool Prefix(Assembly assembly, bool registerLegacyNames)
+            {
+                if (assembly == null)
+                    return false;
+                Type baseType = typeof(MyObjectBuilder_Base);
+                var matched = new List<Type>();
+                foreach (Type type in assembly.GetTypes())
+                    if (baseType.IsAssignableFrom(type) && !MyObjectBuilderType.m_typeByName.ContainsKey(type.Name))
+                        matched.Add(type);
+                matched.Sort(FullyQualifiedNameComparer.Default);
+                foreach (Type type in matched)
+                {
+                    if (MyObjectBuilderType.m_typeByName.ContainsKey(type.Name))
+                        continue;
+                    var builderType = new MyObjectBuilderType(type);
+                    var runtimeId = new MyRuntimeObjectBuilderId(++MyObjectBuilderType.m_idCounter);
+                    MyObjectBuilderType.m_typeById.Add(runtimeId, builderType);
+                    MyObjectBuilderType.m_idByType.Add(builderType, runtimeId);
+                    MyObjectBuilderType.m_typeByName.Add(type.Name, builderType);
+                    if (registerLegacyNames && type.Name.StartsWith(MyObjectBuilderType.LEGACY_TYPE_PREFIX))
+                        MyObjectBuilderType.RegisterLegacyName(builderType, type.Name.Substring(MyObjectBuilderType.LEGACY_TYPE_PREFIX.Length));
+                    object[] attributes = type.GetCustomAttributes(typeof(MyObjectBuilderDefinitionAttribute), true);
+                    if (attributes.Length != 0)
+                    {
+                        var definition = (MyObjectBuilderDefinitionAttribute)attributes[0];
+                        if (!string.IsNullOrEmpty(definition.LegacyName))
+                            MyObjectBuilderType.RegisterLegacyName(builderType, definition.LegacyName);
+                    }
+                }
                 return false;
             }
         }
