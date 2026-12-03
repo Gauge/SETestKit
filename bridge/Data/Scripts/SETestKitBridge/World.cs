@@ -833,7 +833,7 @@ namespace SETestKitBridge
 			Adds("weather.o2", "weather oxygen multiplier at the player",
 				(item, arg) => item is IMySession ? (object)(double)MyAPIGateway.Session.WeatherEffects.GetOxygenMultiplier(HerePos()) : null);
 
-			Adds("time", "sun rotation time of day in hours (0-24; set hours, day, or night)",
+			Adds("time", "sun rotation time of day in hours (0-24; set hours, or day or night: the sun at its highest or lowest here)",
 				(item, arg) =>
 				{
 					if (!(item is IMySession)) return null;
@@ -857,18 +857,22 @@ namespace SETestKitBridge
 							resumeAt = tick + 2;
 							return true;
 						}
-						if (MyVisualScriptLogicProvider.IsOnDarkSide(planet, HerePos()) == wantDark)
-							return true;
-						int step = 0, nextTick = tick + 2;
-						MyVisualScriptLogicProvider.SunRotationSetTime(0f);
+						// The twelve hours in turn, then the one with the sun highest or lowest.
+						int step = -1, best = 0, nextTick = tick;
+						double highest = double.MinValue;
+						Vector3D up = Vector3D.Normalize(HerePos() - planet.PositionComp.GetPosition());
 						WaitFor(() =>
 						{
 							if (tick < nextTick) return false;
-							if (MyVisualScriptLogicProvider.IsOnDarkSide(planet, HerePos()) == wantDark)
-								return true;
+							if (step == 12) return true;
+							double height = Vector3D.Dot(MyVisualScriptLogicProvider.GetSunDirection(), up) * (wantDark ? -1 : 1);
+							if (step >= 0 && height > highest)
+							{
+								highest = height;
+								best = step;
+							}
 							step++;
-							if (step >= 12) return true;
-							MyVisualScriptLogicProvider.SunRotationSetTime(cycle * step / 12f);
+							MyVisualScriptLogicProvider.SunRotationSetTime(cycle * (step < 12 ? step : best) / 12f);
 							nextTick = tick + 2;
 							return false;
 						}, 5, "time=" + text);

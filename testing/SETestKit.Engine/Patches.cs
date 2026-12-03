@@ -148,38 +148,25 @@ namespace SETestKit.Testing
         [HarmonyPatch(typeof(MyDefinitionManager), "LoadScenarios", typeof(MyModContext), typeof(MyDefinitionManager.DefinitionSet), typeof(bool))]
         static class CachedBaseScenarios
         {
+            static MyObjectBuilder_ScenarioDefinitions read;
+
             static bool Prefix(MyDefinitionManager __instance, MyModContext context, MyDefinitionManager.DefinitionSet definitionSet, bool failOnDebug)
             {
                 if (!context.IsBaseGame)
                     return true;
-                if (DefinitionCache.BaseScenarios == null)
+                if (read == null)
                 {
                     string file = Path.Combine(context.ModPathData, "Scenarios.sbx");
                     if (!MyFileSystem.FileExists(file))
                         return false;
-                    DefinitionCache.BaseScenarios = __instance.Load<MyObjectBuilder_ScenarioDefinitions>(file);
-                    if (DefinitionCache.BaseScenarios == null)
+                    read = __instance.Load<MyObjectBuilder_ScenarioDefinitions>(file);
+                    if (read == null)
                         return true;
                 }
-                if (DefinitionCache.BaseScenarios.Scenarios != null)
-                    MyDefinitionManager.InitScenarioDefinitions(context, definitionSet.m_definitionsById, definitionSet.m_scenarioDefinitions, DefinitionCache.BaseScenarios.Scenarios, failOnDebug);
+                if (read.Scenarios != null)
+                    MyDefinitionManager.InitScenarioDefinitions(context, definitionSet.m_definitionsById, definitionSet.m_scenarioDefinitions, read.Scenarios, failOnDebug);
                 __instance.MergeDefinitions();
                 return false;
-            }
-        }
-
-        /// <summary>Load and save the base game's deserialized definition builders in the temporary folder.</summary>
-        [HarmonyPatch(typeof(MyDefinitionManager), "LoadData")]
-        static class DiskDefinitionCache
-        {
-            static void Prefix(MyDefinitionManager __instance)
-            {
-                DefinitionCache.TryLoad(__instance);
-            }
-
-            static void Postfix(MyDefinitionManager __instance)
-            {
-                DefinitionCache.TrySave(__instance);
             }
         }
 

@@ -254,6 +254,9 @@ namespace SETestKit.Testing
                     Copy(Path.Combine(Game, wrapper + ".dll"), Path.Combine(making, wrapper + ".dll"));
                 try { Directory.Move(making, folder); }
                 catch (IOException) { Directory.Delete(making, true); }     // another test process was faster
+                foreach (string old in Directory.GetDirectories(Path.GetDirectoryName(folder)))
+                    if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1) && !Path.GetFileName(old).StartsWith("ready") && Path.GetFileName(old) != "scripts")
+                        try { Directory.Delete(old, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
             return copies = folder;
         }

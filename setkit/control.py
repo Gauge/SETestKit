@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 
 from . import screen
-from .common import KIT, Context, Fail, alone, read_text, write_text
+from .common import KIT, Context, Fail, alone, read_text, remove, write_text
 from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*spawn\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
@@ -85,7 +85,9 @@ class Control:
         while True:
             text = read_text(answer) if answer.is_file() else ''
             if text.endswith('end\n'):
-                answer.unlink()
+                for old in self.storage.glob('res-*.txt'):      # not this one: the engine stops its clock when it sees it
+                    if old != answer:
+                        remove(old)
                 return [(kind, int(n), value) for kind, n, value in (line.split('|', 2) for line in text.splitlines()[:-1])]
             if time.time() - checked > 2:
                 checked = time.time()
