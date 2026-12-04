@@ -22,6 +22,7 @@ usage: setk <command> [args]        new here? setk guide
     doctor                     what the kit needs on this machine, and what is missing
     version                    print the kit's version
     decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
+    search <words>              find game types, members, references and descendants
     update                     after a game update: is the engine all right on the new game?
     workshop <id>              a Steam Workshop item's title, tags and description
     selftest                   the kit's own tests
@@ -32,7 +33,7 @@ import sys
 from .common import Fail
 
 COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'selftest',
-                                     'guide', 'how', 'mdk', 'version')}
+                                     'guide', 'how', 'mdk', 'version', 'search')}
 COMMANDS['test'] = ('tests', 'main')
 COMMANDS['do'] = ('control', 'main')
 

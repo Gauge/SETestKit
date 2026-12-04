@@ -3,7 +3,7 @@
   always   ini parsing; folder links; screenshots; world building from a synthetic save; lint finds each
            planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names;
            taking turns; nothing left in the Mods folder; every command, value and setting has a scenario or a text
-  default  also: the test library's own tests; every scenario of tests/features in the engine, some on a game that changed; setk new scaffolds a mod into
+  default  also: game code search; the test library's own tests; every scenario of tests/features in the engine, some on a game that changed; setk new scaffolds a mod into
            out/selftest, whose tests, lint, check and scenario pass, and fail when it throws; init reads it back; check catches a
            whitelist violation; mutate kills a mutant
   --quick  skip those (no dotnet builds)
@@ -471,6 +471,8 @@ def main(argv):
     code, out = run_configured('python kit_cli.py Version', KIT / 'tests/features')
     check(code == 0, 'version and doctor report the kit version', out)
     if '--quick' not in argv:
+        code, out = run_configured('python kit_cli.py Search', KIT / 'tests/features')
+        check(code == 0, 'game code search finds names, references and descendants', out)
         test_library()
         test_engine()
         test_plain_mod(work)

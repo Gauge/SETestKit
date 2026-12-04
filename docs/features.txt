@@ -2,6 +2,7 @@
 # "No script can" means exactly that: use the screen (key, click, type, shot, looks), a command of the mod's own, or an offline test.
 
 kit version, doctor | | setk version prints the kit version. setk doctor includes it.
+game code search, decompile | | setk search <words> finds names. Use search uses <Type[::Member]> for references and search derives <Type> for descendants. The offline CLI scenarios are in tests/features/kit_cli.py.
 
 # ---- always true
 every test, general, timing, stale value, ticks | | Most blocks, stats and production update every 100 ticks (1.7 s), trash and forageables every 600: use until or within=, never a bare expect after a change.

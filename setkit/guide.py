@@ -13,6 +13,7 @@
 FIND OUT      setk how <feature>           how to test it: battery, turret, lcd, storage, multiplayer, performance, ...
               setk do help <word>          the commands and values that match; without a word, how commands are written
               setk do "props a/Battery"    everything readable on a block, the mod's own controls included
+              setk search <words>          find game types and members, where they are used, and what inherits them
               setk decompile <Type>        what the game really does
 
 WHICH TEST    a scenario for anything that touches blocks, players, saving, terminals, drawing or multiplayer; a unit test

@@ -11,7 +11,7 @@ from .common import KIT, read_text
 
 FEATURES, REFERENCE = KIT / 'docs/features.txt', KIT / 'docs/reference.md'
 SCENARIOS = KIT / 'tests/features'
-COMMANDS = 'check lint mutate new init sim live decompile workshop doctor update version'.split()
+COMMANDS = 'check lint mutate new init sim live decompile search workshop doctor update version'.split()
 SHOWN = 3
 
 
@@ -79,8 +79,8 @@ def main(argv):
     if not best:
         if len(words) > 1:  # no entry has them all
             return max(main([w]) for w in words)
-        print("nothing about '%s': setk how lists what there is, setk do help %s finds commands, setk decompile <Type> shows the game's code"
-              % (words[0], words[0]))
+        print("nothing about '%s': setk how lists what there is, setk do help %s finds commands, setk search %s finds game code"
+              % (words[0], words[0], words[0]))
         return 1
     # A word only mentioned in passing matters when nothing is named after it.
     parts = [row for s, row in parts if s * 2 > best][:1]

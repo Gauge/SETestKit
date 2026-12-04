@@ -1,8 +1,9 @@
 """setk decompile <Full.Type.Name> [assembly.dll]
 
 The decompiled C# of one game type, to see what the game really does (save order, script loading,
-storage paths, whitelists) instead of guessing. Without an assembly, the usual game assemblies are
-searched for the type. Output is cached in out/decompiled, by version of the game, and printed as its path. ilspycmd is
+storage paths, whitelists) instead of guessing. Without an assembly, the game's assemblies are
+searched for the type. Use setk search to find its full name. Output is cached in out/decompiled, by version
+of the game, and printed as its path. ilspycmd is
 installed into .tools/ on first use (one NuGet download).
 """
 import re
@@ -14,6 +15,14 @@ from .common import KIT, WINDOWS, Context, Fail, heavy, write_text
 
 ASSEMBLIES = ('Sandbox.Game Sandbox.Common VRage.Game VRage SpaceEngineers.Game SpaceEngineers.ObjectBuilders VRage.Library '
               'VRage.Scripting VRage.Math VRage.Input VRage.Render VRage.Render11 Sandbox.Graphics VRage.Platform.Windows').split()
+
+
+def assemblies(bin64):
+    """First-party assembly candidates shared by search and decompile."""
+    return sorted(p for p in bin64.iterdir()
+                  if p.is_file() and p.suffix.lower() in ('.dll', '.exe')
+                  and (p.stem.lower().startswith(('sandbox.', 'vrage.', 'spaceengineers.'))
+                       or p.stem.lower() in ('vrage', 'spaceengineers')))
 
 
 def main(argv):
@@ -33,11 +42,11 @@ def main(argv):
         if len(argv) > 1:
             candidates = [Path(argv[1]) if Path(argv[1]).is_file() else bin64 / argv[1]]
         else:
-            candidates = [bin64 / (a + '.dll') for a in ASSEMBLIES]
+            candidates = list(dict.fromkeys([bin64 / (a + '.dll') for a in ASSEMBLIES] + assemblies(bin64)))
         for dll in candidates:
             # ilspycmd targets an older .NET; let it run on whatever runtime is installed
             code, source = heavy([tool, '-t', kind, dll], env={'DOTNET_ROLL_FORWARD': 'Major'}) if dll.is_file() else (1, '')
-            if not code and re.search(r'\b(class|struct|interface|enum) ', source):
+            if not code and re.search(r'\b(class|struct|interface|enum|delegate) ', source):
                 print('found in %s' % dll.name, file=sys.stderr)
                 write_text(dest, source)
                 break
