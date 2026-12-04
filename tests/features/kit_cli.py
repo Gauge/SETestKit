@@ -43,6 +43,31 @@ class Search(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('method Sandbox.Engine.Utils.MyThirdPersonSpectator::Update\n', out)
 
+    def test_inherited_member_uses(self):
+        code, out = setk('search', 'uses', 'MyDoor.UpdateAfterSimulation', '--all')
+        self.assertEqual(code, 0, out)
+        self.assertIn('method Sandbox.Game.Entities.MyParallelEntityUpdateOrchestrator::UpdateAfterSimulation\n', out)
+        self.assertIn('VRage.Game.Entity.MyEntity', out.splitlines()[-1])
+        code, out = setk('search', 'uses', 'Sandbox.ModAPI.IMyDoor.OpenDoor')
+        self.assertEqual(code, 0, out)
+        self.assertIn('method Sandbox.Game.Entities.MyDoor::Sandbox.ModAPI.Ingame.IMyDoor.OpenDoor\n', out)
+        self.assertIn('declared in Sandbox.ModAPI.Ingame.IMyDoor', out.splitlines()[-1])
+
+    def test_multiple_targets(self):
+        code, out = setk('search', 'uses', 'IMyCubeGrid')
+        self.assertEqual(code, 0, out)
+        self.assertIn('for VRage.Game.ModAPI.IMyCubeGrid, VRage.Game.ModAPI.Ingame.IMyCubeGrid', out.splitlines()[-1])
+        code, out = setk('search', 'uses', 'MyVisualScriptLogicProvider.ShowNotification')
+        self.assertIn(code, (0, 1), out)
+        summary = out.splitlines()[-1]
+        self.assertIn('Sandbox.Game.MyVisualScriptLogicProvider::ShowNotification', summary)
+        self.assertIn('VRage.Game.VisualScripting.MyVisualScriptLogicProvider::ShowNotification', summary)
+        code, out = setk('search', 'uses', 'OnBlockAdded')
+        self.assertEqual(code, 0, out)
+        summary = out.splitlines()[-1]
+        self.assertEqual(summary.count('::OnBlockAdded'), 3, out)
+        self.assertRegex(summary, r'\+[1-9]\d* more')
+
     def test_type_uses(self):
         code, out = setk('search', 'uses', 'Sandbox.Game.Entities.MyCubeGrid', '--all')
         self.assertEqual(code, 0, out)
@@ -58,6 +83,37 @@ class Search(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('type Sandbox.Game.Entities.MyAirtightHangarDoor\n', out)
 
+    def test_descendant_aliases(self):
+        code, out = setk('search', 'derives', 'IMyDoor', '--all')
+        self.assertEqual(code, 0, out)
+        self.assertIn('for Sandbox.ModAPI.IMyDoor, Sandbox.ModAPI.Ingame.IMyDoor', out.splitlines()[-1])
+        self.assertIn('type Sandbox.Game.Entities.MyDoor\n', out)
+        for alias in ('implements', 'inherits'):
+            self.assertEqual(setk('search', alias, 'IMyDoor', '--all'), (code, out))
+
+    def test_types_before_members(self):
+        code, out = setk('search', 'safe', 'zone')
+        self.assertEqual(code, 0, out)
+        answers = out.splitlines()[:-1]
+        self.assertIn('type Sandbox.Game.Entities.MySafeZone', answers)
+        self.assertTrue(all(line.startswith('type ') for line in answers), out)
+
+    def test_accessors_hidden(self):
+        for name, kind, prefixes in (('GridSize', 'property', ('get_', 'set_')),
+                                     ('OnBlockAdded', 'event', ('add_', 'remove_'))):
+            code, out = setk('search', 'Sandbox.Game.Entities.MyCubeGrid', name, '--all')
+            self.assertEqual(code, 0, out)
+            self.assertIn(f'{kind} Sandbox.Game.Entities.MyCubeGrid::{name}\n', out)
+            for prefix in prefixes:
+                self.assertNotIn(f'::{prefix}{name}\n', out)
+        code, out = setk('search', 'MyCubeGrid::get_GridSiz')
+        self.assertEqual(code, 1, out)
+        self.assertIn('Try Sandbox.Game.Entities.MyCubeGrid::GridSize', out)
+        self.assertNotIn('::get_GridSize', out)
+        code, out = setk('search', 'uses', 'MyCubeGrid::get_GridSiz')
+        self.assertEqual(code, 2, out)
+        self.assertNotIn('::get_GridSize', out.split('. Try ')[-1])
+
     def test_suggestions(self):
         code, out = setk('search', 'MyCubeGird')
         self.assertEqual(code, 1, out)
@@ -68,10 +124,9 @@ class Search(unittest.TestCase):
         code, out = setk('search', 'uses', 'MyCubeGrid::AddBlok')
         self.assertEqual(code, 2, out)
         self.assertIn('Try Sandbox.Game.Entities.MyCubeGrid::AddBlock', out)
-        code, out = setk('search', 'derives', 'IMyDoor')
+        code, out = setk('search', 'derives', 'IMyDoro')
         self.assertEqual(code, 2, out)
-        self.assertIn('Sandbox.ModAPI.IMyDoor', out)
-        self.assertIn('Sandbox.ModAPI.Ingame.IMyDoor', out)
+        self.assertIn('Try Sandbox.ModAPI.IMyDoor', out)
 
 
 if __name__ == '__main__':

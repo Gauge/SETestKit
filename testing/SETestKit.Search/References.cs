@@ -5,14 +5,14 @@ using System.Reflection.Metadata.Ecma335;
 
 namespace SETestKit.Search;
 
-internal sealed class References(Image image, string target, HashSet<string> members)
+internal sealed class References(Image image, IReadOnlySet<string> types, IReadOnlyDictionary<string, HashSet<string>> members)
 {
     private static readonly Dictionary<ushort, OperandType> Operands = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Select(field => (OpCode)field.GetValue(null)!)
         .ToDictionary(op => unchecked((ushort)op.Value), op => op.OperandType);
 
     private readonly Dictionary<EntityHandle, bool> tokens = new();
-    private readonly Signatures signatures = new(image, target);
+    private readonly Signatures signatures = new(image, types);
     private MetadataReader Reader => image.Reader;
     private bool TypeOnly => members.Count == 0;
 
@@ -158,7 +158,7 @@ internal sealed class References(Image image, string target, HashSet<string> mem
         {
             case HandleKind.TypeDefinition:
             case HandleKind.TypeReference:
-                return TypeOnly && image.Name(handle) == target;
+                return TypeOnly && types.Contains(image.Name(handle));
             case HandleKind.TypeSpecification:
                 return TypeOnly && signatures.Specification((TypeSpecificationHandle)handle).Found;
             case HandleKind.MemberReference:
@@ -190,5 +190,5 @@ internal sealed class References(Image image, string target, HashSet<string> mem
     }
 
     private bool Member(EntityHandle owner, StringHandle name) =>
-        image.Name(owner) == target && members.Contains(Reader.GetString(name));
+        members.TryGetValue(image.Name(owner), out var names) && names.Contains(Reader.GetString(name));
 }

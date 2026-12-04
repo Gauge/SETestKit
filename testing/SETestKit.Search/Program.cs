@@ -67,7 +67,8 @@ internal sealed class GameCode(List<Image> images)
         string Text(Symbol symbol, string word) =>
             word.Contains('.') || word.Contains("::") || word.Contains('+') ? symbol.Qualified : symbol.Name;
         var matches = symbols.Where(s => words.All(w => Text(s, w).Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(s => words.Length == 1 && Program.IgnoreCase.Equals(Text(s, words[0]), words[0]) ? 0 :
+            .OrderBy(s => s.Member != null)
+            .ThenBy(s => words.Length == 1 && Program.IgnoreCase.Equals(Text(s, words[0]), words[0]) ? 0 :
                           Text(s, words[0]).StartsWith(words[0], StringComparison.OrdinalIgnoreCase) ? 1 : 2)
             .ThenBy(s => s.Qualified.Contains('<'))
             .ThenBy(s => s.Name.Length).ThenBy(s => s.Qualified, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal)
@@ -88,79 +89,127 @@ internal sealed class GameCode(List<Image> images)
 
     internal int Derives(string query, int limit)
     {
-        string root = FindTypes(query)[0].Name;
+        var roots = MatchingTypes(query).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        if (roots.Count == 0)
+            throw MissingType(query);
         var children = types.SelectMany(type => type.Parents().Select(parent => (parent, type.Name)))
             .ToLookup(link => link.parent, link => link.Name, StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal) { root };
-        var pending = new Queue<string>();
-        pending.Enqueue(root);
-        while (pending.TryDequeue(out string? parent))
-            foreach (string child in children[parent])
-                if (seen.Add(child))
-                    pending.Enqueue(child);
-        seen.Remove(root);
-        return PrintSorted(seen.Select(name => new Symbol("type", name)), limit);
+        var descendants = Reachable(roots, parent => children[parent]);
+        descendants.ExceptWith(roots);
+        return PrintSorted(descendants.Select(name => new Symbol("type", name)), limit, TargetList(roots));
     }
 
     internal int Uses(string query, int limit)
     {
         string[] parts = query.Split("::", 2, StringSplitOptions.None);
-        if (parts.Length == 1 && MatchingTypes(query).Length == 0)
+        var targets = MatchingTypes(parts[0]);
+        if (parts.Length == 1 && targets.Length == 0)
         {
             int dot = query.LastIndexOf('.');
-            if (dot > 0 && MatchingTypes(query[..dot]).Length != 0)
-                parts = new[] { query[..dot], query[(dot + 1)..] };
+            if (dot > 0)
+            {
+                targets = MatchingTypes(query[..dot]);
+                if (targets.Length != 0)
+                    parts = new[] { query[..dot], query[(dot + 1)..] };
+            }
         }
-        var targets = FindTypes(parts[0]);
-        string targetName = targets[0].Name;
-        var memberNames = new HashSet<string>(StringComparer.Ordinal);
+        string? member = parts.Length == 2 ? parts[1] : targets.Length == 0 ? query : null;
+        IEnumerable<TypeLocation> owners = targets;
         if (parts.Length == 2)
         {
-            var members = targets.SelectMany(t => t.Symbols()).Where(s => s.Member != null).ToArray();
-            foreach (var symbol in members.Where(s => Program.IgnoreCase.Equals(s.Member, parts[1])))
-                memberNames.Add(symbol.Member!);
-            if (memberNames.Count == 0)
-                throw new SearchError($"no member '{parts[1]}' in {targetName}{Suggestions(parts[1], members)}");
-            var requested = new HashSet<string>(memberNames, StringComparer.Ordinal);
-            foreach (var target in targets)
-                target.AddAccessors(requested, memberNames);
+            if (targets.Length == 0)
+                throw MissingType(parts[0]);
+            var definitions = types.ToLookup(t => t.Name, StringComparer.Ordinal);
+            owners = Reachable(targets.Select(t => t.Name), name => definitions[name].SelectMany(t => t.Parents()))
+                .SelectMany(name => definitions[name]);
+        }
+        else if (member != null)
+        {
+            owners = types;
+        }
+
+        var targetTypes = targets.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var targetMembers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var labels = new HashSet<string>(targetTypes, StringComparer.Ordinal);
+        if (member != null)
+        {
+            labels.Clear();
+            foreach (var owner in owners)
+            {
+                var names = owner.Members(includeAccessors: true).Where(s => Program.IgnoreCase.Equals(s.Member, member))
+                    .Select(s => s.Member!).ToHashSet(StringComparer.Ordinal);
+                if (names.Count == 0)
+                    continue;
+                if (!targetMembers.TryGetValue(owner.Name, out var references))
+                    targetMembers.Add(owner.Name, references = new HashSet<string>(StringComparer.Ordinal));
+                foreach (string name in names)
+                    labels.Add(owner.Name + "::" + name);
+                references.UnionWith(names);
+                owner.AddAccessors(names, references);
+            }
+            if (targetMembers.Count == 0)
+            {
+                string kind = parts.Length == 2 ? "member" : "type or member";
+                string scope = parts.Length == 2 ? $" in {TargetList(targetTypes)} or its ancestors" : "";
+                var candidates = parts.Length == 2 ? owners.SelectMany(t => t.Members()) : types.SelectMany(t => t.Symbols());
+                throw new SearchError($"no {kind} '{member}'{scope}{Suggestions(member, candidates)}");
+            }
         }
         var matches = new HashSet<Symbol>();
         foreach (Image image in images)
         {
-            var references = new References(image, targetName, memberNames);
+            var references = new References(image, targetTypes, targetMembers);
             references.Find(matches);
         }
-        return PrintSorted(matches, limit);
+        string description = TargetList(labels);
+        if (parts.Length == 2 && !targetTypes.SetEquals(targetMembers.Keys))
+        {
+            var scopes = targetTypes.Select(name => name + "::" + member).ToArray();
+            description = $"{TargetList(scopes)} (declared in {TargetList(targetMembers.Keys)})";
+        }
+        return PrintSorted(matches, limit, description);
     }
 
-    private TypeLocation[] FindTypes(string name)
+    private SearchError MissingType(string name) =>
+        new($"no type '{name}'{Suggestions(name, types.Select(t => new Symbol("type", t.Name)))}");
+
+    private static HashSet<string> Reachable(IEnumerable<string> roots, Func<string, IEnumerable<string>> neighbors)
     {
-        var matches = MatchingTypes(name);
-        var names = matches.Select(t => t.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        if (names.Length == 1)
-            return matches;
-        if (names.Length == 0)
-            throw new SearchError($"no type '{name}'{Suggestions(name, types.Select(t => new Symbol("type", t.Name)))}");
-        throw new SearchError($"'{name}' matches {names.Length} types. Use a full name such as " + string.Join(", ", names.Take(5)));
+        var seen = roots.ToHashSet(StringComparer.Ordinal);
+        var pending = new Queue<string>(seen);
+        while (pending.TryDequeue(out string? current))
+            foreach (string neighbor in neighbors(current))
+                if (seen.Add(neighbor))
+                    pending.Enqueue(neighbor);
+        return seen;
     }
 
     private TypeLocation[] MatchingTypes(string name)
     {
-        var exact = types.Where(t => Program.IgnoreCase.Equals(t.Name, name)).ToArray();
-        return exact.Length != 0 ? exact : types.Where(t =>
-            t.Name.EndsWith("." + name, StringComparison.OrdinalIgnoreCase) ||
-            t.Name.EndsWith("+" + name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (name.Contains('.'))
+        {
+            var exact = types.Where(t => Program.IgnoreCase.Equals(t.Name, name)).ToArray();
+            if (exact.Length != 0)
+                return exact;
+        }
+        string topLevel = "." + name, nested = "+" + name;
+        return types.Where(t => Program.IgnoreCase.Equals(t.Name, name) ||
+            t.Name.EndsWith(topLevel, StringComparison.OrdinalIgnoreCase) ||
+            t.Name.EndsWith(nested, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
-    private static int PrintSorted(IEnumerable<Symbol> matches, int limit) =>
-        Print(matches.OrderBy(s => s.Qualified, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal).ToArray(), limit);
+    private static int PrintSorted(IEnumerable<Symbol> matches, int limit, string description) =>
+        Print(matches.OrderBy(s => s.Qualified, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal).ToArray(), limit, description);
 
-    private static int Print(Symbol[] matches, int limit)
+    private static string TargetList(IReadOnlyCollection<string> targets) =>
+        string.Join(", ", targets.Order(StringComparer.Ordinal).Take(3)) + (targets.Count > 3 ? $", +{targets.Count - 3} more" : "");
+
+    private static int Print(Symbol[] matches, int limit, string? description = null)
     {
         foreach (Symbol match in matches.Take(limit))
             Console.WriteLine(match);
-        Console.WriteLine($"{matches.Length} matches" + (matches.Length > limit ? $" (showing {limit}, see more with --limit or --all)" : ""));
+        Console.WriteLine($"{matches.Length} matches" + (description == null ? "" : $" for {description}") +
+            (matches.Length > limit ? $" (showing {limit}, see more with --limit or --all)" : ""));
         return matches.Length == 0 ? 1 : 0;
     }
 
@@ -203,11 +252,19 @@ internal readonly record struct TypeLocation(Image Image, TypeDefinitionHandle H
 
     internal IEnumerable<Symbol> Symbols()
     {
+        yield return new Symbol("type", Name);
+        foreach (var member in Members())
+            yield return member;
+    }
+
+    internal IEnumerable<Symbol> Members(bool includeAccessors = false)
+    {
         string type = Name;
-        yield return new Symbol("type", type);
         TypeDefinition definition = Reader.GetTypeDefinition(Handle);
+        var accessors = includeAccessors ? null : Accessors().Select(a => a.Method).ToHashSet();
         foreach (var h in definition.GetMethods())
-            yield return new Symbol("method", type, Reader.GetString(Reader.GetMethodDefinition(h).Name));
+            if (accessors == null || !accessors.Contains(h))
+                yield return new Symbol("method", type, Reader.GetString(Reader.GetMethodDefinition(h).Name));
         foreach (var h in definition.GetFields())
             yield return new Symbol("field", type, Reader.GetString(Reader.GetFieldDefinition(h).Name));
         foreach (var h in definition.GetProperties())
@@ -227,35 +284,32 @@ internal readonly record struct TypeLocation(Image Image, TypeDefinitionHandle H
 
     internal void AddAccessors(HashSet<string> requested, HashSet<string> names)
     {
+        foreach (var (propertyOrEvent, method) in Accessors())
+            if (!method.IsNil && requested.Contains(Reader.GetString(propertyOrEvent)))
+                names.Add(Reader.GetString(Reader.GetMethodDefinition(method).Name));
+    }
+
+    private IEnumerable<(StringHandle Name, MethodDefinitionHandle Method)> Accessors()
+    {
         TypeDefinition definition = Reader.GetTypeDefinition(Handle);
         foreach (var h in definition.GetProperties())
         {
             var property = Reader.GetPropertyDefinition(h);
-            if (!requested.Contains(Reader.GetString(property.Name)))
-                continue;
             var accessors = property.GetAccessors();
-            AddAccessor(accessors.Getter, names);
-            AddAccessor(accessors.Setter, names);
+            yield return (property.Name, accessors.Getter);
+            yield return (property.Name, accessors.Setter);
             foreach (var other in accessors.Others)
-                AddAccessor(other, names);
+                yield return (property.Name, other);
         }
         foreach (var h in definition.GetEvents())
         {
             var evt = Reader.GetEventDefinition(h);
-            if (!requested.Contains(Reader.GetString(evt.Name)))
-                continue;
             var accessors = evt.GetAccessors();
-            AddAccessor(accessors.Adder, names);
-            AddAccessor(accessors.Remover, names);
-            AddAccessor(accessors.Raiser, names);
+            yield return (evt.Name, accessors.Adder);
+            yield return (evt.Name, accessors.Remover);
+            yield return (evt.Name, accessors.Raiser);
             foreach (var other in accessors.Others)
-                AddAccessor(other, names);
+                yield return (evt.Name, other);
         }
-    }
-
-    private void AddAccessor(MethodDefinitionHandle h, HashSet<string> names)
-    {
-        if (!h.IsNil)
-            names.Add(Reader.GetString(Reader.GetMethodDefinition(h).Name));
     }
 }

@@ -78,7 +78,7 @@ internal readonly record struct TypeUse(string? Name, bool Found)
 
 // Decodes signatures without loading any game types. A generic instance keeps its open
 // type name for inheritance and member ownership, and can also reference any type argument.
-internal sealed class Signatures(Image image, string? target = null) : ISignatureTypeProvider<TypeUse, object?>
+internal sealed class Signatures(Image image, IReadOnlySet<string>? targets = null) : ISignatureTypeProvider<TypeUse, object?>
 {
     private readonly Dictionary<TypeSpecificationHandle, TypeUse> specifications = new();
 
@@ -95,7 +95,7 @@ internal sealed class Signatures(Image image, string? target = null) : ISignatur
     private TypeUse Named(EntityHandle handle)
     {
         string name = image.Name(handle);
-        return new TypeUse(name, name == target);
+        return new TypeUse(name, targets?.Contains(name) == true);
     }
 
     internal static bool Any(ImmutableArray<TypeUse> types)

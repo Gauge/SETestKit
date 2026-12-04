@@ -1,21 +1,9 @@
-"""setk search <words> [--limit N | --all]    find game types and members by name
-setk search uses <Type[::Member]> [--limit N | --all]    find places that reference it
-setk search derives <Type> [--limit N | --all]    find descendants and interface implementations
+"""setk search <words>                     find game names containing every word, types first
+setk search uses <Type|Member|Type::Member>  find static references, including inherited members
+setk search derives <Type>                  find descendants (also implements and inherits)
 
-Names contain every word, ignoring case. Search Type::Member to include the owner in the match.
-For uses and derives, use a full type name or a unique short one. Uses also accepts Type.Member.
-Definitions with the same full name in multiple assemblies are searched together.
-Member names include all overloads, and a property or event includes its accessors. Each place
-appears once by type and member name. Uses reads static references in signatures, attribute
-constructors and IL. Reflection strings and native code are outside its scope. Derives follows
-base classes and interfaces transitively. Both include private code. Names use + for nested
-types and backtick arity for generics, as in setk decompile. Quote these names at the shell.
-Reads the installed Sandbox, VRage and SpaceEngineers assemblies in Bin64 on each run. Shows
-12 answers and the total by default. Exit 1 for no answers, 2 for bad arguments or a missing target.
-
-    setk search cube grid
-    setk search uses MyCubeGrid::AddBlock
-    setk search derives Sandbox.ModAPI.IMyDoor
+Uses also accepts Type.Member. Short names can match several targets, listed in the total.
+Shows 12 answers by default. Use --limit N or --all to see more.
 """
 import argparse
 from pathlib import Path
@@ -25,6 +13,7 @@ from .common import KIT, Context, Fail, alone, build_errors, dotnet_build, heavy
 from .decompile import assemblies
 
 PROJECT = KIT / 'testing' / 'SETestKit.Search'
+MODES = dict(uses='uses', derives='derives', implements='derives', inherits='derives')
 
 
 def program():
@@ -44,8 +33,9 @@ def main(argv):
     if not argv:
         print(__doc__.strip())
         return 2
-    mode = argv[0].lower() if argv[0].lower() in ('uses', 'derives') else 'names'
-    parser = argparse.ArgumentParser(prog='setk search' + (' ' + mode if mode != 'names' else ''))
+    verb = argv[0].lower()
+    mode = MODES.get(verb, 'names')
+    parser = argparse.ArgumentParser(prog='setk search' + (' ' + verb if mode != 'names' else ''))
     parser.add_argument('query', nargs='+' if mode == 'names' else None)
     display = parser.add_mutually_exclusive_group()
     display.add_argument('--all', action='store_true')

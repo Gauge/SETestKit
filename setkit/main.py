@@ -22,7 +22,7 @@ usage: setk <command> [args]        new here? setk guide
     doctor                     what the kit needs on this machine, and what is missing
     version                    print the kit's version
     decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
-    search <words>              find game types, members, references and descendants
+    search <words>             find game types, members, references and descendants
     update                     after a game update: is the engine all right on the new game?
     workshop <id>              a Steam Workshop item's title, tags and description
     selftest                   the kit's own tests
