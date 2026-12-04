@@ -35,6 +35,11 @@ class Search(unittest.TestCase):
         self.assertIn('method Sandbox.Game.Entities.MyCubeGrid::AddBlock\n', out)
         self.assertEqual(out.splitlines()[-1], f'{len(out.splitlines()) - 1} matches')
 
+    def test_exact_member_comes_before_types(self):
+        code, out = setk('search', 'GridSize', '--limit', '1')
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out.splitlines()[0], r'::GridSize$')
+
     def test_member_uses(self):
         code, out = setk('search', 'uses', 'MyCubeGrid.AddBlock', '--all')
         self.assertEqual(code, 0, out)

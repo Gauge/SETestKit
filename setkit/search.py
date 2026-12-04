@@ -1,6 +1,6 @@
-"""setk search <words>                     find game names containing every word, types first
+"""setk search <words>                          find game names containing every word: exact names first, then types
 setk search uses <Type|Member|Type::Member>  find static references, including inherited members
-setk search derives <Type>                  find descendants (also implements and inherits)
+setk search derives <Type>                   find descendants (also implements and inherits)
 
 Uses also accepts Type.Member. Short names can match several targets, listed in the total.
 Shows 12 answers by default. Use --limit N or --all to see more.

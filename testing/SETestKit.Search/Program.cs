@@ -67,9 +67,9 @@ internal sealed class GameCode(List<Image> images)
         string Text(Symbol symbol, string word) =>
             word.Contains('.') || word.Contains("::") || word.Contains('+') ? symbol.Qualified : symbol.Name;
         var matches = symbols.Where(s => words.All(w => Text(s, w).Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(s => s.Member != null)
-            .ThenBy(s => words.Length == 1 && Program.IgnoreCase.Equals(Text(s, words[0]), words[0]) ? 0 :
-                          Text(s, words[0]).StartsWith(words[0], StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .OrderByDescending(s => words.Length == 1 && Program.IgnoreCase.Equals(Text(s, words[0]), words[0]))
+            .ThenBy(s => s.Member != null)
+            .ThenByDescending(s => Text(s, words[0]).StartsWith(words[0], StringComparison.OrdinalIgnoreCase))
             .ThenBy(s => s.Qualified.Contains('<'))
             .ThenBy(s => s.Name.Length).ThenBy(s => s.Qualified, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal)
             .ToArray();
