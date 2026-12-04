@@ -9,7 +9,8 @@ import argparse
 from pathlib import Path
 
 from . import update
-from .common import KIT, Context, Fail, alone, build_errors, dotnet_build, heavy, read_text, write_text
+from .builds import Build
+from .common import KIT, Context, Fail, build_errors, dotnet_build
 from .decompile import assemblies
 
 PROJECT = KIT / 'testing' / 'SETestKit.Search'
@@ -17,16 +18,11 @@ MODES = dict(uses='uses', derives='derives', implements='derives', inherits='der
 
 
 def program():
-    built = PROJECT / 'bin' / 'Release' / 'net9.0' / 'SETestKit.Search.dll'
-    stamp = built.with_suffix('.built')
-    now = update.stamp(f for f in PROJECT.iterdir() if f.suffix in ('.cs', '.csproj'))
-    with alone(KIT / 'out' / 'search-build', 'building game search'):
-        if not built.is_file() or not stamp.is_file() or read_text(stamp) != now:
-            code, out = dotnet_build(PROJECT, '-c', 'Release')
-            if code:
-                raise Fail('game search did not build\n' + '\n'.join(build_errors(out, KIT) or [out[-1500:]]))
-            write_text(stamp, now)
-    return built
+    def make(to):
+        code, out = dotnet_build(PROJECT, '-t:Rebuild', '-c', 'Release', '-o', to)
+        if code:
+            raise Fail('game search did not build\n' + '\n'.join(build_errors(out, KIT) or [out[-1500:]]))
+    return Build('search', 'SETestKit.Search.dll', update.stamp(f for f in PROJECT.iterdir() if f.suffix in ('.cs', '.csproj')), make)
 
 
 def main(argv):
@@ -49,7 +45,7 @@ def main(argv):
     bin64 = Path(Context().need_game().bin64)
     files = assemblies(bin64)
     limit = 2147483647 if args.all else min(args.limit, 2147483647)
-    code, out = heavy(['dotnet', program(), mode, limit, query, bin64, *(p.name for p in files)])
+    code, out = program().run(mode, limit, query, bin64, *(p.name for p in files))
     if code not in (0, 1, 2):
         raise Fail('game search failed\n' + out.strip() + '\nIf this is a kit fault: setk how report')
     print(out, end='')

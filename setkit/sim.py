@@ -14,7 +14,6 @@ import hashlib
 import os
 import re
 import signal
-import subprocess
 import time
 from pathlib import Path
 
@@ -57,8 +56,8 @@ class Engine(Game):
         return read_text(self.port).split()[0] if self.running() and self.port.is_file() else 'offline'
 
     def version(self):
-        """Of the kit's engine and the game."""
-        return '%s %s %s' % (update.sources(), update.game(self.bin64), update.state(self.bin64).get('use'))
+        """The build of the engine and game that would start now."""
+        return str(update.program(self.bin64, update.state(self.bin64).get('use')).program)
 
     def start(self, *arguments):
         program, note = update.settle(self.ctx)
@@ -70,10 +69,10 @@ class Engine(Game):
         for old in (self.newest_log(), self.roaming / 'paused.txt', self.port):
             remove(old)
         with open(self.roaming / 'output.txt', 'wb') as out:
-            started = subprocess.Popen(prefix + ['dotnet', str(program), str(self.roaming), *map(str, arguments)], cwd=str(self.roaming),
-                                       env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdin=subprocess.DEVNULL, stdout=out, stderr=out, **detached)
+            started = program.start((self.roaming, *arguments), prefix=prefix, cwd=str(self.roaming),
+                                    env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdout=out, stderr=out, **detached)
         self.pid.write_text(str(started.pid), encoding='utf-8')
-        write_text(self.made, self.version())
+        write_text(self.made, str(program.program))
         while not self.running():
             if started.poll() is not None:
                 raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:]

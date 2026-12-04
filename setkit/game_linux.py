@@ -18,6 +18,15 @@ from .game import Game, env
 GAME = re.compile(r'^(\.\./Pulsar/Legacy\.exe|/.*/Bin64/SpaceEngineers\.exe|[A-Z]:\\.*\\Bin64\\SpaceEngineers\.exe)( |$)')
 
 
+def started(pid):
+    """Start tick of a living process. A zombie has already released its files."""
+    try:
+        fields = read_text('/proc/%d/stat' % pid).rsplit(')', 1)[1].split()
+        return int(fields[19]) if fields[0] != 'Z' else 0
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
 def processes():
     """(pid, command line) of every process but this one."""
     for d in os.listdir('/proc'):

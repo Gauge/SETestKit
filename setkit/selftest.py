@@ -353,7 +353,7 @@ def test_update(work):
     real, game, features = Path(Context(KIT).bin64), work / 'game/Bin64', KIT / 'tests/features'
     shutil.copytree(real, game)
     link_folder(game.parent / 'Content', real.parent / 'Content')
-    code, out = heavy(['dotnet', update.build(real), '--next', real, game])
+    code, out = update.build(real).run('--next', real, game)
     check(code == 0, 'the game changes', out)
     code, out = setk('sim', 'test', 'power', 'keys', 'physics', 'movement', 'screens', cwd=features, SETK_BIN64=str(game))
     setk('sim', 'down', cwd=features)

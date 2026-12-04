@@ -4,6 +4,7 @@
 kit version, doctor | | setk version prints the kit version. setk doctor includes it.
 kit bug report | | setk how report explains how to reproduce and report a problem with the kit.
 game code search, decompile | | setk search <words> finds names: exact ones first, then types. Use search uses <Type or Member or Type::Member> for static references, including inherited members. Use search derives <Type> for descendants (also inherits and implements). The offline CLI scenarios are in tests/features/kit_cli.py.
+rebuild while running | | The engine and game search keep using the builds they started with. The next build or launch removes unused older builds.
 
 # ---- always true
 every test, general, timing, stale value, ticks | | Most blocks, stats and production update every 100 ticks (1.7 s), trash and forageables every 600: use until or within=, never a bare expect after a change.

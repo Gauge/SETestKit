@@ -7,6 +7,9 @@ without what is gone in the game. Each start then says what fails; when nothing 
 To repair it, read the report it names: build errors, what the game changed of what the engine uses, and the failures. setk
 decompile shows the new code, with SETK_BIN64=out/game/fitted/Bin64 the code it last worked with. A scenario can also fail
 because the game itself changed: correct it then. Afterwards run setk update again.
+
+Rebuilds can run while an older engine or search is running. Old builds are cleared when a command uses the build cache
+after their processes have stopped.
 """
 import hashlib
 import json
@@ -17,7 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, heavy, read_text, remove, write_text
+from .builds import Build
+from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, read_text, remove, write_text
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
@@ -39,30 +43,23 @@ def sources():
 
 
 def build(bin64):
-    """The engine's program, built when it or the game changed."""
-    made = PROGRAM / 'bin' / 'Debug' / 'net9.0' / 'SETestKit.Sim.dll'
-    built, now = made.parent / 'built.txt', '%s %s' % (game(bin64), sources())
-    with alone(HOME / 'build', 'building the engine'):
-        if not (made.is_file() and built.is_file() and read_text(built) == now):
-            remove(built)
-            code, out = dotnet_build(PROGRAM, env={'SETK_BIN64': str(bin64)})
-            if code:
-                raise Fail('the engine did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
-            write_text(built, now)
-    return made
+    """The engine's build for these sources and game assemblies."""
+    def make(to):
+        code, out = dotnet_build(PROGRAM, '-t:Rebuild', '-o', to, env={'SETK_BIN64': str(bin64)})
+        if code:
+            raise Fail('the engine did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
+    return Build('engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), sources())), make)
 
 
 def adapt(bin64):
     """The engine built for the last game it fitted, without what is gone in this one."""
-    made, to = build(FITTED / 'Bin64'), HOME / 'adapted'
-    built, now = to / 'built.txt', '%s %s' % (game(bin64), sources())
-    if not (built.is_file() and read_text(built) == now):
-        remove(to)
-        code, out = heavy(['dotnet', made, '--changes', FITTED / 'Bin64', bin64, to])
+    fitted = FITTED / 'Bin64'
+
+    def make(to):
+        code, out = build(fitted).run('--changes', fitted, bin64, to)
         if code:
             raise Fail('the engine could not be adapted\n' + out[-2000:])
-        write_text(built, now)
-    return to / made.name
+    return Build('adapted-engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), game(fitted), sources())), make)
 
 
 def found(bin64, kind='.json'):
@@ -90,13 +87,13 @@ def first(bin64):
     report, use = found(bin64, '.txt'), 'new'
     write_text(report, '')
     try:
-        build(bin64)
+        build(bin64).ensure()
     except Fail as e:
         if not FITTED.is_dir():
             raise
         write_text(report, str(e) + '\n')
         use = 'adapted'
-        adapt(bin64)
+        adapt(bin64).ensure()
     keep(bin64, use)
 
 
@@ -114,7 +111,9 @@ def settle(ctx):
     known = state(bin64)
     if not known.get('runs', True) and ctx.root != FEATURES:
         raise Fail(known['note'])
-    return program(bin64, known['use']), '\n'.join(filter(None, (known.get('note'), behind(bin64))))
+    made = program(bin64, known['use'])
+    made.ensure()
+    return made, '\n'.join(filter(None, (known.get('note'), behind(bin64))))
 
 
 def behind(bin64):
@@ -169,7 +168,7 @@ def check(bin64):
     keep(bin64, use, runs=bool(total), note='%s. To repair it: setk update help, %s' % (said, report))
     for file in (KIT / 'out' / 'sim').glob('features-*/output.txt'):
         out = '\n'.join(re.findall('^SETestKit: .*', read_text(file), re.M)) + '\n\n' + out
-    changed = heavy(['dotnet', build(bin64 if use == 'new' else FITTED / 'Bin64'), '--changes', FITTED / 'Bin64', bin64])[1] if FITTED.is_dir() else ''
+    changed = build(bin64 if use == 'new' else FITTED / 'Bin64').run('--changes', FITTED / 'Bin64', bin64)[1] if FITTED.is_dir() else ''
     write_text(report, '\n\n'.join(part.strip() for part in (said, read_text(report), changed and 'what the game changed of what the engine uses:\n' + changed, out) if part.strip()) + '\n')
 
 

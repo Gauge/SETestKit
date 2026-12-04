@@ -95,14 +95,17 @@ def processes():
 
 
 def started(pid):
-    """When a process started, so that a reused pid is never taken for the game. 0: no such process."""
+    """When a living process started, so that a reused pid is never taken for it."""
     handle = kernel32.OpenProcess(0x1000, False, pid)
     if not handle:
         return 0
     times = [w.FILETIME() for _ in range(4)]
-    kernel32.GetProcessTimes(handle, *map(ctypes.byref, times))
+    found = kernel32.GetProcessTimes(handle, *map(ctypes.byref, times))
     kernel32.CloseHandle(handle)
-    return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+    created, exited = times[:2]
+    if not found or exited.dwHighDateTime or exited.dwLowDateTime:
+        return 0
+    return created.dwHighDateTime << 32 | created.dwLowDateTime
 
 
 def send(*inputs):
