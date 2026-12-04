@@ -12,7 +12,7 @@ import io
 import re
 import sys
 
-from . import check, lint, sim
+from . import check, lint, scenarios, sim, version
 from .common import KIT, Context, Fail, read_text, run_configured, write_text
 
 # What build and test tools say whatever happens.
@@ -78,13 +78,23 @@ def main(argv):
     if options and not ctx.cfg('tests', 'command'):
         raise Fail('setk.ini has no [tests] command')
     if options:
+        note = version.newer_game(ctx.bin64)
+        if note:
+            print(note, flush=True)
         return unit(ctx, argv)
     if argv:
         return sim.main(['test'] + argv)
     command(ctx)    # is there anything?
+    note = version.newer_game(ctx.bin64)
+    if note:
+        print(note, flush=True)
     failed = static(ctx)
     if ctx.cfg('tests', 'command'):
         failed |= unit(ctx, [])
     if has_scenarios(ctx):
-        failed |= sim.main(['test'])
+        scenarios._version_noted = True
+        try:
+            failed |= sim.main(['test'])
+        finally:
+            scenarios._version_noted = False
     return failed

@@ -3,9 +3,11 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
@@ -15,22 +17,112 @@ from unittest.mock import patch
 KIT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT))
-from setkit import workshop, workshop_posts
+from setkit import scenarios, version, workshop, workshop_posts
+from setkit.common import Context
 
 
-def setk(*args):
-    result = subprocess.run([sys.executable, str(KIT / 'setk'), *args], cwd=KIT,
+def setk(*args, cwd=KIT, **env):
+    run_env = dict(os.environ, **env) if env else None
+    result = subprocess.run([sys.executable, str(KIT / 'setk'), *args], cwd=cwd, env=run_env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8')
     return result.returncode, result.stdout
 
 
 class Version(unittest.TestCase):
+    def fake_bin64(self, folder, new_int):
+        real = Path(Context().bin64)
+        cur_a, cur_b, cur_c = version.parse(version.installed(real))
+        cur_bytes = struct.pack('<i', cur_a * 1000000 + cur_b * 1000 + cur_c)
+        data = (real / 'SpaceEngineers.Game.dll').read_bytes().replace(cur_bytes, struct.pack('<i', new_int))
+        (folder / 'SpaceEngineers.Game.dll').write_bytes(data)
+        (folder / 'VRage.Game.dll').write_bytes(b'')
+        return folder
+
     def test_version(self):
+        t0 = time.monotonic()
+        got = version.installed()
+        elapsed = time.monotonic() - t0
+        self.assertRegex(got, r'^\d+\.\d{3}\.\d{3}$')
+        self.assertLess(elapsed, 0.5)
+        self.assertEqual(version.installed(''), '')
+
         code, out = setk('version')
         self.assertEqual(code, 0, out)
-        self.assertIsNotNone(re.fullmatch(r'\d+\.\d+\.\d+\n', out), out)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], version.headline(), out)
+        self.assertRegex(lines[0], r'^\d+\.\d+\.\d+ \(Space Engineers \d+\.\d{3}\.\d{3}\)$')
         _, doctor = setk('doctor')
-        self.assertEqual(doctor.splitlines()[0], 'SETestKit ' + out.strip(), doctor)
+        self.assertEqual(doctor.splitlines()[0], 'SETestKit ' + version.headline(), doctor)
+        if got == version.GAME_VERSION:
+            self.assertEqual(len(lines), 1, out)
+            _, guide = setk('guide')
+            self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
+
+    def test_game_version_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            newer = self.fake_bin64(root / 'newer', 1299001) if (root / 'newer').mkdir() is None else None
+            older = self.fake_bin64(root / 'older', 1200001) if (root / 'older').mkdir() is None else None
+            empty = root / 'empty'
+            empty.mkdir()
+
+            self.assertEqual(version.installed(newer), '1.299.001')
+            self.assertEqual(version.installed(older), '1.200.001')
+            self.assertEqual(version.installed(empty), '')
+
+            code, out = setk('version', SETK_BIN64=str(newer))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(len(out.splitlines()), 2, out)
+            self.assertIn('1.299.001', out)
+            self.assertIn(version.GAME_VERSION, out)
+            self.assertIn('git pull', out)
+
+            _, doctor = setk('doctor', SETK_BIN64=str(newer))
+            self.assertIn('warn  game version', doctor)
+            self.assertIn('1.299.001', doctor)
+
+            _, guide = setk('guide', SETK_BIN64=str(newer))
+            self.assertIn('1.299.001', guide.splitlines()[0])
+
+            code, out = setk('version', SETK_BIN64=str(older))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(len(out.splitlines()), 2, out)
+            self.assertIn('1.200.001', out)
+            self.assertIn('older', out)
+            _, doctor = setk('doctor', SETK_BIN64=str(older))
+            self.assertIn('warn  game version', doctor)
+            self.assertIn('1.200.001', doctor)
+            _, guide = setk('guide', SETK_BIN64=str(older))
+            self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
+
+            code, out = setk('version', SETK_BIN64=str(empty))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(out.splitlines(), [version.headline()])
+            _, guide = setk('guide', SETK_BIN64=str(empty))
+            self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
+
+            hint = version.selftest_update_hint(newer)
+            self.assertIn('setkit/version.py', hint)
+            self.assertIn("GAME_VERSION = '1.299.001'", hint)
+            self.assertEqual(version.selftest_update_hint(older), '')
+            self.assertEqual(version.selftest_update_hint(empty), '')
+
+            mod = root / 'mod'
+            mod.mkdir()
+            (mod / 'setk.ini').write_text('[mod]\nname = T\n[tests]\ncommand = python -c "print(\'ok\')"\n', encoding='utf-8')
+            code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(newer))
+            self.assertEqual(code, 0, out)
+            self.assertIn('1.299.001', out.splitlines()[0])
+            code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(older))
+            self.assertEqual(code, 0, out)
+            self.assertNotIn('1.200.001', out)
+
+            buf = io.StringIO()
+            fake_live = type('L', (), {'ctx': type('C', (), {'bin64': str(newer)})()})()
+            with redirect_stdout(buf):
+                with self.assertRaises(AttributeError):
+                    scenarios.main(fake_live, [])
+            self.assertIn('1.299.001', buf.getvalue().splitlines()[0])
 
 
 class Report(unittest.TestCase):

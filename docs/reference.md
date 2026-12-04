@@ -113,7 +113,7 @@ Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doc
 Windows: only starting the game and loading a mod have run there, under Wine.
 
 ## game updates | new game version, patch, engine broke, keeps working
-Tests always run on the installed game. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
+Tests always run on the installed game. `setk version` and `setk doctor` show the game version this kit was last tested on (`GAME_VERSION` in `setkit/version.py`) and warn when the installed game differs; `setk guide` and test runs print one line when the installed game is newer. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
 
 ## MDK2 | mdk, convert, plain mod, Visual Studio, project, csproj
 Recommended, not needed: every command works on a plain mod (a Data folder) and on an MDK2 project (github.com/malforge/mdk2) alike. MDK2 shows forbidden calls while you write, and packs the mod at every build. setk new makes such a project.

@@ -14,9 +14,11 @@ up is left up. Exit 1 on any failure.
 """
 import time
 
-from . import sim
+from . import sim, version as kit_version
 from .common import Fail, read_text, write_text
 from .control import Control, mode, report
+
+_version_noted = False
 
 
 def find(live, names):
@@ -57,6 +59,10 @@ def play(live, file):
 
 
 def main(live, names):
+    if not _version_noted:
+        note = kit_version.newer_game(live.ctx.bin64)
+        if note:
+            print(note, flush=True)
     files, offline = find(live, names), isinstance(live, sim.Sim)
     left = [f for f in files if (sim.needs_game(f) if offline else sim.needs_engine(f))]
     files = sorted((f for f in files if f not in left), key=lambda f: ('offline', 'hosted', 'dedicated').index(mode(read_text(f))))

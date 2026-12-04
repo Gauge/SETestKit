@@ -17,7 +17,7 @@ It tests Space Engineers mods, anyone's. To use it on a mod, stop reading: `./se
 
 ## Versions
 
-The version lives in `setkit/version.py`. Raise it once per release, compared with the last release: the first number when users must change their mods' setk.ini, scenarios or test code, the second for new features, and the third for fixes. A release is a git tag `v<version>` and a GitHub release that tells users what they need to know. Only Gauge decides when to release.
+The kit's version and the game version it last passed a full selftest on (`GAME_VERSION`) live in `setkit/version.py`. Raise the kit's version once per release, compared with the last release: the first number when users must change their mods' setk.ini, scenarios or test code, the second for new features, and the third for fixes. Make a release only with `GAME_VERSION` up to date for the installed game. A release is a git tag `v<version>` and a GitHub release that tells users what they need to know. Only Gauge decides when to release.
 
 ## Where things are
 
