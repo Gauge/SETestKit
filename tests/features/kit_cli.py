@@ -408,7 +408,7 @@ class Publish(unittest.TestCase):
         stdout = io.StringIO()
         with patch.dict(os.environ, {'SETK_CONFIG': str(self.config), 'SETK_BIN64': str(self.bin64),
                                      'SETK_STEAM_API': str(lib), 'SteamAppId': 'original'}), \
-                patch.object(publish, 'KIT', self.root), patch.object(publish, 'steam_libraries', return_value=[]), \
+                patch.object(publish, 'shared_state', return_value=(self.root, True)), patch.object(publish, 'steam_libraries', return_value=[]), \
                 patch.object(publish, 'steam_running', return_value=running) as steam_running, \
                 patch.object(publish.c, 'CDLL', return_value=self.api) as load_library, \
                 patch.object(workshop_posts.Steam, 'read', side_effect=self.web), \
@@ -743,6 +743,71 @@ class Workspaces(unittest.TestCase):
 
         xml = world.with_mods('<Mods />', ['A & B'])
         self.assertIn('A &amp; B', xml)
+
+    def test_lasting_state_refuses_unwritable_and_restores_legacy_out_live(self):
+        from setkit import common, game as gamemod, live as livemod
+        fake_kit = self.root / 'kit'
+        legacy = fake_kit / 'out' / 'live'
+        roaming = self.root / 'roaming'
+        mods = roaming / 'Mods'
+        profile = roaming / 'Saves' / '76561190000000001'
+        bin64 = self.root / 'Steam/steamapps/common/SpaceEngineers/Bin64'
+        bin64.mkdir(parents=True)
+        mods.mkdir(parents=True)
+
+        class FakeGame(gamemod.Game):
+            defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
+
+        # 1. Unwritable lasting state folder -> shared_state falls back to temp and live refuses to start
+        ro_state = self.root / 'ro-state'
+        ro_state.mkdir()
+        os.chmod(ro_state, 0o555)
+        self.addCleanup(os.chmod, ro_state, 0o755)
+        env_key = 'LOCALAPPDATA' if common.WINDOWS else 'XDG_STATE_HOME'
+        with patch.dict(os.environ, {env_key: str(ro_state)}):
+            path, lasting = common.shared_state()
+            self.assertFalse(lasting)
+            self.assertEqual(path.parent, Path(tempfile.gettempdir()))
+            ctx = SimpleNamespace(bin64=str(bin64), mods=str(mods))
+            g = FakeGame(ctx)
+            self.assertFalse(g.lasting)
+            with self.assertRaisesRegex(common.Fail, 'refuses to start'):
+                g.start()
+
+        # 2. Writable lasting state folder adopts and restores backups from old KIT/out/live
+        good_state = self.root / 'good-state'
+        self.write(roaming / 'SpaceEngineers.cfg', '<cfg>low</cfg>\n')
+        self.write(legacy / 'SpaceEngineers.cfg.user', '<cfg>original</cfg>\n')
+        self.write(profile / 'LastSession.sbl', '<Session><GameName>MyModLive</GameName></Session>\n')
+        self.write(legacy / 'LastSession.user.sbl', '<Session><GameName>PlayerSave</GameName></Session>\n')
+        self.write(legacy / 'world', str(profile / 'MyModLive'))
+        stray = mods / 'SETestKitBridge'
+        stray.mkdir()
+        self.write(legacy / 'added', f'{stray}\t\n')
+
+        with patch.dict(os.environ, {env_key: str(good_state)}), patch.object(gamemod, 'KIT', fake_kit):
+            path, lasting = common.shared_state()
+            self.assertTrue(lasting)
+            self.assertEqual(path, good_state / 'setk')
+            ctx = SimpleNamespace(bin64=str(bin64), mods=str(mods))
+            g = FakeGame(ctx)
+            g.kill = lambda: None
+            g.played = lambda: False
+            self.assertTrue((g.state / 'SpaceEngineers.cfg.user').is_file())
+            self.assertFalse((legacy / 'SpaceEngineers.cfg.user').exists())
+
+            run = object.__new__(livemod.Live)
+            run.game, run.mods = g, mods
+            run.world = profile / 'MyModLive'
+            run.last = profile / 'LastSession.sbl'
+            run.kept = g.state / 'LastSession.user.sbl'
+            run.loaded = g.state / 'world'
+            run.added = g.state / 'added'
+            run.stop()
+
+        self.assertEqual((roaming / 'SpaceEngineers.cfg').read_text(encoding='utf-8'), '<cfg>original</cfg>\n')
+        self.assertEqual((profile / 'LastSession.sbl').read_text(encoding='utf-8'), '<Session><GameName>PlayerSave</GameName></Session>\n')
+        self.assertFalse(stray.exists())
 
 
 if __name__ == '__main__':

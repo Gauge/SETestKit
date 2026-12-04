@@ -504,6 +504,7 @@ class Live:
             print('Steam is not running: no skins, DLC or achievements')
 
     def boot(self):
+        self.game.require_lasting_state()
         begun = time.time()
         try:
             self.link_dependencies()

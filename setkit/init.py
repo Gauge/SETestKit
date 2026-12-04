@@ -6,7 +6,6 @@ that builds every block of the mod, and AGENTS.md and CLAUDE.md, which tell AI a
 
 setk init --tests    adds a unit test project (setk how unit tests) to a mod that has a setk.ini
 """
-import os
 import re
 import shutil
 import subprocess

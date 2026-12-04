@@ -6,12 +6,11 @@ Uses also accepts Type.Member. Short names can match several targets, listed in 
 Shows 12 answers by default. Use --limit N or --all to see more.
 """
 import argparse
-import os
 from pathlib import Path
 
 from . import update
 from .builds import Build
-from .common import KIT, Context, Fail, build_errors, dotnet_build, kit_out
+from .common import KIT, Context, Fail, build_errors, dotnet_build
 from .decompile import assemblies
 
 PROJECT = KIT / 'testing' / 'SETestKit.Search'

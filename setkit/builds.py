@@ -3,7 +3,7 @@ import contextlib
 import os
 import subprocess
 
-from .common import KIT, WINDOWS, Fail, alone, kit_out, niceness, remove, write_text
+from .common import WINDOWS, Fail, alone, kit_out, niceness, remove, write_text
 
 if WINDOWS:
     from .game_windows import started

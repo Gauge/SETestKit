@@ -32,10 +32,26 @@ def kit_out():
     return Path(tempfile.gettempdir()) / ('setk-' + tag + hashlib.sha256(str(KIT).encode()).hexdigest()[:12])
 
 
+def lasting_state():
+    """The user's lasting state folder: XDG_STATE_HOME or ~/.local/state/setk on Linux, %LOCALAPPDATA%/setk on Windows."""
+    if WINDOWS:
+        base = Path(os.environ['LOCALAPPDATA']) if os.environ.get('LOCALAPPDATA') else Path.home() / 'AppData' / 'Local'
+    else:
+        base = Path(os.environ['XDG_STATE_HOME']) if os.environ.get('XDG_STATE_HOME') else Path.home() / '.local' / 'state'
+    return base / 'setk'
+
+
 def shared_state():
-    """Machine-wide state shared across clones for one user (the live game lock and backups, publish locks)."""
+    """(folder, lasting): the user's lasting state folder when writable, else a per-user temp folder."""
+    path = lasting_state()
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        if os.access(path, os.W_OK):
+            return path, True
+    except OSError:
+        pass
     suffix = ('-' + str(os.getuid())) if not WINDOWS else ''
-    return Path(tempfile.gettempdir()) / ('setk-shared' + suffix)
+    return Path(tempfile.gettempdir()) / ('setk-shared' + suffix), False
 
 
 def rel_or_abs(target, start):

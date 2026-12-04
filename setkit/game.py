@@ -1,11 +1,12 @@
 """The running game, the same on every system. live.py drives this; game_linux.py and game_windows.py
 fill in how a process is started, found, shown input and photographed."""
 import os
+import shutil
 import time
 from pathlib import Path
 
 from . import lowcfg, png
-from .common import WINDOWS, Fail, shared_state
+from .common import KIT, WINDOWS, Fail, lasting_state, shared_state
 
 
 def env(name, default=''):
@@ -29,8 +30,10 @@ class Game:
         self.mods = Path(ctx.mods)
         self.roaming = self.mods.parent
         # Machine-wide, not per mod: there is one game, one set of player settings.
-        self.state = shared_state() / 'live'
+        base, self.lasting = shared_state()
+        self.state = base / 'live'
         self.state.mkdir(parents=True, exist_ok=True)
+        self._adopt_legacy()
         self.low = env('LIVE_LOW', '1') == '1'
         full = {'LIVE_WIDTH': 2560, 'LIVE_HEIGHT': 1440, 'LIVE_FPS': 60}
         sizes = self.defaults if self.low else full
@@ -47,7 +50,28 @@ class Game:
             return [os.path.join('..', 'Pulsar', 'Legacy.exe'), exe] + full
         return [exe] + full
 
+    def _adopt_legacy(self):
+        """Carry over backups from the kit's old out/live folder so an interrupted run is still restored."""
+        legacy = KIT / 'out' / 'live'
+        if not legacy.is_dir() or legacy == self.state:
+            return
+        for name in ('SpaceEngineers.cfg.user', 'LastSession.user.sbl', 'added', 'world'):
+            src, dst = legacy / name, self.state / name
+            if src.is_file() and not dst.is_file():
+                shutil.copy2(src, dst)
+                try:
+                    src.unlink()
+                except OSError:
+                    pass
+
+    def require_lasting_state(self):
+        if not self.lasting:
+            var = 'LOCALAPPDATA' if WINDOWS else 'XDG_STATE_HOME'
+            raise Fail('cannot write lasting state folder %s: setk live refuses to start without a safe place '
+                       'for SpaceEngineers.cfg and LastSession.sbl backups (make it writable or set %s)' % (lasting_state(), var))
+
     def start(self):
+        self.require_lasting_state()
         if self.played():
             raise Fail('the game is running outside this harness; close it first')
         if self.low:

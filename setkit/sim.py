@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import control, update, world
-from .common import KIT, WINDOWS, Context, Fail, _lock, alone, kit_out, link_folder, niceness, read_text, remove, write_text
+from .common import WINDOWS, Context, Fail, _lock, alone, kit_out, link_folder, niceness, read_text, remove, write_text
 from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
 

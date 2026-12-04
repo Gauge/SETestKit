@@ -39,8 +39,7 @@ namespace SETestKit.Testing
         {
             if (MySandboxGame.Static != null)
                 return;
-            CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
-            CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
+            // MyInitializer.InitExceptionHandling and ParallelTasks' workers set InvariantCulture on their own threads, not DefaultThreadCurrentCulture.
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
             Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
             Sandbox.Engine.Platform.Game.IsDedicated = dedicated;
