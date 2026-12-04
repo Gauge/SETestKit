@@ -29,8 +29,8 @@ import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
-from .common import (APP, KIT, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors,
-                     dotnet_build, find_config, inside, is_link, is_relative_to, read_text, remove, steam_libraries, write_text)
+from .common import (APP, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors,
+                     dotnet_build, find_config, inside, is_link, is_relative_to, read_text, remove, shared_state, steam_libraries, write_text)
 from .workshop import item_id
 from .workshop_posts import COMMUNITY, Steam, clean, number
 
@@ -394,7 +394,7 @@ def main(argv):
         common = Path(ctx.bin64).resolve().parent.parent
         game_library = [common.parent] if common.name.lower() == 'common' else []
         libraries = list(dict.fromkeys([*game_library, *steam_libraries()]))
-        lock = alone(KIT / 'out' / 'publish' / item, f'publishing Workshop {item}', seconds=0)
+        lock = alone(shared_state()[0] / 'publish' / item, f'publishing Workshop {item}', seconds=0)
         with lock if args.owner_approved_release else nullcontext(True) as free:
             if not free:
                 raise Fail(f'another setk publish is updating Workshop {item}')

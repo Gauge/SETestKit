@@ -48,8 +48,11 @@ def main(argv):
         note = update.state(ctx.bin64).get('note')
         (warn if note else ok)('engine (setk sim)', note or ('works on this version of the game' if note == '' else 'new game: the first command that needs it checks it'))
     if not local.exists() and has_game and ctx.mods:
-        write_text(local, '; This machine only (not committed).\n[mdk]\nbinarypath=%s\noutput=%s\n' % (ctx.bin64, ctx.mods))
-        ok('kit local.ini', 'written: %s' % local)
+        try:
+            write_text(local, '; This machine only (not committed).\n[mdk]\nbinarypath=%s\noutput=%s\n' % (ctx.bin64, ctx.mods))
+            ok('kit local.ini', 'written: %s' % local)
+        except OSError:
+            warn('kit local.ini', 'kit folder is read-only; set SETK_BIN64 / SETK_MODS or mdk.local.ini')
     else:
         (ok if local.exists() else warn)('kit local.ini', str(local) if local.exists() else 'none: the tests need binarypath there')
     (ok if ctx.config else warn)('mod (setk.ini)', str(ctx.config or 'none here; setk init writes one, setk new makes a mod'))

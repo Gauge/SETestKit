@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -38,6 +39,9 @@ namespace SETestKit.Testing
         {
             if (MySandboxGame.Static != null)
                 return;
+            // MyInitializer.InitExceptionHandling and ParallelTasks' workers set InvariantCulture on their own threads, not DefaultThreadCurrentCulture.
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
             Sandbox.Engine.Platform.Game.IsDedicated = dedicated;
             Network.Configure(userId, userName, dedicated);
             Data = data ?? Path.Combine(Path.GetTempPath(), "setk-engine-" + Environment.UserName, "data-" + Environment.ProcessId);

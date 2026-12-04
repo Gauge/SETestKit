@@ -6,15 +6,15 @@ that builds every block of the mod, and AGENTS.md and CLAUDE.md, which tell AI a
 
 setk init --tests    adds a unit test project (setk how unit tests) to a mod that has a setk.ini
 """
-import os
 import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
-from .common import KIT, NOT_SHIPPED, Context, Fail, inside, mdk_project, read_text, write_text
+from .common import KIT, NOT_SHIPPED, Context, Fail, inside, mdk_projects, read_text, rel_or_abs, write_text
 from .lint import definition_id
 
 SKIP = {'bin', 'obj', 'out', '.git'}
@@ -44,6 +44,10 @@ def blocks(content):
         except ElementTree.ParseError:
             continue  # setk lint reports it
         for el in tree.iter():
+            if (el.get('Enabled') or '').strip().lower() == 'false':
+                continue
+            if (el.findtext('Enabled') or '').strip().lower() == 'false' or (el.findtext('Public') or '').strip().lower() == 'false':
+                continue
             size, ident = el.findtext('CubeSize'), definition_id(el)
             if size and ident and el.findtext('BlockPairName'):
                 found.setdefault(size.strip(), {})[ident[1] or ident[0] + '/'] = True
@@ -80,31 +84,63 @@ namespace %s.Tests
 """
 
 
-def _rel_or_abs(target, start, prefix=''):
-    """Relative POSIX path with prefix, or absolute POSIX path when on another Windows drive."""
-    try:
-        return prefix + Path(os.path.relpath(target, start)).as_posix()
-    except ValueError:
-        return Path(target).resolve().as_posix()
+def _write_local_props(folder):
+    write_text(folder / 'setk.local.props',
+               '<Project>\n  <!-- This machine only (not committed). -->\n  <PropertyGroup>\n    <SetkRoot>%s</SetkRoot>\n  </PropertyGroup>\n</Project>\n'
+               % escape(KIT.as_posix()))
+
+
+def _ignore_local_props(root):
+    ignore = root / '.gitignore'
+    if ignore.is_file():
+        lines = read_text(ignore).splitlines()
+        if not any(line.strip() in ('setk.local.props', 'tests/setk.local.props') for line in lines):
+            text = read_text(ignore)
+            write_text(ignore, text + ('' if text.endswith('\n') or not text else '\n') + 'setk.local.props\n')
 
 
 def add_tests():
     ctx = Context().need_mod()
-    name = re.sub('[^A-Za-z0-9]', '', ctx.cfg('mod', 'name', ctx.root.name))
+    name = re.sub('[^A-Za-z0-9]', '', ctx.cfg('mod', 'name', ctx.root.name)) or 'Mod'
+    if name[0].isdigit():
+        name = 'Mod' + name
     folder = next((p for p in ctx.root.iterdir() if p.is_dir() and p.name.lower() == 'tests'), ctx.root / 'tests')
     there = list(folder.glob('*/*.csproj'))
     if there:
+        # Collaborator cloned a repo with unit tests and needs their local kit path written.
+        props_files = [folder / 'Directory.Build.props'] + [p.parent / 'Directory.Build.props' for p in there]
+        for pf in props_files:
+            if pf.is_file() and 'setk.local.props' in read_text(pf) and not (pf.parent / 'setk.local.props').is_file():
+                _write_local_props(pf.parent)
+                _ignore_local_props(ctx.root)
+                print('wrote %s\nnext: setk test' % (pf.parent / 'setk.local.props'))
+                return 0
         raise Fail('it has unit tests: %s' % there[0])
     template = KIT / 'templates/mod/tests'
-    kit = _rel_or_abs(KIT, folder, '$(MSBuildThisFileDirectory)')
-    if not (folder / 'Directory.Build.props').is_file():
-        write_text(folder / 'Directory.Build.props', read_text(template / 'Directory.Build.props').replace('{{kit_import}}', kit))
-    scripts = _rel_or_abs(ctx.scripts_and_content()[0], ctx.root, '$(SetkModRoot)') + '/**/*.cs'
-    project = read_text(next(template.glob('*/*.csproj'))).replace('$(SetkModRoot)Source/**/*.cs"', scripts + '" Exclude="$(SetkModRoot)**/bin/**;$(SetkModRoot)**/obj/**;$(SetkModRoot)%s/**"' % folder.name)
     tests = folder / (name + '.Tests')
+    props = folder / 'Directory.Build.props'
+    if not props.is_file():
+        write_text(props, read_text(template / 'Directory.Build.props'))
+        _write_local_props(folder)
+    elif 'SETestKit.props' not in read_text(props):
+        write_text(tests / 'Directory.Build.props',
+                   '<Project>\n'
+                   '  <Import Project="$([MSBuild]::GetPathOfFileAbove(\'Directory.Build.props\', \'$(MSBuildThisFileDirectory)../\'))" />\n'
+                   + read_text(template / 'Directory.Build.props').split('<Project>\n', 1)[1])
+        _write_local_props(tests)
+    _ignore_local_props(ctx.root)
+    scripts_rel = rel_or_abs(ctx.scripts_and_content()[0], ctx.root)
+    scripts = '$(SetkModRoot)%s**/*.cs' % ('' if scripts_rel == '.' else scripts_rel + '/')
+    project = read_text(next(template.glob('*/*.csproj'))).replace(
+        '$(SetkModRoot)Source/**/*.cs"',
+        escape(scripts, {'"': '&quot;'}) + '" Exclude="$(SetkModRoot)**/bin/**;$(SetkModRoot)**/obj/**;$(SetkModRoot)%s/**"' % escape(folder.name, {'"': '&quot;'}))
     write_text(tests / (name + '.Tests.csproj'), project)
     write_text(tests / 'FirstTests.cs', FIRST_TEST % name)
     command = 'command = dotnet test %s/%s.Tests' % (folder.name, name)
+    existing = ctx.cfg('tests', 'command')
+    if existing:
+        print('created %s\nsetk.ini already has [tests] command = %s; add dotnet test %s/%s.Tests to it' % (tests / 'FirstTests.cs', existing, folder.name, name))
+        return 0
     ini = re.sub(r'(?m)^;? *command = dotnet test.*$', command, read_text(ctx.config), count=1)
     if command not in ini:
         ini += '\n[tests]\n%s\n' % command
@@ -127,7 +163,11 @@ def main(argv):
     if out.exists() and not force:
         raise Fail('%s exists (--force replaces it)' % out)
 
-    name, project = root.name, mdk_project(root)
+    name, projects = root.name, mdk_projects(root)
+    if len(projects) > 1:
+        dirs = [Path(p).parent.as_posix() for p in projects]
+        raise Fail('%d mods here, each needs its own setk.ini: %s' % (len(projects), ', '.join('setk init "%s"' % d for d in dirs)))
+    project = projects[0] if projects else ''
     mods = [root] if project else plain_mods(root)
     if len(mods) > 1:
         raise Fail('%d mods here, each needs its own setk.ini: %s' % (len(mods), ', '.join('setk init "%s"' % m.relative_to(root).as_posix() for m in mods)))
@@ -175,13 +215,12 @@ def main(argv):
     scenarios = root / tests_folder / 'live/scenarios'
     first = not any(scenarios.rglob('*.txt'))
     if first:
-        content = (root / project).parent / 'Content' if project else content
+        content = inside((root / project).parent, 'Content') if project else content
         write_text(scenarios / 'loads.txt', first_scenario(name, content if content.is_dir() else root))
     notes = [root / 'AGENTS.md', root / 'CLAUDE.md']
     told = not any(f.exists() for f in notes)
     if told:
-        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with SETestKit: run `setk guide` (or `%s guide`).\n'
-                   % (name, _rel_or_abs(KIT / 'setk', root)))
+        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with SETestKit: run `setk guide`.\n' % name)
         write_text(notes[1], '@AGENTS.md\n')
 
     print('wrote %s' % out)

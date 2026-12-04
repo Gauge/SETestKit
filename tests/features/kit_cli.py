@@ -408,7 +408,7 @@ class Publish(unittest.TestCase):
         stdout = io.StringIO()
         with patch.dict(os.environ, {'SETK_CONFIG': str(self.config), 'SETK_BIN64': str(self.bin64),
                                      'SETK_STEAM_API': str(lib), 'SteamAppId': 'original'}), \
-                patch.object(publish, 'KIT', self.root), patch.object(publish, 'steam_libraries', return_value=[]), \
+                patch.object(publish, 'shared_state', return_value=(self.root, True)), patch.object(publish, 'steam_libraries', return_value=[]), \
                 patch.object(publish, 'steam_running', return_value=running) as steam_running, \
                 patch.object(publish.c, 'CDLL', return_value=self.api) as load_library, \
                 patch.object(workshop_posts.Steam, 'read', side_effect=self.web), \
@@ -658,6 +658,155 @@ class Search(unittest.TestCase):
         code, out = setk('search', 'derives', 'IMyDoro')
         self.assertEqual(code, 2, out)
         self.assertIn('Try Sandbox.ModAPI.IMyDoor', out)
+
+
+class Workspaces(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='setk-ws-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def test_new_uses_cwd_refuses_kit_and_keeps_machine_paths_local(self):
+        code, out = setk('new', 'InsideKit', '--no-git', cwd=KIT)
+        self.assertEqual(code, 2, out)
+        self.assertIn('inside SETestKit', out)
+
+        code, out = setk('new', 'My Mod', '--no-git', cwd=self.root)
+        self.assertEqual(code, 0, out)
+        mod = self.root / 'MyMod'
+        self.assertTrue((mod / 'setk.ini').is_file())
+        for rel in ('setk.ini', 'AGENTS.md', 'tests/Directory.Build.props'):
+            self.assertNotIn(KIT.as_posix(), (mod / rel).read_text(encoding='utf-8'))
+        local_props = mod / 'tests/setk.local.props'
+        self.assertTrue(local_props.is_file())
+        self.assertIn('setk.local.props', (mod / '.gitignore').read_text(encoding='utf-8'))
+
+        local_props.unlink()
+        code, out = setk('init', '--tests', cwd=mod)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(local_props.is_file())
+
+    def test_init_multiple_mdk_disabled_blocks_and_existing_tests(self):
+        multi = self.root / 'multi'
+        for sub in ('ModA', 'ModB'):
+            self.write(multi / sub / f'{sub}.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>\n')
+        code, out = setk('init', cwd=multi)
+        self.assertEqual(code, 2, out)
+        self.assertIn('2 mods here', out)
+
+        disabled = self.root / 'disabled'
+        self.write(disabled / 'Data/Blocks.sbc', '''<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <CubeBlocks>
+    <Definition Enabled="false"><Id><TypeId>Thrust</TypeId><SubtypeId>OffAttr</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>A</BlockPairName></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>OffElem</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>B</BlockPairName><Enabled>false</Enabled></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>Hidden</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>C</BlockPairName><Public>false</Public></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>Active</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>D</BlockPairName></Definition>
+  </CubeBlocks>
+</Definitions>\n''')
+        code, out = setk('init', cwd=disabled)
+        self.assertEqual(code, 0, out)
+        loads = (disabled / 'tests/live/scenarios/loads.txt').read_text(encoding='utf-8')
+        self.assertIn('Active', loads)
+        for skipped in ('OffAttr', 'OffElem', 'Hidden'):
+            self.assertNotIn(skipped, loads)
+
+        existing = self.root / '日本語モッド'
+        self.write(existing / 'Data/Scripts/Jp/Core.cs', 'namespace Jp {}\n')
+        self.write(existing / 'Tests/Directory.Build.props', '<Project />\n')
+        self.write(existing / 'tools/validate.py', 'print("ok")\n')
+        code, out = setk('init', cwd=existing)
+        self.assertEqual(code, 0, out)
+        code, out = setk('init', '--tests', cwd=existing)
+        self.assertEqual(code, 0, out)
+        self.assertTrue((existing / 'Tests/Mod.Tests/Mod.Tests.csproj').is_file())
+        self.assertTrue((existing / 'Tests/Mod.Tests/setk.local.props').is_file())
+        self.assertEqual((existing / 'setk.ini').read_text(encoding='utf-8').count('[tests]'), 1)
+
+    def test_lowercase_mdk_rider_files_and_world_xml_escape(self):
+        from setkit import common, world
+        mod = self.root / 'lower-mdk'
+        self.write(mod / 'Lower.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>\n')
+        self.write(mod / 'source/Core.cs', 'namespace Lower {}\n')
+        self.write(mod / 'content/metadata.mod', '<ModMetadata />\n')
+        self.write(mod / 'setk.ini', '[mod]\nname = Lower\nproject = Lower.csproj\n')
+        scripts, content = common.Context(mod).scripts_and_content()
+        self.assertTrue(scripts.is_dir() and scripts.name.lower() == 'source')
+        self.assertTrue(content.is_dir() and content.name.lower() == 'content')
+
+        plain = self.root / 'rider'
+        self.write(plain / 'Data/Scripts/R/Core.cs', 'namespace R {}\n')
+        self.write(plain / 'R.sln.DotSettings', '<x />\n')
+        self.assertNotIn('R.sln.DotSettings', [p.name for p in common.Context(plain).ships()])
+
+        xml = world.with_mods('<Mods />', ['A & B'])
+        self.assertIn('A &amp; B', xml)
+
+    def test_lasting_state_refuses_unwritable_and_restores_legacy_out_live(self):
+        from setkit import common, game as gamemod, live as livemod
+        fake_kit = self.root / 'kit'
+        legacy = fake_kit / 'out' / 'live'
+        roaming = self.root / 'roaming'
+        mods = roaming / 'Mods'
+        profile = roaming / 'Saves' / '76561190000000001'
+        bin64 = self.root / 'Steam/steamapps/common/SpaceEngineers/Bin64'
+        bin64.mkdir(parents=True)
+        mods.mkdir(parents=True)
+
+        class FakeGame(gamemod.Game):
+            defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
+
+        # 1. Unwritable lasting state folder -> shared_state falls back to temp and live refuses to start
+        ro_state = self.root / 'ro-state'
+        ro_state.write_text('blocks mkdir on Windows, Linux, and root', encoding='utf-8')
+        env_key = 'LOCALAPPDATA' if common.WINDOWS else 'XDG_STATE_HOME'
+        with patch.dict(os.environ, {env_key: str(ro_state)}):
+            path, lasting = common.shared_state()
+            self.assertFalse(lasting)
+            self.assertEqual(path.parent, Path(tempfile.gettempdir()))
+            ctx = SimpleNamespace(bin64=str(bin64), mods=str(mods))
+            g = FakeGame(ctx)
+            self.assertFalse(g.lasting)
+            with self.assertRaisesRegex(common.Fail, 'refuses to start'):
+                g.start()
+
+        # 2. Writable lasting state folder adopts and restores backups from old KIT/out/live
+        good_state = self.root / 'good-state'
+        self.write(roaming / 'SpaceEngineers.cfg', '<cfg>low</cfg>\n')
+        self.write(legacy / 'SpaceEngineers.cfg.user', '<cfg>original</cfg>\n')
+        self.write(profile / 'LastSession.sbl', '<Session><GameName>MyModLive</GameName></Session>\n')
+        self.write(legacy / 'LastSession.user.sbl', '<Session><GameName>PlayerSave</GameName></Session>\n')
+        self.write(legacy / 'world', str(profile / 'MyModLive'))
+        stray = mods / 'SETestKitBridge'
+        stray.mkdir()
+        self.write(legacy / 'added', f'{stray}\t\n')
+
+        with patch.dict(os.environ, {env_key: str(good_state)}), patch.object(gamemod, 'KIT', fake_kit):
+            path, lasting = common.shared_state()
+            self.assertTrue(lasting)
+            self.assertEqual(path, good_state / 'setk')
+            ctx = SimpleNamespace(bin64=str(bin64), mods=str(mods))
+            g = FakeGame(ctx)
+            g.kill = lambda: None
+            g.played = lambda: False
+            self.assertTrue((g.state / 'SpaceEngineers.cfg.user').is_file())
+            self.assertFalse((legacy / 'SpaceEngineers.cfg.user').exists())
+
+            run = object.__new__(livemod.Live)
+            run.game, run.mods = g, mods
+            run.world = profile / 'MyModLive'
+            run.last = profile / 'LastSession.sbl'
+            run.kept = g.state / 'LastSession.user.sbl'
+            run.loaded = g.state / 'world'
+            run.added = g.state / 'added'
+            run.stop()
+
+        self.assertEqual((roaming / 'SpaceEngineers.cfg').read_text(encoding='utf-8'), '<cfg>original</cfg>\n')
+        self.assertEqual((profile / 'LastSession.sbl').read_text(encoding='utf-8'), '<Session><GameName>PlayerSave</GameName></Session>\n')
+        self.assertFalse(stray.exists())
 
 
 if __name__ == '__main__':

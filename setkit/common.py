@@ -6,6 +6,7 @@ wins: SETK_BIN64 / SETK_MODS, the mod's mdk.local.ini, the kit's local.ini, then
 """
 import contextlib
 import ctypes
+import hashlib
 import os
 import re
 import shlex
@@ -13,12 +14,63 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 WINDOWS = os.name == 'nt'
 KIT = Path(__file__).resolve().parent.parent
 APP = '244850'
+
+
+def _writable(folder):
+    """Whether this process can actually create files in folder (os.access lies on Windows directories)."""
+    probe = Path(folder) / ('.setk-probe-%d' % os.getpid())
+    try:
+        probe.touch()
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def kit_out():
+    """Where this clone keeps its own builds and caches: KIT/out when writable, else a per-user temp folder."""
+    here = KIT / 'out'
+    if _writable(here if here.is_dir() else KIT):
+        return here
+    tag = (str(os.getuid()) + '-') if not WINDOWS else ''
+    return Path(tempfile.gettempdir()) / ('setk-' + tag + hashlib.sha256(str(KIT).encode()).hexdigest()[:12])
+
+
+def lasting_state():
+    """The user's lasting state folder: XDG_STATE_HOME or ~/.local/state/setk on Linux, %LOCALAPPDATA%/setk on Windows."""
+    if WINDOWS:
+        base = Path(os.environ['LOCALAPPDATA']) if os.environ.get('LOCALAPPDATA') else Path.home() / 'AppData' / 'Local'
+    else:
+        base = Path(os.environ['XDG_STATE_HOME']) if os.environ.get('XDG_STATE_HOME') else Path.home() / '.local' / 'state'
+    return base / 'setk'
+
+
+def shared_state():
+    """(folder, lasting): the user's lasting state folder when writable, else a per-user temp folder."""
+    path = lasting_state()
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        if _writable(path):
+            return path, True
+    except OSError:
+        pass
+    suffix = ('-' + str(os.getuid())) if not WINDOWS else ''
+    return Path(tempfile.gettempdir()) / ('setk-shared' + suffix), False
+
+
+def rel_or_abs(target, start):
+    """POSIX relative path from start to target, falling back to absolute across drives."""
+    try:
+        return Path(os.path.relpath(target, start)).as_posix()
+    except ValueError:
+        return Path(target).as_posix()
 
 
 class Fail(Exception):
@@ -73,7 +125,7 @@ def find_config():
 # --- the game --------------------------------------------------------------------------------------
 
 NOT_SHIPPED = set('bin obj out test tests doc docs tools examples artifacts packages properties node_modules source src license readme .csproj .sln .slnx '
-                  '.user .suo .md .ini .props .targets .sh .bat .ps1 .py .zip .7z .rar .gz .xz .blend .psd'.split())
+                  '.user .suo .dotsettings .md .ini .props .targets .sh .bat .ps1 .py .zip .7z .rar .gz .xz .blend .psd'.split())
 
 def steam_roots():
     roots = []
@@ -94,12 +146,20 @@ def steam_roots():
     return [r for r in roots if r.is_dir()]
 
 
+def mdk_projects(root):
+    """All MDK2 projects at root or one folder down (outside build/test folders), relative to root."""
+    skip = {'bin', 'obj', 'out', '.git', 'test', 'tests'}
+    found = []
+    for f in sorted(Path(root).glob('*.csproj')) + sorted(Path(root).glob('*/*.csproj')):
+        if not skip & {p.lower() for p in f.relative_to(root).parts[:-1]} and 'Mal.Mdk2' in read_text(f):
+            found.append(f.relative_to(root).as_posix())
+    return found
+
+
 def mdk_project(root):
     """The first MDK2 project at root or one folder down, relative to root, or ''."""
-    for f in sorted(Path(root).glob('*.csproj')) + sorted(Path(root).glob('*/*.csproj')):
-        if 'Mal.Mdk2' in read_text(f):
-            return f.relative_to(root).as_posix()
-    return ''
+    found = mdk_projects(root)
+    return found[0] if found else ''
 
 
 def inside(folder, *names):
@@ -152,15 +212,29 @@ def is_relative_to(path, base):
 def detect_mods(bin64):
     """The game's Mods folder: %AppData% on Windows, inside the game's Proton prefix on Linux."""
     if WINDOWS:
-        base = Path(os.environ.get('APPDATA', '')) / 'SpaceEngineers'
-    elif bin64 and len(Path(os.path.abspath(bin64)).parents) > 2:
-        base = (steamapps_of(bin64) / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
+        bases = [Path(os.environ.get('APPDATA', '')) / 'SpaceEngineers']
+    elif bin64:
+        libraries = ([steamapps_of(bin64)] if len(Path(os.path.abspath(bin64)).parents) > 2 else []) + list(steam_libraries())
+        seen, bases = set(), []
+        for apps in libraries:
+            key = str(apps.resolve()) if apps.exists() else str(apps)
+            if key not in seen:
+                seen.add(key)
+                bases.append(apps / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
     else:
         return ''
-    if not base.is_dir():
-        return ''
-    (base / 'Mods').mkdir(exist_ok=True)    # the game makes it with the first local mod
-    return str(base / 'Mods')
+    for base in bases:
+        if not base.is_dir():
+            continue
+        mods = base / 'Mods'
+        if mods.is_dir():
+            return str(mods)
+        try:
+            mods.mkdir(exist_ok=True)    # the game makes it with the first local mod
+            return str(mods)
+        except OSError:
+            continue
+    return ''
 
 
 class Context:
@@ -178,7 +252,7 @@ class Context:
             self.config = find_config()
             self.root = self.config.parent if self.config else None
         self.ini = read_ini(self.config)
-        self.state = (self.root / 'out' / 'setk') if self.root else (KIT / 'out')
+        self.state = (self.root / 'out' / 'setk') if self.root else kit_out()
         self.bin64 = os.environ.get('SETK_BIN64') or self._machine('binarypath') or detect_game()
         self.mods = os.environ.get('SETK_MODS') or self._machine('output')
         if not self.mods and detect_output:
@@ -229,8 +303,9 @@ class Context:
         project = project if project is not None else self.cfg('mod', 'project')
         if project:
             folder = self.path(project).parent
-            source = folder / 'Source' if (folder / 'Source').is_dir() else folder
-            return self.cfg_path('mod', 'scripts') or source, self.cfg_path('mod', 'content') or folder / 'Content'
+            src = inside(folder, 'Source')
+            source = src if src.is_dir() else folder
+            return self.cfg_path('mod', 'scripts') or source, self.cfg_path('mod', 'content') or inside(folder, 'Content')
         content = self.cfg_path('mod', 'content', '.')
         return self.cfg_path('mod', 'scripts') or inside(content, 'Data', 'Scripts'), content
 
@@ -268,8 +343,12 @@ def heavy(cmd, cwd=None, env=None, shell=False):
         cmd = ' '.join(prefix + (['sh', '-c', shlex.quote(cmd)] if prefix else [cmd]))
     else:
         cmd = prefix + [str(c) for c in cmd]
+    run_env = dict(os.environ, **(env or {}))
+    run_env['DOTNET_CLI_UI_LANGUAGE'] = 'en'
+    if not os.access(KIT / 'testing', os.W_OK):
+        run_env.setdefault('_SETK_ARTIFACTS', str(kit_out() / 'artifacts'))
     try:
-        p = subprocess.run(cmd, cwd=cwd and str(cwd), env=dict(os.environ, **(env or {})), shell=shell, creationflags=flags,
+        p = subprocess.run(cmd, cwd=cwd and str(cwd), env=run_env, shell=shell, creationflags=flags,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except FileNotFoundError as e:
         return 127, 'not found: %s' % e
@@ -303,14 +382,14 @@ def git_bash():
     raise Fail('this command needs bash: install Git for Windows')
 
 
-def run_configured(command, cwd):
+def run_configured(command, cwd, env=None):
     """A command line from setk.ini, the same on every system: python is this Python, bash is bash."""
     first, _, rest = command.partition(' ')
     if first in ('python', 'python3', 'py'):
         command = ('call "%s" %s' if WINDOWS else '"%s" %s') % (sys.executable, rest)
     elif first == 'bash' and WINDOWS:
         command = 'call "%s" %s' % (git_bash(), rest)
-    return heavy(command, cwd, shell=True)
+    return heavy(command, cwd, env, shell=True)
 
 
 # --- folders and links -------------------------------------------------------------------------------

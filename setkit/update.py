@@ -21,11 +21,11 @@ import sys
 from pathlib import Path
 
 from .builds import Build
-from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, read_text, remove, steamapps_of, write_text
+from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, kit_out, read_text, remove, steamapps_of, write_text
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
-HOME = KIT / 'out' / 'game'
+HOME = kit_out() / 'game'
 FITTED = HOME / 'fitted'    # the code of the last game that all scenarios passed on: to build and compare with, never to run
 
 
@@ -166,7 +166,7 @@ def check(bin64):
             else 'on the installed game the engine fails %d of its own %d scenarios: %s' % (len(failed), total, ', '.join(failed[:12])) if failed
             else 'the engine does without what is gone in the installed game')
     keep(bin64, use, runs=bool(total), note='%s. To repair it: setk update help, %s' % (said, report))
-    for file in (KIT / 'out' / 'sim').glob('features-*/output.txt'):
+    for file in (kit_out() / 'sim').glob('features-*/output.txt'):
         out = '\n'.join(re.findall('^SETestKit: .*', read_text(file), re.M)) + '\n\n' + out
     changed = build(bin64 if use == 'new' else FITTED / 'Bin64').run('--changes', FITTED / 'Bin64', bin64)[1] if FITTED.is_dir() else ''
     write_text(report, '\n\n'.join(part.strip() for part in (said, read_text(report), changed and 'what the game changed of what the engine uses:\n' + changed, out) if part.strip()) + '\n')

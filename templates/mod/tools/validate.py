@@ -14,7 +14,8 @@ WINDOWS = os.name == 'nt'
 def run(*cmd, quiet=False):
     """quiet: what it prints is kept back, up to the first failure; a pass prints its last line."""
     prefix = [] if WINDOWS else ['nice', '-n', '10']
-    done = subprocess.run(prefix + list(cmd), creationflags=0x4000 if WINDOWS else 0,  # BELOW_NORMAL
+    env = dict(os.environ, DOTNET_CLI_UI_LANGUAGE='en')
+    done = subprocess.run(prefix + list(cmd), env=env, creationflags=0x4000 if WINDOWS else 0,  # BELOW_NORMAL
                           **(dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace') if quiet else {}))
     if quiet:
         out = done.stdout.strip()

@@ -7,6 +7,7 @@ source world lacks them), and copies extra files in, such as a mod's config unde
 import os
 import re
 import shutil
+from xml.sax.saxutils import escape
 
 from .common import write_text
 
@@ -25,14 +26,15 @@ def read(path):
 def setting(text, key, value):
     """Sets <key> in the session settings, adding it to <Settings> when the source world lacks it."""
     pattern = re.compile(r'<%s>[^<]*</%s>|<%s\s*/>' % (key, key, key))
-    tag = '<%s>%s</%s>' % (key, value, key)
+    tag = '<%s>%s</%s>' % (key, escape(str(value)), key)
     if pattern.search(text):
         return pattern.sub(lambda m: tag, text, count=1)
     return re.sub(r'<Settings\b[^>]*(?<!/)>', lambda m: m.group() + '\n    ' + tag, text, count=1)
 
 
 def with_mods(text, mods):
-    items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n' % (m, m) for m in mods)
+    items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n'
+                    % (escape(m, {'"': '&quot;'}), escape(m)) for m in mods)
     return re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
 
 

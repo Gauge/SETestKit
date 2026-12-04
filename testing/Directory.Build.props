@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(_SETK_ARTIFACTS)' != ''">
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(_SETK_ARTIFACTS)</ArtifactsPath>
+  </PropertyGroup>
+</Project>

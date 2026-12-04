@@ -115,7 +115,11 @@ def main(argv):
     added += [KIT / 'bridge' / 'ModCommands.cs'] if added else []
 
     if project:
-        check.report(project + ' (MDK2)', *dotnet_build(ctx.path(project), '-p:MdkBuildConfiguration=NoPackage', cwd=ctx.root))
+        proj_path = ctx.path(project)
+        code, out = dotnet_build(proj_path, '-p:MdkBuildConfiguration=NoPackage', cwd=ctx.root)
+        if code and ('SpaceEngineersFinder' in out or 'Unable to determine the location of Space Engineers' in out):
+            out += '\n  error MDK: MDK2 needs %s with [mdk]\\nbinarypath=%s' % (proj_path.parent / 'mdk.local.ini', ctx.bin64)
+        check.report(project + ' (MDK2)', code, out)
         if added:
             check.generated('mod-with-tests', [p for p in scripts.rglob('*.cs') if not any(part[0] == '.' or part in NOT_PACKED for part in p.relative_to(scripts).parts)] + added)
     else:

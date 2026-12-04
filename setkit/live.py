@@ -218,10 +218,13 @@ class Live:
             remove(dest)
             if self.project:
                 # As an environment variable MSBuild reads as a property: a Mods path with spaces survives.
-                code, out = dotnet_build(self.ctx.path(self.project), env={'MdkArguments': '-output "%s"' % self.mods})
+                proj_path = self.ctx.path(self.project)
+                code, out = dotnet_build(proj_path, cwd=self.ctx.root, env={'MdkArguments': '-output "%s"' % self.mods})
                 if code or not (dest / 'Data').is_dir():
-                    raise Fail("the MDK2 build did not pack %s (is the project named '%s'?)\n%s" % (
-                        dest, self.folder, '\n'.join(build_errors(out, self.ctx.root)[:20]) or out[-2000:]))
+                    hint = ('\nMDK2 needs %s with:\n  [mdk]\n  binarypath=%s' % (proj_path.parent / 'mdk.local.ini', self.ctx.bin64)
+                            if 'SpaceEngineersFinder' in out or 'Unable to determine the location of Space Engineers' in out else '')
+                    raise Fail("the MDK2 build did not pack %s (is the project named '%s'?)\n%s%s" % (
+                        dest, self.folder, '\n'.join(build_errors(out, self.ctx.root)[:20]) or out[-2000:], hint))
             else:
                 dest.mkdir(parents=True)
                 for source in self.ctx.ships():
@@ -501,6 +504,7 @@ class Live:
             print('Steam is not running: no skins, DLC or achievements')
 
     def boot(self):
+        self.game.require_lasting_state()
         begun = time.time()
         try:
             self.link_dependencies()

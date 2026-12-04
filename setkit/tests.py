@@ -9,6 +9,7 @@ else what failed. Exit 1 when anything did.
 """
 import contextlib
 import io
+import os
 import re
 import sys
 
@@ -21,8 +22,8 @@ CHATTER = re.compile(r'.*: warning [A-Z]+\d+: |\s*($|Determining projects|All pr
 SHOWN = 60
 
 
-def run(cmd, cwd):
-    code, output = run_configured(cmd, cwd)
+def run(cmd, cwd, env=None):
+    code, output = run_configured(cmd, cwd, env)
     if code in (126, 127, 9009):  # the shell could not run it: not a verdict on the tests
         raise Fail('could not run: %s\n%s' % (cmd, output.strip()))
     return code, output
@@ -60,7 +61,10 @@ def static(ctx):
 
 
 def unit(ctx, arguments):
-    code, output = run(' '.join([ctx.cfg('tests', 'command')] + arguments), ctx.root)
+    env = {'SETK_HOME': str(KIT)}
+    if ctx.bin64 and not os.environ.get('SETK_BIN64'):
+        env['SETK_BIN64'] = ctx.bin64
+    code, output = run(' '.join([ctx.cfg('tests', 'command')] + arguments), ctx.root, env)
     log = ctx.state / 'test.log'
     write_text(log, output)
     lines = list(dict.fromkeys(line.rstrip() for line in output.splitlines() if not CHATTER.match(line)))

@@ -34,7 +34,9 @@ namespace SETestKit.Testing
         /// <summary>
         /// What ships at the mod's root: Content/ in an MDK2 project, the repository itself in a plain mod.
         /// </summary>
-        public static string ContentRoot => Directory.Exists(Mod("Content")) ? Mod("Content") : ModRoot;
+        public static string ContentRoot =>
+            Directory.Exists(Mod("Content")) ? Mod("Content")
+            : Directory.EnumerateDirectories(ModRoot).FirstOrDefault(d => string.Equals(Path.GetFileName(d), "Content", StringComparison.OrdinalIgnoreCase)) ?? ModRoot;
         public static string Content(params string[] parts) => Path.Combine(new[] { ContentRoot }.Concat(parts).ToArray());
 
         /// <summary>

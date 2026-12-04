@@ -3,7 +3,7 @@ import contextlib
 import os
 import subprocess
 
-from .common import KIT, WINDOWS, Fail, alone, niceness, remove, write_text
+from .common import WINDOWS, Fail, alone, kit_out, niceness, remove, write_text
 
 if WINDOWS:
     from .game_windows import started
@@ -13,7 +13,7 @@ else:
 
 class Build:
     def __init__(self, name, dll, stamp, make):
-        self.home = KIT / 'out' / 'builds' / name
+        self.home = kit_out() / 'builds' / name
         self.output = self.home / 'versions' / stamp
         self.program = self.output / dll
         self.make = make

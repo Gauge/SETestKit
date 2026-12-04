@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -61,7 +62,7 @@ namespace SETestKit.Testing
             get
             {
                 double minutes;
-                return TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), out minutes) ? minutes : 10);
+                return TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("SIM_IDLE"), NumberStyles.Float, CultureInfo.InvariantCulture, out minutes) ? minutes : 10);
             }
         }
 

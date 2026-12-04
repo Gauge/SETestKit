@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import control, update, world
-from .common import KIT, WINDOWS, Context, Fail, _lock, alone, link_folder, niceness, read_text, remove, replace_file, steamapps_of, write_text
+from .common import WINDOWS, Context, Fail, _lock, alone, kit_out, link_folder, niceness, read_text, remove, replace_file, steamapps_of, write_text
 from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
 
@@ -33,7 +33,7 @@ class Engine(Game):
     def __init__(self, ctx, player=''):
         self.ctx, self.bin64 = ctx, Path(ctx.bin64)
         self.library = steamapps_of(ctx.bin64)
-        home = KIT / 'out' / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
+        home = kit_out() / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
         self.mods = home / 'Mods'
         self.mods.mkdir(parents=True, exist_ok=True)
         self.roaming = self.state = home / 'players' / player if player else home

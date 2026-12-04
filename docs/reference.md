@@ -64,7 +64,7 @@ It is a session component: for code that runs every tick use MyUpdateOrder.After
 
 ## unit tests | offline tests, xunit, test project, SETestKit.props
 For calculations, rules and many cases at once. Whatever needs blocks, players, physics or the terminal: a scenario, which runs the real thing.
-setk init --tests makes a project for them (setk new has one). Its tests/Directory.Build.props imports the kit's testing/SETestKit.props: the real game assemblies on .NET 9, and SETestKit.Testing. Link the mod's code, never copy it:
+setk init --tests makes a project for them (setk new has one). Its tests/Directory.Build.props imports the kit's testing/SETestKit.props via the gitignored tests/setk.local.props (or SETK_HOME): the real game assemblies on .NET 9, and SETestKit.Testing. Link the mod's code, never copy it:
     <Compile Include="$(SetkModRoot)Source/**/*.cs" LinkBase="Mod" />
     [assembly: CollectionBehavior(DisableTestParallelization = true)]      needed with FakeGame
 A public method that lost its [Fact] is a build error. Keep rules free of game calls where you can.
