@@ -27,7 +27,7 @@ At the mod's root, paths relative to it. setk init writes one, guessing from the
              copy = Data Models metadata.mod      ...only these (default: all but a developer's own files)
              content = src/MyMod                  where its Data folder is, when not beside setk.ini
              scripts = Code                       where its .cs files are, when not in Source or Data/Scripts
-             workshop = 1234567890                the published id: for upgrade, LT_MOD=workshop and workshop comments
+             workshop = 1234567890                the published id for upgrade, LT_MOD=workshop, workshop comments and publish
              load = none                          what to load: local (default), workshop or none (LT_MOD wins)
              keep = no                            takes the mod out of the Mods folder again when the game stops
     [log]    mine = regex                         the mod's own log lines (setk live log)

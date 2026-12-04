@@ -11,7 +11,7 @@ from .common import KIT, read_text
 
 FEATURES, REFERENCE = KIT / 'docs/features.txt', KIT / 'docs/reference.md'
 SCENARIOS = KIT / 'tests/features'
-COMMANDS = 'check lint mutate new init sim live decompile search workshop doctor update version'.split()
+COMMANDS = 'check lint mutate new init sim live decompile search workshop publish doctor update version'.split()
 SHOWN = 3
 
 

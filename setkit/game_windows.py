@@ -12,6 +12,7 @@ import subprocess
 import time
 import zlib
 from contextlib import contextmanager
+from pathlib import Path
 from ctypes import wintypes as w
 
 from . import png
@@ -133,6 +134,14 @@ def key_code(name):
     return code & 0xFF
 
 
+def steam_running():
+    return 'steam.exe' in processes().values()
+
+
+def steam_api_paths(bin64, libraries):
+    yield Path(bin64) / 'steam_api64.dll'
+
+
 class WindowsGame(Game):
     defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
     GAMES = ('spaceengineers.exe', 'legacy.exe')
@@ -162,7 +171,7 @@ class WindowsGame(Game):
         return self._pid() is None and 'spaceengineers.exe' in processes().values()
 
     def steam_running(self):
-        return 'steam.exe' in processes().values()
+        return steam_running()
 
     # --- start and stop ---
 

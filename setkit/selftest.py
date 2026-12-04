@@ -470,7 +470,8 @@ def main(argv):
     test_mods_folder(work)
     test_knowledge()
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
-                        ('Workshop', 'Workshop comments and discussions read public pages and report failures')):
+                        ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
+                        ('Publish', 'publish previews and verifies updates with stand-in Steam answers')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)
     if '--quick' not in argv:

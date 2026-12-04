@@ -8,6 +8,7 @@ usage: setk <command> [args]        new here? setk guide
     check                      compile the mod's scripts against the game and its script whitelist
     lint                       check the mod's definitions and models: XML, ids, assets, LODs, script descriptors
     test [name ...]            all that can be checked without the game: lint, check, unit tests, scenarios
+    publish                    compare the last commit with the live Steam Workshop version
     sim <cmd>                  the game's engine without the game: up down reload test errors log
     live <cmd>                 the real game: up down reload test errors log shot say
     do "<commands>"            build, change and check things in a running world (sim, or live when it is up)
@@ -34,7 +35,7 @@ import traceback
 
 from .common import Fail
 
-COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'selftest',
+COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'publish', 'selftest',
                                      'guide', 'how', 'mdk', 'version', 'search')}
 COMMANDS['test'] = ('tests', 'main')
 COMMANDS['do'] = ('control', 'main')

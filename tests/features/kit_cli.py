@@ -1,8 +1,10 @@
 """Offline CLI scenarios for the kit itself."""
+import ctypes
 import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -10,12 +12,13 @@ import unittest
 import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 KIT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT))
-from setkit import workshop, workshop_posts
+from setkit import publish, workshop, workshop_posts
 
 
 def setk(*args):
@@ -218,6 +221,206 @@ class Workshop(unittest.TestCase):
         self.assertEqual((status, errors, len(requests)), (0, '', 1))
         self.assertIn('Sample\ntags: mod\n', out)
         self.assertTrue(out.endswith('Description\n'))
+
+
+class Publish(unittest.TestCase):
+    owner = 76561197960265851
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.repo = self.root / 'My Mod'
+        self.repo.mkdir()
+        self.apps = self.root / 'steamapps'
+        self.bin64 = self.apps / 'common/SpaceEngineers/Bin64'
+        self.bin64.mkdir(parents=True)
+        (self.bin64 / 'VRage.Game.dll').touch()
+        self.live = self.apps / 'workshop/content/244850/100'
+        self.live.mkdir(parents=True)
+        self.write(self.apps / 'workshop/appworkshop_244850.acf',
+                   '"AppWorkshop"\n{\n\t"WorkshopItemsInstalled"\n\t{\n'
+                   '\t\t"100" { "timeupdated" "30" }\n\t}\n'
+                   '\t"WorkshopItemDetails" { "100" { "timeupdated" "31" } }\n}\n')
+        self.write(self.live / 'Data/mod.sbc', 'old')
+        self.write(self.live / 'Data/remove.sbc', 'remove')
+        self.write(self.live / 'metadata.mod', 'live metadata')
+        self.config = self.repo / 'setk.ini'
+        self.write(self.config, '[mod]\nworkshop = 100\ncopy = Data metadata.mod tests setk.ini\n')
+        self.write(self.repo / 'Data/mod.sbc', 'committed')
+        self.write(self.repo / 'Data/tests/run.cs', 'developer test')
+        self.write(self.repo / 'tests/example.txt', 'developer test')
+        self.write(self.repo / 'Data/modinfo.sbmi', 'publisher information')
+        self.git('init', '-q', '-b', 'stable')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.git('config', 'init.defaultBranch', 'stable')
+        self.commit('First release')
+        self.note = None
+        self.payload = None
+        self.web_versions = [30]
+        self.web_reads = []
+        self.api = SimpleNamespace(**{'SteamAPI_' + name: Mock(side_effect=behavior) for name, behavior in {
+            'InitSafe': lambda: True,
+            'Shutdown': lambda: None,
+            'SteamUser_v021': lambda: 1,
+            'SteamUGC_v016': lambda: 2,
+            'SteamUtils_v010': lambda: 3,
+            'ISteamUser_GetSteamID': lambda user: self.owner,
+            'ISteamUser_BLoggedOn': lambda user: True,
+            'ISteamUGC_StartItemUpdate': lambda ugc, app, item: 4,
+            'ISteamUGC_SetItemContent': self.content,
+            'ISteamUGC_SubmitItemUpdate': self.submit,
+            'ISteamUtils_IsAPICallCompleted': lambda *a: True,
+            'ISteamUtils_GetAPICallResult': self.result,
+        }.items()})
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+
+    def git(self, *args):
+        return publish.git(self.repo, *args)
+
+    def commit(self, message):
+        self.git('add', '.')
+        self.git('-c', 'commit.gpgsign=false', 'commit', '-qm', message)
+
+    def content(self, ugc, update, path):
+        folder = Path(path.decode())
+        self.assertTrue(folder.is_absolute())
+        self.payload = {p.relative_to(folder).as_posix(): p.read_text()
+                        for p in folder.rglob('*') if p.is_file()}
+        return True
+
+    def submit(self, ugc, update, note):
+        self.note = note
+        return 5
+
+    def result(self, utils, call, out, size, callback, failed):
+        self.assertEqual((utils, call, size, callback), (3, 5, 16, 3404))
+        ctypes.memmove(out, struct.pack('<i?3xQ', 1, False, 100), size)
+        return True
+
+    def web(self, url, what, data):
+        self.assertEqual((url, data), (workshop_posts.API, {'itemcount': 1, 'publishedfileids[0]': '100'}))
+        self.web_reads.append(url)
+        version = self.web_versions.pop(0) if len(self.web_versions) > 1 else self.web_versions[0]
+        return json.dumps({'response': {'publishedfiledetails': [{
+            'result': 1, 'publishedfileid': '100', 'consumer_app_id': 244850,
+            'creator': str(self.owner), 'time_updated': version,
+        }]}})
+
+    def run_publish(self, *args, running=True):
+        lib = self.root / 'steam-api'
+        lib.touch()
+        stdout = io.StringIO()
+        with patch.dict(os.environ, {'SETK_CONFIG': str(self.config), 'SETK_BIN64': str(self.bin64),
+                                     'SETK_STEAM_API': str(lib), 'SteamAppId': 'original'}), \
+                patch.object(publish, 'KIT', self.root), patch.object(publish, 'steam_libraries', return_value=[]), \
+                patch.object(publish, 'steam_running', return_value=running), \
+                patch.object(publish.c, 'CDLL', return_value=self.api), \
+                patch.object(workshop_posts.Steam, 'read', side_effect=self.web), \
+                patch.object(publish.time, 'sleep'), redirect_stdout(stdout):
+            try:
+                self.assertEqual(publish.main(list(args)), 0)
+            finally:
+                self.assertEqual(os.environ['SteamAppId'], 'original')
+        return stdout.getvalue()
+
+    def test_preview_uses_committed_config_and_bounds_output(self):
+        for index in range(260):
+            self.write(self.repo / f'Data/{index}.sbc', 'new')
+        self.commit('Many files')
+        self.write(self.config, '[mod]\nworkshop = 101\n')
+        self.write(self.repo / 'Data/mod.sbc', 'dirty')
+        out = self.run_publish('--change-note', 'preview')
+        self.assertIn(self.git('rev-parse', '--short', 'HEAD') + ' Many files', out)
+        self.assertIn('uncommitted changes are excluded', out)
+        self.assertIn('added 260:', out)
+        self.assertIn('warning: removed 1: Data/remove.sbc', out)
+        self.assertIn('changed 1: Data/mod.sbc', out)
+        self.assertLess(len(out), 500)
+        self.api.SteamAPI_ISteamUGC_StartItemUpdate.assert_not_called()
+        self.api.SteamAPI_ISteamUGC_SubmitItemUpdate.assert_not_called()
+
+    def test_approved_update_keeps_fallback_and_verifies_new_version(self):
+        self.write(self.repo / 'Data/mod.sbc', 'uncommitted')
+        self.web_versions = [30, 30, 30, 31]
+        out = self.run_publish('--owner-approved-release', '--change-note', 'Fix naïve lookup')
+        self.assertEqual(self.note, 'Fix naïve lookup'.encode())
+        self.assertEqual(self.payload, {'Data/mod.sbc': 'committed', 'metadata.mod': 'live metadata'})
+        self.api.SteamAPI_ISteamUGC_StartItemUpdate.assert_called_once_with(2, 244850, 100)
+        self.api.SteamAPI_Shutdown.assert_called_once_with()
+        self.assertEqual(len(self.web_reads), 4)
+        self.assertEqual(out.count('Steam confirms Workshop 100 updated'), 1)
+
+    def test_mdk_uses_release_settings_and_keeps_built_metadata(self):
+        self.write(self.config, '[mod]\nworkshop = 100\nproject = Source/Mod.csproj\n')
+        self.write(self.repo / 'Source/Mod.csproj', 'sample')
+        self.commit('MDK project')
+        self.web_versions = [30, 30, 31]
+        self.api.SteamAPI_InitFlat = Mock(return_value=0)
+
+        def dotnet(project, *args, cwd, env):
+            self.assertNotEqual(project, self.repo / 'Source/Mod.csproj')
+            self.assertEqual(args, ('-c', 'Release'))
+            self.assertEqual(cwd, project.parent)
+            ini = (cwd / 'mdk.local.ini').read_text()
+            self.assertIn(f'binarypath={self.bin64}', ini)
+            out = Path(env['MdkArguments'].removeprefix('-output "').removesuffix('"')) / 'Mod'
+            self.write(out / 'Data/mod.sbc', 'packed')
+            self.write(out / 'Data/tests/run.cs', 'developer test')
+            self.write(out / 'Data/.git/config', 'developer settings')
+            self.write(out / 'metadata.mod', 'built metadata')
+            return 0, ''
+
+        with patch.object(publish, 'dotnet_build', side_effect=dotnet):
+            self.run_publish('--owner-approved-release')
+        self.assertEqual(self.payload, {'Data/mod.sbc': 'packed', 'metadata.mod': 'built metadata'})
+        self.api.SteamAPI_InitSafe.assert_not_called()
+        self.assertIsNone(self.note)
+        self.assertFalse((self.repo / 'Source/mdk.local.ini').exists())
+
+    def test_refuses_unsafe_or_unverifiable_updates(self):
+        self.git('switch', '-qc', 'feature')
+        with self.assertRaisesRegex(publish.Fail, 'default branch stable; found feature'):
+            self.run_publish('--owner-approved-release')
+        self.git('switch', '-q', 'stable')
+        with self.assertRaisesRegex(publish.Fail, 'Steam is not running'):
+            self.run_publish('--owner-approved-release', running=False)
+        self.web_versions = [31]
+        with self.assertRaisesRegex(publish.Fail, 'no current live copy'):
+            self.run_publish('--owner-approved-release')
+        self.web_versions = [30]
+        self.api.SteamAPI_ISteamUser_GetSteamID.side_effect = lambda user: self.owner + 1
+        with self.assertRaisesRegex(publish.Fail, 'does not own'):
+            self.run_publish('--owner-approved-release')
+        self.api.SteamAPI_ISteamUser_GetSteamID.side_effect = lambda user: self.owner
+        self.web_versions = [30, 31]
+        with self.assertRaisesRegex(publish.Fail, 'live Workshop version changed'):
+            self.run_publish('--owner-approved-release')
+        self.write(self.config, '[mod]\n')
+        self.commit('No id')
+        with self.assertRaisesRegex(publish.Fail, 'no Workshop id'):
+            self.run_publish('--owner-approved-release')
+        self.api.SteamAPI_ISteamUGC_StartItemUpdate.assert_not_called()
+        self.api.SteamAPI_ISteamUGC_SubmitItemUpdate.assert_not_called()
+
+    def test_accepted_update_with_old_web_version_is_unverified(self):
+        with self.assertRaisesRegex(publish.Fail, 'accepted Workshop 100, but its new version is unverified'):
+            self.run_publish('--owner-approved-release')
+        self.api.SteamAPI_ISteamUGC_SubmitItemUpdate.assert_called_once()
+
+    def test_help_names_owner_approval(self):
+        for args in (('publish', 'help'), ('how', 'publish'), ('guide',)):
+            code, out = setk(*args)
+            self.assertEqual(code, 0, out)
+            self.assertIn('--owner-approved-release', out)
+            self.assertIn('owner approved this very release', out)
+            self.assertIn('at once', out)
+        code, _ = setk('publish', '--owner-approved')
+        self.assertEqual(code, 2)
 
 
 class Search(unittest.TestCase):

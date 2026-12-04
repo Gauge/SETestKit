@@ -110,17 +110,27 @@ def inside(folder, *names):
     return folder
 
 
-def detect_game():
-    """Bin64 from Steam's own list of libraries, or ''."""
+def steam_libraries():
+    """Steam's steamapps folders, in client order."""
+    seen = set()
     for root in steam_roots():
         libraries = [root]
         vdf = root / 'steamapps' / 'libraryfolders.vdf'
         if vdf.is_file():
             libraries += [Path(p.replace('\\\\', '\\')) for p in re.findall(r'"path"\s+"([^"]+)"', read_text(vdf))]
         for lib in libraries:
-            exe = lib / 'steamapps' / 'common' / 'SpaceEngineers' / 'Bin64' / 'SpaceEngineers.exe'
-            if exe.is_file():
-                return str(exe.parent)
+            apps = (lib / 'steamapps').resolve()
+            if apps not in seen:
+                seen.add(apps)
+                yield apps
+
+
+def detect_game():
+    """Bin64 from Steam's own list of libraries, or ''."""
+    for apps in steam_libraries():
+        exe = apps / 'common' / 'SpaceEngineers' / 'Bin64' / 'SpaceEngineers.exe'
+        if exe.is_file():
+            return str(exe.parent)
     return ''
 
 
@@ -141,9 +151,12 @@ def detect_mods(bin64):
 class Context:
     """Where everything is, for one command."""
 
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, config=None, detect_output=True):
         """The mod in folder root (with or without a setk.ini), or the one the working directory is in."""
-        if root:
+        if config is not None:
+            self.config = Path(config).resolve()
+            self.root = self.config.parent
+        elif root:
             self.root = Path(root).resolve()
             self.config = self.root / 'setk.ini' if (self.root / 'setk.ini').is_file() else None
         else:
@@ -152,7 +165,9 @@ class Context:
         self.ini = read_ini(self.config)
         self.state = (self.root / 'out' / 'setk') if self.root else (KIT / 'out')
         self.bin64 = os.environ.get('SETK_BIN64') or self._machine('binarypath') or detect_game()
-        self.mods = os.environ.get('SETK_MODS') or self._machine('output') or detect_mods(self.bin64)
+        self.mods = os.environ.get('SETK_MODS') or self._machine('output')
+        if not self.mods and detect_output:
+            self.mods = detect_mods(self.bin64)
 
     def _machine(self, key):
         for path in ([self.root / 'mdk.local.ini'] if self.root else []) + [KIT / 'local.ini']:

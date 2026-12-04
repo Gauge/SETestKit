@@ -10,7 +10,7 @@ It tests Space Engineers mods, anyone's. To use it on a mod, stop reading: `./se
 4. Wait in the game, not outside it.
 5. Leave no trace: test code never stays in the Mods folder (mods are published from there), the player's saves, settings and last session stay as they were. `Live.note` and `Live.put` remember what to take out.
 6. Every command and value has a scenario in `tests/features`, every feature a line in `docs/features.txt`, every setting and variable a text. `setk selftest` fails otherwise.
-7. Multiplayer is synthetic only: joined players in the engine, or `FakeNetwork`. No real server, no uploads, no way around the game's checks.
+7. Multiplayer is synthetic only: joined players in the engine, or `FakeNetwork`. No real server, no way around the game's checks. `setk publish` uploads only releases the mod's owner approved. Tests never upload.
 8. Runs on Linux and Windows. Per-system code lives in `game_linux.py` and `game_windows.py` only. Python standard library only.
 9. No mod, player or machine is special: nothing may need the author's own mods, saves or folders. Plain mods and MDK2 projects work alike.
 10. Builds run at low priority on one node (`heavy`), and the game at the lowest settings: the machine is often busy.

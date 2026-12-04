@@ -9,6 +9,8 @@
 4. TEST       setk test                             lint, whitelist, unit tests, all scenarios: run it after every change
               setk test <name>                      one scenario
 5. THE GAME   only for how things look: setk how live
+6. RELEASE    setk publish previews the committed mod. Players get the update at once with --owner-approved-release.
+              An AI passes that flag only after the mod's owner approved this very release. See setk publish help.
 
 FIND OUT      setk how <feature>           how to test it: battery, turret, lcd, storage, multiplayer, performance, ...
               setk do help <word>          the commands and values that match; without a word, how commands are written

@@ -40,6 +40,20 @@ def processes():
                 yield int(d), line
 
 
+def steam_running():
+    return any(re.match(r'(\S*/)?steam( |$)', line) for _, line in processes())
+
+
+def steam_api_paths(bin64, libraries):
+    for root in steam_roots():
+        yield root / 'linux64' / 'libsteam_api.so'
+        yield root / 'steamrt64' / 'libsteam_api.so'
+    for apps in libraries:
+        for pattern in ('*/libsteam_api.so', '*/*/libsteam_api.so', '*/*/*/libsteam_api.so',
+                        '*/*/Plugins/*/libsteam_api.so'):
+            yield from sorted((apps / 'common').glob(pattern))
+
+
 class LinuxGame(Game):
     defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
 
@@ -66,7 +80,7 @@ class LinuxGame(Game):
         return not self._gamescope() and bool(self._pids(lambda line: GAME.match(line) or 'AppId=' + APP in line))
 
     def steam_running(self):
-        return any(re.match(r'(\S*/)?(steam|steamwebhelper)( |$)', line) for _, line in processes())
+        return steam_running()
 
     # --- Proton ---
 
