@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .builds import Build
@@ -82,10 +83,19 @@ def program(bin64, use):
     return adapt(bin64) if use == 'adapted' else build(bin64)
 
 
+def stage(bin64, text):
+    """Records the current check phase so a waiting caller can show progress."""
+    if text:
+        write_text(found(bin64, '.stage'), text + '\n')
+    else:
+        remove(found(bin64, '.stage'))
+
+
 def first(bin64):
     """Builds the engine for a game not seen before, or adapts it. Writes why it did not build."""
     report, use = found(bin64, '.txt'), 'new'
     write_text(report, '')
+    stage(bin64, 'building engine...')
     try:
         build(bin64).ensure()
     except Fail as e:
@@ -93,6 +103,7 @@ def first(bin64):
             raise
         write_text(report, str(e) + '\n')
         use = 'adapted'
+        stage(bin64, 'adapting engine to the new game...')
         adapt(bin64).ensure()
     keep(bin64, use)
 
@@ -103,11 +114,21 @@ def settle(ctx):
     if not state(bin64):
         with alone(HOME / 'first', 'trying the engine on a new game'):
             if not state(bin64):
+                print('building engine...', flush=True)
                 first(bin64)
+                stage(bin64, '')
     if 'note' not in state(bin64) and ctx.root != FEATURES:     # those are the check
         print('the game is new here: checking the engine on it, once. This takes minutes and goes on if you stop waiting.', flush=True)
         detached = {'creationflags': 0x00000208} if WINDOWS else {'start_new_session': True}
-        subprocess.Popen([sys.executable, str(KIT / 'setk'), 'update', '--once'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached).wait()
+        proc = subprocess.Popen([sys.executable, str(KIT / 'setk'), 'update', '--once'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached)
+        stage_file, last = found(bin64, '.stage'), ''
+        while proc.poll() is None:
+            if stage_file.is_file():
+                now = read_text(stage_file).strip()
+                if now and now != last:
+                    print('  ' + now, flush=True)
+                    last = now
+            time.sleep(1)
     known = state(bin64)
     if not known.get('runs', True) and ctx.root != FEATURES:
         raise Fail(known['note'])
@@ -150,26 +171,33 @@ def scenarios(bin64, *names):
 
 def check(bin64):
     """Runs the scenarios and writes the report."""
-    first(bin64)
-    report, use = found(bin64, '.txt'), state(bin64)['use']
-    total, failed, out = scenarios(bin64)
-    if not total:       # again, in case it was the machine
+    try:
+        first(bin64)
+        report, use = found(bin64, '.txt'), state(bin64)['use']
+        stage(bin64, 'verifying engine scenarios...')
         total, failed, out = scenarios(bin64)
-    elif len(failed) < total / 10 and failed:
-        failed = scenarios(bin64, *failed)[1]
-    if use == 'new' and total and not failed:
-        fit(bin64)
-        keep(bin64, use, note='')
-        write_text(report, 'the engine works on the installed game: all %d scenarios pass\n' % total)
-        return
-    said = ('the engine does not run on the installed game: only setk live can test there until it is repaired' if not total
-            else 'on the installed game the engine fails %d of its own %d scenarios: %s' % (len(failed), total, ', '.join(failed[:12])) if failed
-            else 'the engine does without what is gone in the installed game')
-    keep(bin64, use, runs=bool(total), note='%s. To repair it: setk update help, %s' % (said, report))
-    for file in (kit_out() / 'sim').glob('features-*/output.txt'):
-        out = '\n'.join(re.findall('^SETestKit: .*', read_text(file), re.M)) + '\n\n' + out
-    changed = build(bin64 if use == 'new' else FITTED / 'Bin64').run('--changes', FITTED / 'Bin64', bin64)[1] if FITTED.is_dir() else ''
-    write_text(report, '\n\n'.join(part.strip() for part in (said, read_text(report), changed and 'what the game changed of what the engine uses:\n' + changed, out) if part.strip()) + '\n')
+        if not total:       # again, in case it was the machine
+            stage(bin64, 'retrying engine scenarios...')
+            total, failed, out = scenarios(bin64)
+        elif len(failed) < total / 10 and failed:
+            stage(bin64, 'retrying %d scenario%s...' % (len(failed), '' if len(failed) == 1 else 's'))
+            failed = scenarios(bin64, *failed)[1]
+        if use == 'new' and total and not failed:
+            stage(bin64, 'saving fitted game assemblies...')
+            fit(bin64)
+            keep(bin64, use, note='')
+            write_text(report, 'the engine works on the installed game: all %d scenarios pass\n' % total)
+            return
+        said = ('the engine does not run on the installed game: only setk live can test there until it is repaired' if not total
+                else 'on the installed game the engine fails %d of its own %d scenarios: %s' % (len(failed), total, ', '.join(failed[:12])) if failed
+                else 'the engine does without what is gone in the installed game')
+        keep(bin64, use, runs=bool(total), note='%s. To repair it: setk update help, %s' % (said, report))
+        for file in (kit_out() / 'sim').glob('features-*/output.txt'):
+            out = '\n'.join(re.findall('^SETestKit: .*', read_text(file), re.M)) + '\n\n' + out
+        changed = build(bin64 if use == 'new' else FITTED / 'Bin64').run('--changes', FITTED / 'Bin64', bin64)[1] if FITTED.is_dir() else ''
+        write_text(report, '\n\n'.join(part.strip() for part in (said, read_text(report), changed and 'what the game changed of what the engine uses:\n' + changed, out) if part.strip()) + '\n')
+    finally:
+        stage(bin64, '')
 
 
 def main(argv):

@@ -315,7 +315,7 @@ namespace SETestKitBridge
 				var block = slim == null ? null : slim.FatBlock as IMyTerminalBlock;
 				if (block != null && PlayerAlive() && !Terminal.Known(block))
 					throw new Terminal.NeverOpened(block, "");
-				Listed("more values", new List<string>(values.Keys), word);
+				Listed("more values", ApplicableValues(item), word);
 				Listed("values", new List<string>((slim != null ? BlockValues : item is IMyEntity ? EntityValues : "").Split(' ')), word);
 				if (block != null)
 				{
@@ -329,6 +329,47 @@ namespace SETestKitBridge
 					: item is MyDefinitionBase ? ((MyDefinitionBase)item).GetObjectBuilder() : SavedForm(item))), word);
 				return; // blocks of one kind share these
 			}
+		}
+
+		static List<string> ApplicableValues(object item)
+		{
+			var names = new List<string>();
+			foreach (KeyValuePair<string, List<Value>> entry in values)
+			{
+				bool colon = entry.Key.EndsWith(":");
+				foreach (Value v in entry.Value)
+				{
+					if (v.Read == null)
+					{
+						if (Same(entry.Key, "owner") && (item is IMySlimBlock || item is IMyCubeGrid)
+							|| Same(entry.Key, "monitor") && FatOf<IMyEventControllerBlock>(item) != null
+							|| Same(entry.Key, "speeddebuff") && item is IMyCharacter)
+						{
+							names.Add(entry.Key);
+							break;
+						}
+						continue;
+					}
+					try
+					{
+						if (v.Read(item, "") != null)
+						{
+							names.Add(entry.Key);
+							break;
+						}
+					}
+					catch (Exception)
+					{
+						// Parameterized values check the target type before parsing the argument.
+						if (colon)
+						{
+							names.Add(entry.Key);
+							break;
+						}
+					}
+				}
+			}
+			return names;
 		}
 
 		void Listed(string what, List<string> names, string word)

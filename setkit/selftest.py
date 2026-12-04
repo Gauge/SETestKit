@@ -262,7 +262,7 @@ def test_control(work):
     check(control.Control.patience(['until a working=true within=5', 'wait 10']) == 75, 'waits three times the game time asked for, and 30 s')
 
     found = faults.find(LOG)
-    check(len(found) == 1 and found[0][1:3] == (['MyMod.Core.Tick'], 2), "faults: one per problem, with the mod's own method", found)
+    check(len(found) == 1 and found[0][1:3] == (['MyMod.Core.Tick'], 2) and faults.from_mod(found), "faults: one per problem, with the mod's own method", found)
     found = faults.find(LOG + BROKEN)
     check(len(found) == 2 and found[1][0] == 'MOD_ERROR: Blocks.sbc of My Mod: MOD SKIPPED, Following Error occured: There is an error in XML document (3, 4).',
           'faults: a definition file the game rejected, by name', found)
@@ -427,7 +427,7 @@ def test_scaffold(work, live):
     write_text(core, original.replace('Started = true;', 'throw new System.Exception("planted");'))
     code, out = setk('test', 'loads', cwd=mod)
     write_text(core, original)
-    check(code and 'planted' in out and 'SetkSelftestSession.LoadData' in out, 'a mod that throws while loading fails, by its own method', out)
+    check(code and 'planted' in out and 'SetkSelftestSession.LoadData' in out and 'kit fault' not in out, 'a mod that throws while loading fails, by its own method', out)
     setk('sim', 'down', cwd=mod)
 
     def keys():

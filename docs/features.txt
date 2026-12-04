@@ -97,8 +97,8 @@ research, progression | resources/research | Only welding by hand unlocks blocks
 health, oxygen, hydrogen, jetpack, suit energy, temperature, movement, sprint | world/character_stats | In Creative nothing drains.
 death, backpack, respawn | world/character_survival basics/clean | No script can drive the respawn menu. The bridge brings a dead player back when it opens, after 5 s.
 medical room, cryo chamber, heal | world/cryo_medical | Cryo needs power and oxygen.
-ship weapon, gatling, missile, railgun, cannon, ammo, projectile | world/ship_weapons | Railguns charge first. InfiniteAmmo hides ammo bugs. OnMissileCollided can fire more than once.
-turret, targeting, decoy, target dummy, subsystem | world/turrets_targeting | Shoots only at hostile owners: owner= a hostile NPC and share=None.
+ship weapon, weapon, gatling, missile, railgun, cannon, ammo, projectile | world/ship_weapons | Railguns charge first. InfiniteAmmo hides ammo bugs. OnMissileCollided can fire more than once.
+turret, weapon, targeting, decoy, target dummy, subsystem | world/turrets_targeting | Shoots only at hostile owners: owner= a hostile NPC and share=None.
 custom turret controller | world/custom_turret | Tools must be on the subgrid and added with AddTool.
 EMP | world/emp |
 target locking | world/target_locking | Locks for a seated pilot only. No script can lock with the crosshair.
@@ -126,7 +126,7 @@ dedicated server | multiplayer/dedicated | No player, camera or HUD at the serve
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/files modding/storage | A file for every scenario: setk how setk.ini, copy. Global storage: world global:<file>.
 expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.
-mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Never synced to clients.
+mod storage component, storage guid, saved data of a block | modding/storage | An unregistered Guid works until the world is saved, then it is gone: setk lint finds it. Sent when an entity first reaches a client; later changes are not synced.
 saving, reload, persistence, upgrade from the published version | basics/persist basics/saved | upgrade in a scenario saves with the published version and loads with your code.
 terminal controls, slider, checkbox, button, combobox, listbox, actions | modding/terminal modding/mod_controls basics/blocks | Read and set them by id; controls the mod adds as the terminal opens work too. A combobox takes its number. No script can use a listbox: terminal <block>, then click.
 commands of a mod, internals, test commands | modding/mod_commands | setk how ModCommands

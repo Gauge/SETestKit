@@ -123,9 +123,14 @@ def main(argv):
         code, out = dotnet_build(trial / (name + '.csproj'), cwd=trial, env={'MdkArguments': '-output "%s"' % (Path(work) / 'Mods')})
         after = packed(Path(work) / 'Mods' / name, name) if not code else {}
         if code:
+            hints = []
+            if re.search('CS0103|CS0246', out):
+                hints.append('The game puts this before every script, MDK2 does not: %s' % USINGS)
+            if 'CS7036' in out and 'ProtoMemberAttribute' in out:
+                hints.append('The game numbers bare [ProtoMember] itself, MDK2 needs explicit tags like [ProtoMember(1)]')
             raise Fail('MDK2 does not build it, nothing is changed:\n%s%s' % (
                 '\n'.join(build_errors(out, trial)[:20]) or out[-2000:],
-                '\nThe game puts this before every script, MDK2 does not: %s' % USINGS if re.search('CS0103|CS0246', out) else ''))
+                ''.join('\n' + h for h in hints)))
     different = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
     if different:
         raise Fail('the packed mod would differ, nothing is changed:\n%s' % '\n'.join(
@@ -140,6 +145,8 @@ def main(argv):
     old = ctx.cfg('mod', 'folder')
     convert(ctx)
     print('%s.csproj packs the same %d files. Never rename it: worlds keep their settings under that name' % (name, len(before)))
+    if not ctx.cfg('tests', 'command'):
+        print('optional: setk init --tests adds offline unit tests (FakeGame, Cost)')
     if old and old != name:
         print('it is packed to Mods/%s now: delete Mods/%s' % (name, old))
     return 0

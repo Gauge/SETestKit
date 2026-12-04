@@ -195,13 +195,13 @@ def main(argv):
              "; Every key: setk how setk.ini",
              '[mod]', 'name = %s' % name]
     if project:
-        lines += ['project = %s              ; MDK2: setk live packs it to Mods/<project name>' % project]
+        lines += ['project = %s              ; MDK2: setk packs it to Mods/<project name>' % project]
     else:
         lines += ['folder = %s                  ; Mods/<folder>' % content.name]
         if content != root:
             lines += ['content = %s' % content.relative_to(root).as_posix()]
     lines += ['workshop = %s            ; from %s' % workshop if workshop else '; workshop = <published id>', '',
-              '[log]', "mine = %s                    ; regex for the mod's own log lines (setk live log)" % re.sub(r'([][\\.^$*+?{}|()])', r'\\\1', name),
+              '[log]', "mine = %s                    ; regex for the mod's own log lines (setk sim log, setk live log)" % re.sub(r'([][\\.^$*+?{}|()])', r'\\\1', name),
               "; errors = <regex for the mod's own error lines>", '',
               '[world]', 'name = %sLive' % re.sub('[^A-Za-z0-9]', '', name),
               "; source = <one of your saves>   ; copies its planet and player (default: the game's Empty World, on Earth)",
@@ -220,7 +220,7 @@ def main(argv):
     notes = [root / 'AGENTS.md', root / 'CLAUDE.md']
     told = not any(f.exists() for f in notes)
     if told:
-        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with SETestKit: run `setk guide`.\n' % name)
+        write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with [SETestKit](https://github.com/Gauge/SETestKit): run `setk guide`.\n' % name)
         write_text(notes[1], '@AGENTS.md\n')
 
     print('wrote %s' % out)

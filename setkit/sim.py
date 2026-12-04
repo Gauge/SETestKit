@@ -1,6 +1,16 @@
 """setk sim <command>    the mod in the game's own engine, without the game: no window, no Steam, seconds to load
 
-  up  down  reload  test [name]  do  errors  log  status  world  deploy  say  key  click      as setk live has them
+  up            deploy, build the world if missing, and start the engine
+  down          stop the engine and any joined players (frees ~1 GB RAM each)
+  reload        deploy the changed mod and load a fresh world in the running engine
+  test [name]   run the mod's scenarios (setk how scenarios)
+  do "<cmds>"   run setk do commands in the engine
+  errors [n]    compile errors, exceptions and the mod's own errors in this session's log
+  log [n]       the mod's own log lines
+  status        what is running, which log, which world
+  world         rebuild the test world from the source save
+  deploy        pack or copy the mod into the engine's Mods folder
+  say, key, click   send chat, key or mouse input to the engine (see setk live help)
 
 Time passes only while a command runs, far faster than in the game. setk do starts it by itself; with setk live up it
 talks to the real game instead. Each mod has its own: several can run at once, beside the game too.
@@ -17,7 +27,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import control, update, world
+from . import control, faults, update, world
 from .common import WINDOWS, Context, Fail, _lock, alone, kit_out, link_folder, niceness, read_text, remove, replace_file, steamapps_of, write_text
 from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
@@ -161,8 +171,11 @@ class Player:
         if crashed:
             self.game.stop()
         if crashed or not self.game.running():
-            raise Fail('\n'.join(['%s crashed %s' % (self.name, doing)] + self.server.new_faults()
-                                 + ['If this is a kit fault: setk how report']))
+            errors = self.server.new_errors()
+            mod = faults.from_mod(errors)
+            head = '%s: the mod threw %s' % (self.name, doing) if mod else '%s crashed %s' % (self.name, doing)
+            report = [] if mod else ['If this is a kit fault: setk how report']
+            raise Fail('\n'.join([head] + faults.describe(errors, command=self.server.command) + report))
 
     def leave(self):
         if self.joined():

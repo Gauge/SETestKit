@@ -4,6 +4,7 @@
 2. TRY        setk do "build a LargeBlockBatteryBlock; until a/Battery working=true; expect a/Battery charge>0"
               Loads the mod by itself the first time (10 s, more on a busy machine). After a code change: setk sim reload (3 s).
               setk sim errors                       each problem once, with the mod's own method
+              setk sim down                         stop the engine (stays up 10 min, ~1 GB RAM per process)
 3. KEEP IT    write the same commands, one per line, in tests/live/scenarios/<name>.txt. For each bug: first a scenario that
               fails because of it.
 4. TEST       setk test                             lint, whitelist, unit tests, all scenarios: run it after every change

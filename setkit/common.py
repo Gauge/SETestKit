@@ -336,6 +336,16 @@ def niceness(value):
     return ['nice', '-n', str(value)], 0
 
 
+_TESTING_WRITABLE = None
+
+
+def _testing_writable():
+    global _TESTING_WRITABLE
+    if _TESTING_WRITABLE is None:
+        _TESTING_WRITABLE = _writable(KIT / 'testing')
+    return _TESTING_WRITABLE
+
+
 def heavy(cmd, cwd=None, env=None, shell=False):
     """Runs cmd at low priority; (exit status, combined output). A missing program is status 127."""
     prefix, flags = niceness(os.environ.get('SETK_NICE', '10'))
@@ -345,7 +355,7 @@ def heavy(cmd, cwd=None, env=None, shell=False):
         cmd = prefix + [str(c) for c in cmd]
     run_env = dict(os.environ, **(env or {}))
     run_env['DOTNET_CLI_UI_LANGUAGE'] = 'en'
-    if not os.access(KIT / 'testing', os.W_OK):
+    if not _testing_writable():
         run_env.setdefault('_SETK_ARTIFACTS', str(kit_out() / 'artifacts'))
     try:
         p = subprocess.run(cmd, cwd=cwd and str(cwd), env=run_env, shell=shell, creationflags=flags,

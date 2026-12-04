@@ -71,7 +71,7 @@ class Live:
         self.project = ctx.cfg('mod', 'project')
         self.folder = ctx.cfg('mod', 'folder', Path(self.project).stem)
         if not self.folder:
-            raise Fail('setk.ini: [mod] needs project= (an MDK2 project) or folder= (with copy=)')
+            raise Fail('setk.ini: [mod] needs project= (an MDK2 project) or folder= (a plain mod)')
         self.workshop_id = ctx.cfg('mod', 'workshop')
         self.which = env('LT_MOD', ctx.cfg('mod', 'load', 'local'))
         if self.which not in ('local', 'workshop', 'none'):
@@ -372,8 +372,11 @@ class Live:
         if crashed and self.game.running():
             self.stop()
         if crashed or not self.game.running():
-            report = ['If this is a kit fault: setk how report'] if self.command == 'sim' else []
-            raise Fail('\n'.join(['%s crashed %s%s' % (self.what, doing, ' and was stopped' if crashed else '')] + self.new_faults() + report))
+            errors = self.new_errors()
+            mod = faults.from_mod(errors)
+            head = 'the mod threw %s' % doing if mod else '%s crashed %s%s' % (self.what, doing, ' and was stopped' if crashed else '')
+            report = ['If this is a kit fault: setk how report'] if self.command == 'sim' and not mod else []
+            raise Fail('\n'.join([head] + faults.describe(errors, command=self.command) + report))
 
     def wait_ready(self, seconds=120):
         """Waits until the bridge says the session is playable."""
@@ -399,7 +402,7 @@ class Live:
     def upgrade(self):
         """Loads the saved world again with this repository's code in place of the published version."""
         if self.which != 'workshop':
-            raise Fail('upgrade needs the published version loaded first: LT_MOD=workshop setk live up, or a scenario')
+            raise Fail('upgrade needs the published version loaded first: LT_MOD=workshop setk %s up, or a scenario' % self.command)
         published, self.which = 'LT.' + self.workshop_id, 'local'
         self.deploy()
         world.set_mods(self.world, self.world_mods())

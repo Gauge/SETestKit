@@ -34,7 +34,7 @@ Run `setk how report` for the [reporting instructions](docs/reference.md#report-
 ## Good to know
 
 - `setk sim` and `setk test` run a mod's code outside the game's sandbox, with your permissions. Only use them on mods you trust.
-- It is developed on Linux. On Windows, starting the game and loading a mod have been tried under Wine only. Reports are welcome.
+- It is developed on Linux. On Windows, all commands and engine scenarios have been tried under Wine, except that the `setk publish` preview failed there. Controlling the real game has not been tested on Windows itself. Reports are welcome.
 - It contains no game files. It uses the copy you own, and does not unlock DLC or get around any of the game's checks.
 
 To change the kit itself, read AGENTS.md. Licence: MIT. Not affiliated with Keen Software House.

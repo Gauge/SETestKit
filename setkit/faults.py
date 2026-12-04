@@ -73,6 +73,12 @@ def find(text, own=''):
     return [tuple(f) for f in rest or found.values()]
 
 
+def from_mod(found):
+    """Whether any fault came from a mod's code or definitions rather than the game or kit."""
+    return any(msg.startswith('MOD_ERROR: ') or any(not GAME.match(f) and not f.startswith('SETestKitBridge.') for f in frames)
+               for msg, frames, _, _ in found)
+
+
 def describe(found, limit=8, command='live'):
     """Lines to print: the message, how often, and the call path innermost first."""
     out = []

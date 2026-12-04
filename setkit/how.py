@@ -30,16 +30,18 @@ def reference():
 
 def score(words, names, text):
     """0 when a word is missing; more when the words are in the name, most when they are the name."""
-    if ' '.join(words).lower() in names.lower().split(', '):
-        return 99
+    aliases = [a.strip() for a in names.lower().split(',')]
+    phrase = ' '.join(words).lower()
+    if len(words) > 1 and phrase in aliases:
+        return 99 if phrase == aliases[0] else 50
     total = 0
     for word in words:
         # the plural finds the singular, and the other way round
         stem = re.escape(word[:-1] if len(word) > 3 and word.endswith('s') else word)
         if re.search(r'(^|, |setk )%s(s|es)?(,|$)' % stem, names, re.I):
-            total += 9
+            total += 12 if re.fullmatch(r'(?:setk )?%s(s|es)?' % stem, aliases[0], re.I) else 9
         elif re.search(r'\b' + stem, names, re.I):
-            total += 4
+            total += 6 if re.search(r'\b' + stem, aliases[0], re.I) else 4
         elif re.search(r'\b' + stem, text, re.I):
             total += 1
         else:
@@ -83,8 +85,9 @@ def main(argv):
               % (words[0], words[0], words[0]))
         return 1
     # A word only mentioned in passing matters when nothing is named after it.
-    parts = [row for s, row in parts if s * 2 > best][:1]
-    games = [row for s, row in games if s * 2 > best]
+    cutoff = 4 * len(words) if best >= 4 * len(words) else 1
+    parts = [row for s, row in parts if s >= cutoff and s * 2 >= best][:1]
+    games = [row for s, row in games if s >= cutoff and (best < 50 or s * 2 > best)]
     for names, text in parts:
         print('%s\n%s' % (names.upper(), '\n'.join('  ' + line for line in text.splitlines())))
     for i, row in enumerate(games[:SHOWN]):

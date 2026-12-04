@@ -30,7 +30,7 @@ At the mod's root, paths relative to it. setk init writes one, guessing from the
              workshop = 1234567890                the published id for upgrade, LT_MOD=workshop, workshop comments and publish
              load = none                          what to load: local (default), workshop or none (LT_MOD wins)
              keep = no                            takes the mod out of the Mods folder again when the game stops
-    [log]    mine = regex                         the mod's own log lines (setk live log)
+    [log]    mine = regex                         the mod's own log lines (setk sim log, setk live log)
              errors = regex                       lines that fail a run, besides compile errors and exceptions
     [world]  name = MyModLive                     the test world, built beside your saves
              source = My Save                     the save its planet and character are copied from (never changed; default: Earth)
@@ -75,8 +75,8 @@ FakeGame.Server(), DedicatedServer() or Client() puts fakes behind MyAPIGateway:
 ## joined players | multiplayer, client, server, sync, replication, dedicated server
 In the engine only: each player is a second engine, joined to the first by the game's own networking. Never start a real server.
     build a LargeBlockBatteryBlock share=All  at the server, shared with the joined player
+    client until a/Battery exists             client before a command: on their machine, where the player joins with the first one
     move client a+0,3,3                       client is also a target: the joined player. The server ignores what they change from over 15 m away
-    client expect a/Battery exists            client before a command: on their machine, where the player joins with the first one
     client set a/Battery ChargeMode=2         client2 is a second player
     expect a/Battery ChargeMode=2
     client leave                              client ... joins again, with nothing kept
@@ -110,7 +110,7 @@ It never touches other saves, puts the player's settings and last session back, 
 
 ## this machine | install, local.ini, paths, Windows, Linux
 Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH.
-Windows: only starting the game and loading a mod have run there, under Wine.
+Windows: all commands and engine scenarios have been tried under Wine, except that the setk publish preview failed there. Controlling the real game has not been tested on Windows itself.
 
 ## game updates | new game version, patch, engine broke, keeps working
 Tests always run on the installed game. `setk version` and `setk doctor` show the game version this kit was last tested on (`GAME_VERSION` in `setkit/version.py`) and warn when the installed game differs; `setk guide` and test runs print one line when the installed game is newer. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
