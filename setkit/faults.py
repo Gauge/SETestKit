@@ -10,7 +10,7 @@ import re
 ENTRY = re.compile(r'^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ - Thread: *\d+ -> *')
 FRAME = re.compile(r'^\s*at ([\w.<>`+\[\],]+)\(')
 GAME = re.compile(r'^(Sandbox|VRage\w*|SpaceEngineers|System|Microsoft|Havok|HarmonyLib|SharpDX|ParallelTasks|SETestKit\.Testing|ProtoBuf|Steam\w*|Pulsar|'
-                  r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse)\b')
+                  r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse|Bepu\w+|Mono|MonoMod)\b')
 PATTERNS = (r'Compilation of .* failed|error CS\d+|-> +Exception: System\.|MyInitializer\.OnCrash|Script.*has thrown'
             r'|ModCrashedException|Exception in render!')
 REJECTED = re.compile(r'MOD_(?:CRITICAL_)?ERROR: (.*)')
@@ -75,7 +75,7 @@ def find(text, own=''):
 
 def from_mod(found):
     """Whether any fault came from a mod's code or definitions rather than the game or kit."""
-    return any(msg.startswith('MOD_ERROR: ') or any(not GAME.match(f) and not f.startswith('SETestKitBridge.') for f in frames)
+    return any('MOD_ERROR: ' in msg or any(not GAME.match(f) and not f.startswith('SETestKitBridge.') for f in frames)
                for msg, frames, _, _ in found)
 
 

@@ -33,5 +33,6 @@ Test changes with:
 ## Read when needed
 
 - `docs/engine.md`: `SETestKit.Engine`, `SETestKit.Sim`, and game updates.
+- `docs/releases.md`: choosing the version number and making a release.
 - `docs/bridge.md`: `bridge/` commands, values, and `ModCommands.cs`.
 - `docs/reference.md` and `docs/features.txt`: user/AI reference searched by `setk how`.
