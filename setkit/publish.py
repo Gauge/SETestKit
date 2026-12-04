@@ -1,13 +1,14 @@
 """setk publish [--owner-approved-release] [--change-note TEXT]
 
-Compare the default branch's last commit with the installed Workshop version. Steam must be running
-as the item's owner, with the current version installed and item details readable by Steam's web API.
+Compare the default branch's last commit with the installed Workshop version. The current version
+must be installed and item details readable by Steam's web API. The live metadata.mod is kept if present.
 Set [mod] workshop in the committed setk.ini. This updates an existing item.
 The default branch comes from origin or the only Git remote. A local-only repository
 uses init.defaultBranch or its sole main/master branch.
 
 --owner-approved-release uploads the files and optional change note. Players get the update at once.
 An AI passes this flag only after the mod's owner approved this very release.
+Steam must be running and signed in as the owner for the upload.
 --change-note TEXT is the note players see in the Workshop change history.
 The title, description, pictures, tags and visibility stay as the owner set them.
 
@@ -22,9 +23,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 from .common import (APP, KIT, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors,
@@ -33,9 +35,9 @@ from .workshop import item_id
 from .workshop_posts import COMMUNITY, Steam, clean, number
 
 if WINDOWS:
-    from .game_windows import steam_api_paths, steam_running
+    from .game_windows import flush_native_output, steam_api_paths, steam_running
 else:
-    from .game_linux import steam_api_paths, steam_running
+    from .game_linux import flush_native_output, steam_api_paths, steam_running
 
 
 def git(repo, *args, optional=False):
@@ -82,8 +84,10 @@ def developer_file(name, directory):
         return True
     if directory:
         return name in {'test', 'tests', 'obj', 'bin', 'out', 'docs', 'tools', 'mdk'}
+    if re.match(r'(?:third[-_ ]?party[-_ ]?)?(?:licen[cs]es?|licensing|copying|copyright|notices?)(?:[._ -]|$)', name):
+        return False
     return (Path(name).suffix in NOT_SHIPPED or name.endswith('.debug.cs') or
-            name in {'modinfo.sbmi', 'setk.ini', 'license', 'readme'})
+            name in {'modinfo.sbmi', 'setk.ini', 'readme'})
 
 
 def build(ctx, source, folder):
@@ -129,25 +133,30 @@ def files(folder, *, release=False):
     if is_link(folder):
         raise Fail('release and installed Workshop folders must be real directories')
     found = {}
-    for path in folder.iterdir():
-        if is_link(path):
-            raise Fail(f'linked file or directory in {"release" if release else "Workshop copy"}: {clean(path.name)}')
-        directory = path.is_dir()
-        if release and developer_file(path.name, directory):
-            if directory:
-                shutil.rmtree(path)
+
+    def walk(directory):
+        for path in directory.iterdir():
+            name = path.relative_to(folder).as_posix()
+            if is_link(path):
+                raise Fail(f'linked file or directory in {"release" if release else "Workshop copy"}: {clean(name)}')
+            subdir = path.is_dir()
+            if release and directory == folder and developer_file(path.name, subdir):
+                if subdir:
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+            elif subdir:
+                walk(path)
+            elif path.is_file():
+                if release and path.stat().st_size < 1024:
+                    with path.open('rb') as f:
+                        if f.readline().rstrip(b'\r\n') == b'version https://git-lfs.github.com/spec/v1':
+                            raise Fail(f'missing Git LFS content for {clean(name)} in the committed copy')
+                found[name] = path
             else:
-                path.unlink()
-        elif directory:
-            found.update((f'{path.name}/{name}', file) for name, file in files(path, release=release).items())
-        elif path.is_file():
-            if release and path.stat().st_size < 1024:
-                with path.open('rb') as f:
-                    if f.readline().rstrip(b'\r\n') == b'version https://git-lfs.github.com/spec/v1':
-                        raise Fail(f'missing Git LFS content for {clean(path.name)} in the committed copy')
-            found[path.name] = path
-        else:
-            raise Fail(f'expected a regular file in the Workshop contents: {clean(path.name)}')
+                raise Fail(f'expected a regular file in the Workshop contents: {clean(name)}')
+
+    walk(folder)
     return found
 
 
@@ -313,6 +322,24 @@ def client(bin64, libraries):
     raise Fail('no compatible local Steamworks library; set SETK_STEAM_API to an existing library file')
 
 
+@contextmanager
+def quiet_native_output():
+    """The native library writes to process streams, bypassing Python's streams."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    flush_native_output()
+    with open(os.devnull, 'wb') as sink, ExitStack() as restore:
+        for fd in (1, 2):
+            saved = os.dup(fd)
+            restore.callback(os.close, saved)
+            restore.callback(os.dup2, saved, fd)
+            os.dup2(sink.fileno(), fd)
+        try:
+            yield
+        finally:
+            flush_native_output()
+
+
 def verify(steam, item, before):
     last = ''
     for _ in range(12):
@@ -363,8 +390,6 @@ def main(argv):
             item = item_id(value)
         except argparse.ArgumentTypeError as e:
             raise Fail(f'committed setk.ini [mod] workshop: {e}') from None
-        if not steam_running():
-            raise Fail('Steam is not running; start it and sign in as the Workshop owner')
         ctx.bin64 = Context(config=config, detect_output=False).need_game().bin64
         common = Path(ctx.bin64).resolve().parent.parent
         game_library = [common.parent] if common.name.lower() == 'common' else []
@@ -376,24 +401,28 @@ def main(argv):
             steam = Steam()
             before = details(steam, item)
             live_copy(libraries, item, before[1])
-            native = client(ctx.bin64, libraries)
-            with native.connect(before[0]):
-                output = build(ctx, source, work)
-                live = live_copy(libraries, item, before[1])
-                new, old = files(output, release=True), files(live)
-                if not new:
-                    raise Fail('the release build produced no mod files')
-                if not any(name.lower() == 'metadata.mod' for name in new):
-                    metadata = next((file for name, file in old.items() if name.lower() == 'metadata.mod'), None)
-                    if metadata:
-                        new[metadata.name] = Path(shutil.copy2(metadata, output))
-                counts = differences(new, old)
-                report(item, commit, counts)
-                if args.owner_approved_release and (any(names for _, names in counts) or args.change_note):
-                    if git(repo, 'rev-parse', 'HEAD') != sha or git(repo, 'branch', '--show-current') != default:
-                        raise Fail('the checked-out commit or branch changed during the build; review the release again')
-                    if details(steam, item) != before:
-                        raise Fail('the live Workshop version changed during the build; review the release again')
-                    native.upload(item, output, args.change_note)
-                    verify(steam, item, before)
+            output = build(ctx, source, work)
+            live = live_copy(libraries, item, before[1])
+            new, old = files(output, release=True), files(live)
+            if not new:
+                raise Fail('the release build produced no mod files')
+            metadata = next((file for name, file in old.items() if name.lower() == 'metadata.mod'), None)
+            if metadata:
+                for name in [name for name in new if name.lower() == 'metadata.mod']:
+                    new.pop(name).unlink()
+                new[metadata.name] = Path(shutil.copy2(metadata, output))
+            counts = differences(new, old)
+            report(item, commit, counts)
+            if args.owner_approved_release and (any(names for _, names in counts) or args.change_note):
+                if git(repo, 'rev-parse', 'HEAD') != sha or git(repo, 'branch', '--show-current') != default:
+                    raise Fail('the checked-out commit or branch changed during the build; review the release again')
+                if details(steam, item) != before:
+                    raise Fail('the live Workshop version changed during the build; review the release again')
+                if not steam_running():
+                    raise Fail('Steam is not running; start it and sign in as the Workshop owner')
+                with quiet_native_output():
+                    native = client(ctx.bin64, libraries)
+                    with native.connect(before[0]):
+                        native.upload(item, output, args.change_note)
+                verify(steam, item, before)
     return 0

@@ -138,6 +138,10 @@ def steam_running():
     return 'steam.exe' in processes().values()
 
 
+def flush_native_output():
+    ctypes.cdll.ucrtbase.fflush(None)
+
+
 def steam_api_paths(bin64, libraries):
     yield Path(bin64) / 'steam_api64.dll'
 

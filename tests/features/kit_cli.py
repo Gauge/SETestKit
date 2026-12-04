@@ -246,11 +246,11 @@ class Publish(unittest.TestCase):
         self.write(self.live / 'Data/remove.sbc', 'remove')
         self.write(self.live / 'metadata.mod', 'live metadata')
         self.config = self.repo / 'setk.ini'
-        self.write(self.config, '[mod]\nworkshop = 100\ncopy = Data metadata.mod tests setk.ini\n')
+        self.write(self.config, '[mod]\nworkshop = 100\ncopy = Data metadata.mod tests setk.ini modinfo.sbmi LICENSE.md\n')
         self.write(self.repo / 'Data/mod.sbc', 'committed')
-        self.write(self.repo / 'Data/tests/run.cs', 'developer test')
         self.write(self.repo / 'tests/example.txt', 'developer test')
-        self.write(self.repo / 'Data/modinfo.sbmi', 'publisher information')
+        self.write(self.repo / 'modinfo.sbmi', 'publisher information')
+        self.write(self.repo / 'LICENSE.md', 'bundled code license')
         self.git('init', '-q', '-b', 'stable')
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
@@ -318,14 +318,17 @@ class Publish(unittest.TestCase):
         with patch.dict(os.environ, {'SETK_CONFIG': str(self.config), 'SETK_BIN64': str(self.bin64),
                                      'SETK_STEAM_API': str(lib), 'SteamAppId': 'original'}), \
                 patch.object(publish, 'KIT', self.root), patch.object(publish, 'steam_libraries', return_value=[]), \
-                patch.object(publish, 'steam_running', return_value=running), \
-                patch.object(publish.c, 'CDLL', return_value=self.api), \
+                patch.object(publish, 'steam_running', return_value=running) as steam_running, \
+                patch.object(publish.c, 'CDLL', return_value=self.api) as load_library, \
                 patch.object(workshop_posts.Steam, 'read', side_effect=self.web), \
                 patch.object(publish.time, 'sleep'), redirect_stdout(stdout):
             try:
                 self.assertEqual(publish.main(list(args)), 0)
             finally:
                 self.assertEqual(os.environ['SteamAppId'], 'original')
+                if '--owner-approved-release' not in args:
+                    steam_running.assert_not_called()
+                    load_library.assert_not_called()
         return stdout.getvalue()
 
     def test_preview_uses_committed_config_and_bounds_output(self):
@@ -334,10 +337,10 @@ class Publish(unittest.TestCase):
         self.commit('Many files')
         self.write(self.config, '[mod]\nworkshop = 101\n')
         self.write(self.repo / 'Data/mod.sbc', 'dirty')
-        out = self.run_publish('--change-note', 'preview')
+        out = self.run_publish('--change-note', 'preview', running=False)
         self.assertIn(self.git('rev-parse', '--short', 'HEAD') + ' Many files', out)
         self.assertIn('uncommitted changes are excluded', out)
-        self.assertIn('added 260:', out)
+        self.assertIn('added 261:', out)
         self.assertIn('warning: removed 1: Data/remove.sbc', out)
         self.assertIn('changed 1: Data/mod.sbc', out)
         self.assertLess(len(out), 500)
@@ -349,13 +352,14 @@ class Publish(unittest.TestCase):
         self.web_versions = [30, 30, 30, 31]
         out = self.run_publish('--owner-approved-release', '--change-note', 'Fix naïve lookup')
         self.assertEqual(self.note, 'Fix naïve lookup'.encode())
-        self.assertEqual(self.payload, {'Data/mod.sbc': 'committed', 'metadata.mod': 'live metadata'})
+        self.assertEqual(self.payload, {'Data/mod.sbc': 'committed', 'metadata.mod': 'live metadata',
+                                        'LICENSE.md': 'bundled code license'})
         self.api.SteamAPI_ISteamUGC_StartItemUpdate.assert_called_once_with(2, 244850, 100)
         self.api.SteamAPI_Shutdown.assert_called_once_with()
         self.assertEqual(len(self.web_reads), 4)
         self.assertEqual(out.count('Steam confirms Workshop 100 updated'), 1)
 
-    def test_mdk_uses_release_settings_and_keeps_built_metadata(self):
+    def test_mdk_keeps_packaged_scripts_and_licenses_and_prefers_live_metadata(self):
         self.write(self.config, '[mod]\nworkshop = 100\nproject = Source/Mod.csproj\n')
         self.write(self.repo / 'Source/Mod.csproj', 'sample')
         self.commit('MDK project')
@@ -363,6 +367,7 @@ class Publish(unittest.TestCase):
         self.api.SteamAPI_InitFlat = Mock(return_value=0)
 
         def dotnet(project, *args, cwd, env):
+            self.api.SteamAPI_InitFlat.assert_not_called()
             self.assertNotEqual(project, self.repo / 'Source/Mod.csproj')
             self.assertEqual(args, ('-c', 'Release'))
             self.assertEqual(cwd, project.parent)
@@ -370,17 +375,46 @@ class Publish(unittest.TestCase):
             self.assertIn(f'binarypath={self.bin64}', ini)
             out = Path(env['MdkArguments'].removeprefix('-output "').removesuffix('"')) / 'Mod'
             self.write(out / 'Data/mod.sbc', 'packed')
-            self.write(out / 'Data/tests/run.cs', 'developer test')
-            self.write(out / 'Data/.git/config', 'developer settings')
-            self.write(out / 'metadata.mod', 'built metadata')
+            self.write(out / 'Data/Scripts/Mod/Tools/Run.cs', 'tools script')
+            self.write(out / 'Data/Scripts/Mod/Docs/Guide.cs', 'docs script')
+            self.write(out / 'tests/run.cs', 'developer test')
+            self.write(out / '.git/config', 'developer settings')
+            self.write(out / 'LICENCE.txt', 'bundled code licence')
+            self.write(out / 'THIRD_PARTY_NOTICES.md', 'bundled code notices')
+            self.write(out / 'Metadata.mod', 'old built metadata')
             return 0, ''
 
         with patch.object(publish, 'dotnet_build', side_effect=dotnet):
             self.run_publish('--owner-approved-release')
-        self.assertEqual(self.payload, {'Data/mod.sbc': 'packed', 'metadata.mod': 'built metadata'})
+        self.assertEqual(self.payload, {
+            'Data/mod.sbc': 'packed',
+            'Data/Scripts/Mod/Tools/Run.cs': 'tools script',
+            'Data/Scripts/Mod/Docs/Guide.cs': 'docs script',
+            'LICENCE.txt': 'bundled code licence',
+            'THIRD_PARTY_NOTICES.md': 'bundled code notices',
+            'metadata.mod': 'live metadata',
+        })
         self.api.SteamAPI_InitSafe.assert_not_called()
         self.assertIsNone(self.note)
         self.assertFalse((self.repo / 'Source/mdk.local.ini').exists())
+
+    def test_keeps_built_metadata_when_live_has_none(self):
+        (self.live / 'metadata.mod').unlink()
+        self.write(self.repo / 'metadata.mod', 'built metadata')
+        self.commit('Include metadata')
+        self.web_versions = [30, 30, 31]
+        self.run_publish('--owner-approved-release')
+        self.assertEqual(self.payload['metadata.mod'], 'built metadata')
+
+    def test_native_output_is_quiet_then_streams_are_restored(self):
+        code = ('import os\nfrom setkit.publish import quiet_native_output\n'
+                'with quiet_native_output():\n'
+                '    os.write(1, b"native stdout\\n")\n'
+                '    os.write(2, b"native stderr\\n")\n'
+                'os.write(1, b"restored stdout\\n")\n'
+                'os.write(2, b"restored stderr\\n")\n')
+        run = subprocess.run([sys.executable, '-c', code], cwd=KIT, capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, 'restored stdout\n', 'restored stderr\n'))
 
     def test_refuses_unsafe_or_unverifiable_updates(self):
         self.git('switch', '-qc', 'feature')

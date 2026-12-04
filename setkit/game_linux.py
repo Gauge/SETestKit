@@ -5,6 +5,7 @@ Environment: LIVE_LOW (1: 960x540 at 20 fps, lowest graphics, niced and pinned; 
 LIVE_WIDTH/HEIGHT/FPS, LIVE_NICE (19), LIVE_CPUS (0-7), LIVE_PULSAR (1: through Pulsar and its
 plugins), LIVE_PROTON, LIVE_RUNTIME, LIVE_STEAM, LIVE_ALLOW_PREFIX_CHANGE.
 """
+import ctypes
 import os
 import re
 import shutil
@@ -42,6 +43,10 @@ def processes():
 
 def steam_running():
     return any(re.match(r'(\S*/)?steam( |$)', line) for _, line in processes())
+
+
+def flush_native_output():
+    ctypes.cdll.LoadLibrary(None).fflush(None)
 
 
 def steam_api_paths(bin64, libraries):
