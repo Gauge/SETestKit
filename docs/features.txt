@@ -51,7 +51,7 @@ jump drive | grids/jump_drive | Refused in natural gravity, on stations, and bel
 camera, raycast | grids/camera_light_lcd | Raycast range starts at 0 and charges at 2 km/s.
 light, searchlight, spotlight | grids/camera_light_lcd | What it lights up: view, then looks.
 LCD, text surface, sprites, screen of a block | grids/camera_light_lcd modding/screens modding/perceived | setk sim: expect <lcd> screen.drawn~text, also for sprites. In the game: view <lcd> from=Backward, then looks.
-ownership, share mode, access | grids/ownership_pcu_paint_groups grids/place | HasPlayerAccess(0) is true for unowned blocks. Owners are identity ids, not Steam ids.
+ownership, share mode, access | grids/ownership_pcu_paint_groups grids/place multiplayer/ownership | Owners are identity IDs. HasPlayerAccess(0) is true for unowned blocks. Joined players need access to use a block. Use share=All to allow everyone.
 PCU, block limits | grids/ownership_pcu_paint_groups | Limits per player are not readable, and AddBlock ignores them.
 paint, colour, skin | grids/ownership_pcu_paint_groups grids/skins | Saturation and value are offsets from -1 to 1. Skins must be owned, so they need setk live.
 block group | grids/ownership_pcu_paint_groups | No script can add one to a living grid.

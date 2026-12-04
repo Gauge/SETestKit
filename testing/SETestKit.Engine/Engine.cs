@@ -132,8 +132,6 @@ namespace SETestKit.Testing
                 checkpoint.Settings.OnlineMode = MyOnlineModeEnum.PUBLIC;
                 if (checkpoint.Settings.MaxPlayers < 8)
                     checkpoint.Settings.MaxPlayers = 8;
-                if (hosted)
-                    MyFakes.SHOW_FACTIONS_GUI = false;
             }
             if (Network.Dedicated)
             {
@@ -154,7 +152,6 @@ namespace SETestKit.Testing
             Files.Refresh();
             Clock.Begin();
             Later.Loading = true;
-            MyFakes.SHOW_FACTIONS_GUI = false;
             MySession.LoadMultiplayer(world, multiplayer);
             Later.Loading = false;
             Clock.End();

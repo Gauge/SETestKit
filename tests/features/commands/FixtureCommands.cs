@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces.Terminal;
@@ -50,6 +51,20 @@ namespace SETestKit
 			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
+			Adds<MyCubeBlock>("ownerrelation", "the game's relation from the local player to the block owner",
+				block => block.GetPlayerRelationToOwner().ToString());
+			On("enlist", "enlist <player name> <faction tag>", "assigns a test player to a faction on the server", words =>
+			{
+				var players = new List<IMyPlayer>();
+				MyAPIGateway.Players.GetPlayers(players, player => player.DisplayName == words[0]);
+				IMyFactionCollection factions = MyAPIGateway.Session.Factions;
+				IMyFaction faction = factions.TryGetFactionByTag(words[1]);
+				if (players.Count != 1 || faction == null)
+					throw new Exception("could not enlist " + words[0] + " in " + words[1]);
+				factions.SendJoinRequest(faction.FactionId, players[0].IdentityId);
+				factions.AcceptJoin(faction.FactionId, players[0].IdentityId);
+				return null;
+			});
 			Adds<IMyCubeGrid>("lost", "moves the grid as far away as numbers go, as some mods hide things", grid => null, (grid, text) =>
 			{
 				MatrixD matrix = grid.WorldMatrix;

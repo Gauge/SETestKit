@@ -1,5 +1,5 @@
 # The server ignores what a joined player changes from over 15 m away without an antenna
-build far LargeBlockBatteryBlock at=here+0,0,-60
+build far LargeBlockBatteryBlock at=here+0,0,-60 share=All
 client fails set far/Battery ChargeMode=2
 expect far/Battery ChargeMode=0
 move client far+0,3,3

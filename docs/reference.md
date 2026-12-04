@@ -74,7 +74,7 @@ FakeGame.Server(), DedicatedServer() or Client() puts fakes behind MyAPIGateway:
 
 ## joined players | multiplayer, client, server, sync, replication, dedicated server
 In the engine only: each player is a second engine, joined to the first by the game's own networking. Never start a real server.
-    build a LargeBlockBatteryBlock            at the server, whose player is the host
+    build a LargeBlockBatteryBlock share=All  at the server, shared with the joined player
     move client a+0,3,3                       client is also a target: the joined player. The server ignores what they change from over 15 m away
     client expect a/Battery exists            client before a command: on their machine, where the player joins with the first one
     client set a/Battery ChargeMode=2         client2 is a second player
@@ -82,6 +82,7 @@ In the engine only: each player is a second engine, joined to the first by the g
     client leave                              client ... joins again, with nothing kept
 Between two machines a fifth of a second passes, enough for most changes; give a mod that syncs less often within=2. Grids over 50 m away arrive later still.
 Each machine has its own copy of the mod: client with any of its commands and values shows that one. An error there fails the test too. What changes the world (build, damage, save, ...) only the server can do. A comment "# dedicated server" makes it one.
+For a joined player to change a terminal property, give them the block, share it with their faction or use share=All. Older scenarios that relied on everyone having access need one of these changes.
 The first join of a run takes about 10 s, later ones 2, every player 1 GB.
 
 ## FakeNetwork | multiplayer unit test, messages, network

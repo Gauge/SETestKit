@@ -16,9 +16,11 @@ using Sandbox.Definitions;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Engine.Voxels.Planet;
 using Sandbox.Game.Gui;
+using Sandbox.Game.Multiplayer;
 using Sandbox.Game.SessionComponents;
 using Sandbox.Game.World;
 using Sandbox.ModAPI;
+using SpaceEngineers.Game.World;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
@@ -42,6 +44,19 @@ namespace SETestKit.Testing
             foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(Patches).Assembly))
                 try { harmony.CreateClassProcessor(type).Patch(); }
                 catch (Exception e) { Console.WriteLine("SETestKit: the patch " + type.FullName + " does not fit this game: " + (e.InnerException ?? e).Message); }
+        }
+
+        // Hosted and joined engines have nobody to choose a spawn in the medical screen.
+        [HarmonyPatch(typeof(MySpaceRespawnComponent), "OnLocalRespawnRequest")]
+        static class AutomaticMultiplayerRespawn
+        {
+            static bool Prefix(string __0, Color __1)
+            {
+                if (!Network.Active)
+                    return true;
+                MyPlayerCollection.RespawnRequest(MySession.Static.LocalHumanPlayer == null, false, 0L, null, 0, __0, __1);
+                return false;
+            }
         }
 
         /// <summary>.NET refuses characters and names that the game writes: the .NET Framework did not check them.</summary>

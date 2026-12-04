@@ -1,0 +1,30 @@
+# Ownership is still calculated while a joined player's character is dead.
+client until player exists=true within=5
+faction create OWN Owners npc
+faction create OTH Strangers npc
+faction war OWN OTH
+enlist Player1 OWN
+expect client faction=OWN within=5
+client expect player faction=OWN within=5
+build mine LargeBlockBatteryBlock owner=Player1 share=None at=here+0,-3,10
+build ours LargeBlockBatteryBlock owner=OWN share=Faction at=mine+5,0,0
+build theirs LargeBlockBatteryBlock owner=OTH share=None at=mine+10,0,0
+build public LargeBlockBatteryBlock owner=OTH share=All at=mine+15,0,0
+build host LargeBlockBatteryBlock owner=player share=None at=mine+20,0,0
+expect host/Battery ownerrelation=Owner
+expect mine/Battery access:Player1=true
+expect ours/Battery access:Player1=true
+expect theirs/Battery access:Player1=false
+expect public/Battery access:Player1=true
+client expect mine/Battery ownerrelation=Owner within=5
+client expect ours/Battery ownerrelation=FactionShare within=5
+client expect theirs/Battery ownerrelation=Enemies within=5
+client expect public/Battery ownerrelation=FactionShare within=5
+char client kill
+expect client dead=true
+client expect mine/Battery ownerrelation=Owner
+client expect theirs/Battery ownerrelation=Enemies
+char client respawn mine+0,3,3
+expect client dead=false
+client expect mine/Battery ownerrelation=Owner
+client expect theirs/Battery ownerrelation=Enemies

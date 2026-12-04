@@ -6,6 +6,7 @@ expect g/Battery pcu>0 share=None access:nobody=false
 set g/Battery share=All
 expect g/Battery share=All access:nobody=true
 set g owner=player
+expect g/Battery ownerrelation=Owner
 set g/Light enabled=false
 toolbar g/Timer group 0 g/Light Lamps OnOff_On
 toolbar g/Timer trigger 0

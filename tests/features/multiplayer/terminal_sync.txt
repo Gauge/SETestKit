@@ -1,5 +1,5 @@
 # A terminal property change syncs both ways between server and client
-build base LargeBlockBatteryBlock at=here+0,-3,10
+build base LargeBlockBatteryBlock at=here+0,-3,10 share=All
 set base/Battery ChargeMode=2
 client expect base/Battery ChargeMode=2
 client set base/Battery ChargeMode=1 name=Cell
