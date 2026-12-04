@@ -1,11 +1,21 @@
 """Offline CLI scenarios for the kit itself."""
+import io
+import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+import urllib.error
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 KIT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(KIT))
+from setkit import workshop, workshop_posts
 
 
 def setk(*args):
@@ -32,6 +42,182 @@ class Report(unittest.TestCase):
         self.assertIn('gh issue list --repo Gauge/SETestKit', out)
         self.assertIn('gh issue create --repo Gauge/SETestKit', out)
         self.assertIn('Post only with their approval.', out)
+
+
+class Workshop(unittest.TestCase):
+    def note(self, date, player=123, text='A &amp; B'):
+        return f'''<div class="commentthread_comment responsive_body_text">
+          <a class="commentthread_author_link" data-miniprofile="{player}"><bdi>Player</bdi></a>
+          <div class="commentthread_comment_timestamp"></div>
+          <div class="commentthread_comment_timestamp" data-timestamp="{date}">Thursday</div>
+          <div class="commentthread_comment_text">{text}</div></div>'''
+
+    def paging(self, prefix, start, end, total):
+        return ''.join(f'<span id="{prefix}_page{field}">{value}</span>'
+                       for field, value in zip(('start', 'end', 'total'), (start, end, total)))
+
+    def listing(self, topics, item='100', start=1, total=None):
+        prefix = f'forum_PublishedFile_5_{item}'
+        rows = ''.join(f'''<div class="forum_topic unread" data-gidforumtopic="{gid}">
+            <a href="https://elsewhere.invalid/" class="forum_topic_overlay"></a>
+            <div class="forum_topic_lastpost" data-timestamp="{date}"></div></div>''' for gid, date in topics)
+        paging = self.paging(prefix, start, start + len(topics) - 1, len(topics) if total is None else total)
+        return f'<div class="forum_area" id="{prefix}_area">{paging}<div id="{prefix}_topics">{rows}</div></div>'
+
+    def topic(self, gid, date, replies, start=1, total=None):
+        prefix = f'commentthread_ForumTopic_6_7_{gid}'
+        paging = self.paging(prefix, start, start + len(replies) - 1, len(replies) if total is None else total)
+        return f'''<div id="forum_op_{gid}">
+          <a class="forum_op_author" href="https://steamcommunity.com/profiles/76561197960265851">Player</a>
+          <div class="commentthread_comment_timestamp" data-timestamp="{date}"></div>
+          <div id="forum_op_topic_{gid}">A &amp; B</div>
+          <div id="forum_op_content_{gid}">First<br>second</div></div>
+          <div class="forumtopic_comments" id="{prefix}_area">{paging}
+          <div id="{prefix}_posts">{''.join(replies)}</div></div>'''
+
+    def rendered_comments(self, notes=(), start=0, total=None):
+        return json.dumps({'success': True, 'comments_html': ''.join(notes), 'start': start,
+                           'total_count': len(notes) if total is None else total})
+
+    def run_offline(self, args, pages):
+        steam = workshop_posts.Steam()
+        requests = []
+
+        def read(url, what, data=None):
+            requests.append((url, data))
+            if url == workshop_posts.API:
+                return json.dumps({'response': {'publishedfiledetails': [
+                    {'result': 1, 'creator': '76561197960265851', 'title': 'Sample',
+                     'tags': [{'tag': 'mod'}], 'description': '[b]Description[/b]'}]}})
+            self.assertTrue(url.startswith(workshop_posts.COMMUNITY), url)
+            suffix = url[len(workshop_posts.COMMUNITY):]
+            return pages[(suffix, data['start']) if data else suffix]
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(workshop, 'Steam', return_value=steam), patch.object(steam, 'read', side_effect=read):
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                status = workshop.main(args)
+        return status, stdout.getvalue(), stderr.getvalue(), requests
+
+    def test_recent_posts_and_safe_text(self):
+        pages = {
+            ('/comment/PublishedFile_Public/render/76561197960265851/100/', 0): self.rendered_comments([
+                self.note(40, 9, '<b>Hi</b><br>&lt;b&gt; &#27;[31m&#x202E;<script>ignore</script>'), self.note(30)]),
+            '/sharedfiles/filedetails/discussions/100': self.listing([(200, 50), (201, 29)]),
+            '/workshop/filedetails/discussion/100/200/': self.topic(200, 31, [self.note(35), self.note(50, 9)]),
+        }
+        status, out, errors, requests = self.run_offline(['comments', '--since', '1970-01-01T01:00:30+01:00', '100'], pages)
+        self.assertEqual((status, errors, len(requests)), (0, '', 4))
+        self.assertEqual(out.splitlines(), [
+            '100 1970-01-01T00:00:50Z player reply [A & B]: A & B',
+            '100 1970-01-01T00:00:40Z player comment: Hi <b> [31m',
+            '100 1970-01-01T00:00:35Z author reply [A & B]: A & B',
+            '100 1970-01-01T00:00:31Z author topic [A & B]: First second',
+        ])
+        self.assertEqual(requests[1][1], {'start': 0, 'count': 11})
+        self.assertTrue(all(data is None for _, data in requests[2:]))
+
+    def test_full_reads_each_page(self):
+        comments = '/comment/PublishedFile_Public/render/76561197960265851/100/'
+        listing = '/sharedfiles/filedetails/discussions/100'
+        topic = '/workshop/filedetails/discussion/100/200/'
+        skipped = [(gid, 1) for gid in range(201, 216)]
+        pages = {
+            (comments, 0): self.rendered_comments([self.note(date) for date in range(80, 30, -1)], total=51),
+            (comments, 50): self.rendered_comments([self.note(30)], start=50, total=51),
+            listing: self.listing(skipped, total=16),
+            listing + '?fp=2': self.listing([(200, 96)], start=16, total=16),
+            topic: self.topic(200, 10, [self.note(date) for date in range(81, 96)], total=16),
+            topic + '?ctp=2': self.topic(200, 10, [self.note(96)], start=16, total=16),
+        }
+        status, out, errors, requests = self.run_offline(['comments', '100', '--full', '--since', '1970-01-01T00:00:02Z'], pages)
+        self.assertEqual((status, errors, len(requests)), (0, '', 7))
+        self.assertEqual(out.count(' comment:'), 51)
+        self.assertEqual(out.count(' reply '), 16)
+        self.assertTrue(out.startswith('100 1970-01-01T00:01:36Z author reply'))
+        self.assertTrue(out.endswith('author topic [A & B]: First\n  second\n'))
+
+    def test_short_stops_at_newest_posts_and_limits_text(self):
+        comments = '/comment/PublishedFile_Public/render/76561197960265851/100/'
+        pages = {
+            (comments, 0): self.rendered_comments([self.note(date, text='x' * 500) for date in range(100, 89, -1)], total=800),
+            '/sharedfiles/filedetails/discussions/100': self.listing([(200, 89)]),
+        }
+        status, out, errors, requests = self.run_offline(['comments', '100'], pages)
+        self.assertEqual((status, errors, len(requests)), (0, '', 3))
+        self.assertEqual(out.count(' author comment: '), 10)
+        self.assertIn('…\n', out)
+        self.assertIn('--full for all matching posts and text', out)
+
+    def test_short_skips_older_reply_pages(self):
+        topic = '/workshop/filedetails/discussion/100/200/'
+        pages = {
+            ('/comment/PublishedFile_Public/render/76561197960265851/100/', 0): self.rendered_comments(),
+            '/sharedfiles/filedetails/discussions/100': self.listing([(200, 46)]),
+            topic: self.topic(200, 1, [self.note(date) for date in range(2, 17)], total=45),
+            topic + '?ctp=3': self.topic(200, 1, [self.note(date) for date in range(32, 47)], start=31, total=45),
+        }
+        status, out, errors, requests = self.run_offline(['comments', '100'], pages)
+        self.assertEqual((status, errors, len(requests)), (0, '', 5))
+        self.assertTrue(out.startswith('100 1970-01-01T00:00:46Z author reply'))
+        self.assertEqual(out.count(' reply '), 10)
+        self.assertNotIn(' author topic ', out)
+
+    def test_nearest_ini_and_empty_items(self):
+        pages = {}
+        for item in ('100', '101'):
+            pages[f'/sharedfiles/filedetails/discussions/{item}'] = self.listing([], item=item)
+            pages[(f'/comment/PublishedFile_Public/render/76561197960265851/{item}/', 0)] = self.rendered_comments()
+        status, out, errors, requests = self.run_offline(['comments', '100', '101', '100'], pages)
+        self.assertEqual((status, errors, len(requests)), (0, '', 6))
+        self.assertEqual(out, '100: no comments or discussions\n101: no comments or discussions\n')
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            subfolder = root / 'inside'
+            subfolder.mkdir()
+            (root / 'setk.ini').write_text('[mod]\nworkshop = 101\n', encoding='utf-8')
+            with patch.dict(os.environ, {'SETK_CONFIG': ''}), patch('setkit.common.Path.cwd', return_value=subfolder):
+                status, out, errors, _ = self.run_offline(['comments'], pages)
+        self.assertEqual((status, out, errors), (0, '101: no comments or discussions\n', ''))
+
+    def test_unavailable_or_changed_pages_fail_visibly(self):
+        comments = ('/comment/PublishedFile_Public/render/76561197960265851/100/', 0)
+        listing = '/sharedfiles/filedetails/discussions/100'
+        topic = '/workshop/filedetails/discussion/100/200/'
+        for pages, what in (
+            ({comments: '<html>Sign in</html>'}, 'item 100 comments'),
+            ({comments: '{"success": false}'}, 'item 100 comments'),
+            ({comments: self.rendered_comments(total=1)}, 'item 100 comments'),
+            ({comments: self.rendered_comments([self.note(30).replace('commentthread_comment_text', 'changed')])}, 'item 100 comments'),
+            ({comments: self.rendered_comments(), listing: '<html>Sign in</html>'}, 'item 100 discussions'),
+            ({comments: self.rendered_comments(), listing: self.listing([], total=1)}, 'item 100 discussions'),
+            ({comments: self.rendered_comments(), listing: self.listing([(200, 20)]), topic: '<html>Sign in</html>'}, 'item 100 discussion 200'),
+        ):
+            with self.subTest(pages=pages):
+                status, out, errors, _ = self.run_offline(['comments', '100'], pages)
+                self.assertEqual((status, out), (2, ''))
+                self.assertIn(what, errors)
+                self.assertNotIn('no comments', errors)
+        steam = workshop_posts.Steam()
+        url = workshop_posts.COMMUNITY + listing
+        for status in (403, 429, 503):
+            error = urllib.error.HTTPError(url, status, 'Unavailable', {}, None)
+            with patch.object(steam.opener, 'open', side_effect=error), patch.object(workshop_posts.time, 'sleep'):
+                with self.assertRaisesRegex(workshop.Fail, f'item 100 discussions .*HTTP {status}'):
+                    steam.read(url, 'item 100 discussions')
+
+    def test_help_bad_arguments_and_old_form(self):
+        code, out = setk('workshop', 'help')
+        self.assertEqual(code, 0)
+        self.assertIn('setk workshop comments', out)
+        for args in (('comments', 'not-id'), ('comments', '100', '--since', '2026-02-30'),
+                     ('comments', '100', '--unknown')):
+            code, out = setk('workshop', *args)
+            self.assertEqual(code, 2, out)
+        status, out, errors, requests = self.run_offline(['100', '--full'], {})
+        self.assertEqual((status, errors, len(requests)), (0, '', 1))
+        self.assertIn('Sample\ntags: mod\n', out)
+        self.assertTrue(out.endswith('Description\n'))
 
 
 class Search(unittest.TestCase):

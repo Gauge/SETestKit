@@ -25,6 +25,7 @@ usage: setk <command> [args]        new here? setk guide
     search <words>             find game types, members, references and descendants
     update                     after a game update: is the engine all right on the new game?
     workshop <id>              a Steam Workshop item's title, tags and description
+    workshop comments [<id> ...]  public comments, discussion topics and replies
     selftest                   the kit's own tests
 """
 import importlib
