@@ -1,18 +1,19 @@
 # SETestKit: working on the kit itself
 
-Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading: `./setk guide`.
+It tests Space Engineers mods, anyone's. To use it on a mod, stop reading: `./setk guide`.
 
 ## Rules
 
-1. Every token an AI reads costs. One question, one answer, in one line where it can be. Passing is quiet.
+1. Mostly AI uses it: every token it reads costs. One question, one answer, in one line where it can be. Passing is quiet.
 2. A failure says what was expected, what was found, what would have worked, and what the mod threw meanwhile.
 3. Nothing passes by not running. No value the game has not computed yet.
 4. Wait in the game, not outside it.
 5. Leave no trace: test code never stays in the Mods folder (mods are published from there), the player's saves, settings and last session stay as they were. `Live.note` and `Live.put` remember what to take out.
 6. Every command and value has a scenario in `tests/features`, every feature a line in `docs/features.txt`, every setting and variable a text. `setk selftest` fails otherwise.
-7. Multiplayer is synthetic only, by the user's decision: joined players in the engine, or `FakeNetwork`. No real server, no uploads, no way around the game's checks.
+7. Multiplayer is synthetic only: joined players in the engine, or `FakeNetwork`. No real server, no uploads, no way around the game's checks.
 8. Runs on Linux and Windows. Per-system code lives in `game_linux.py` and `game_windows.py` only. Python standard library only.
-9. Builds run at low priority on one node (`heavy`), and the game at the lowest settings: the machine is often busy.
+9. No mod, player or machine is special: nothing may need the author's own mods, saves or folders. Plain mods and MDK2 projects work alike.
+10. Builds run at low priority on one node (`heavy`), and the game at the lowest settings: the machine is often busy.
 
 ## Where things are
 
@@ -24,13 +25,14 @@ Only AI uses it, to test Space Engineers mods. To use it on a mod, stop reading:
       update.py           builds the engine, and checks it after game updates (below)
       scenarios.py        the scenarios, in either                              how.py      setk how
       world.py            builds the test world from a save                     common.py   setk.ini, paths, builds, the lock
+      lint.py             the mod's files, without the game                     mwm.py      reads model files, for lint
+      init.py             setk.ini for a mod there is                           mdk.py      a plain mod becomes an MDK2 project
     bridge/             the mod that runs the commands in the game (below)
     testing/            SETestKit.Engine: the game's code without the game (below); SETestKit.Sim: its program
                         SETestKit.Testing: the unit test library: FakeGame, FakeNetwork, Cost, KnownDefect
     templates/mod/      what setk new writes
     docs/               what setk how searches: features.txt (the game), reference.md (the kit)
     tests/features/     the scenarios, and a small fixture mod for what the plain game has no example of
-    examples/gridgarage/  a real mod driven from outside its repository
 
 ## Checking a change
 
@@ -54,7 +56,7 @@ The engine is built with the game's private members, so an update can break it. 
 
 - `Changes.cs` finds what is gone or new, and writes an engine that does without it. It and `Program.cs` may not use the game's types.
 - A patch that no longer fits is skipped, and so is a bridge command that no longer compiles: both are named in `output.txt`. Do not make one depend on another.
-- Tests run on the newest game only, by the user's decision: players have no other. `out/game/fitted` is the code of the last game all scenarios passed on, to build and compare with, never to run.
+- Tests run on the newest game only: players have no other. `out/game/fitted` is the code of the last game all scenarios passed on, to build and compare with, never to run.
 - `Next.cs` makes a game update up for the selftest. When a real one breaks something in a new way, add that way.
 - New code: prefer members that mods may use, then public ones. Nothing the engine can do without may stop it: `?.` after reflection. `Idle.Of<T>` fits any version of an interface.
 

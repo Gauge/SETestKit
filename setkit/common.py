@@ -72,6 +72,9 @@ def find_config():
 
 # --- the game --------------------------------------------------------------------------------------
 
+NOT_SHIPPED = set('bin obj out test tests doc docs tools examples artifacts packages properties node_modules source src license readme .csproj .sln .slnx '
+                  '.user .suo .md .ini .props .targets .sh .bat .ps1 .py .zip .7z .rar .gz .xz .blend .psd'.split())
+
 def steam_roots():
     roots = []
     if WINDOWS:
@@ -85,7 +88,9 @@ def steam_roots():
                 pass
         roots.append(Path(r'C:\Program Files (x86)\Steam'))
     else:
-        roots += [Path.home() / '.local/share/Steam', Path.home() / '.steam/steam']
+        roots += [Path.home() / where for where in (
+            '.local/share/Steam', '.steam/steam', '.steam/root', '.steam/debian-installation', 'snap/steam/common/.local/share/Steam',
+            '.var/app/com.valvesoftware.Steam/.local/share/Steam', '.var/app/com.valvesoftware.Steam/data/Steam')]
     return [r for r in roots if r.is_dir()]
 
 
@@ -95,6 +100,14 @@ def mdk_project(root):
         if 'Mal.Mdk2' in read_text(f):
             return f.relative_to(root).as_posix()
     return ''
+
+
+def inside(folder, *names):
+    """folder/name/..., spelled as it is there: Windows does not mind data/scripts."""
+    for name in names:
+        exact = folder / name
+        folder = exact if exact.exists() or not folder.is_dir() else next((p for p in sorted(folder.iterdir()) if p.name.lower() == name.lower()), exact)
+    return folder
 
 
 def detect_game():
@@ -119,7 +132,10 @@ def detect_mods(bin64):
         base = (Path(bin64).parents[2] / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
     else:
         return ''
-    return str(base / 'Mods') if (base / 'Mods').is_dir() else ''
+    if not base.is_dir():
+        return ''
+    (base / 'Mods').mkdir(exist_ok=True)    # the game makes it with the first local mod
+    return str(base / 'Mods')
 
 
 class Context:
@@ -186,7 +202,21 @@ class Context:
             source = folder / 'Source' if (folder / 'Source').is_dir() else folder
             return self.cfg_path('mod', 'scripts') or source, self.cfg_path('mod', 'content') or folder / 'Content'
         content = self.cfg_path('mod', 'content', '.')
-        return self.cfg_path('mod', 'scripts') or content / 'Data' / 'Scripts', content
+        return self.cfg_path('mod', 'scripts') or inside(content, 'Data', 'Scripts'), content
+
+    def assemblies(self):
+        """[(name, files)]: what the game compiles of a plain mod, in its order. A file beside the script folders is on its own."""
+        scripts = self.scripts_and_content()[0]
+        places = sorted(scripts.iterdir(), key=lambda p: (p.is_dir(), p.name.upper())) if scripts.is_dir() else []
+        found = [(p.name, sorted(p.rglob('*.cs')) if p.is_dir() else [p] if p.suffix.lower() == '.cs' else []) for p in places]
+        return [(name, files) for name, files in found if files]
+
+    def ships(self):
+        """What a plain mod is published with: [mod] copy, or all that is beside Data but a developer's own files."""
+        content, named = self.cfg_path('mod', 'content', '.'), self.cfg('mod', 'copy').split()
+        if named:
+            return [p for p in (inside(content, n) for n in named) if p.exists()]
+        return [p for p in sorted(content.iterdir()) if p.name[0] != '.' and p.name.lower() not in NOT_SHIPPED and p.suffix.lower() not in NOT_SHIPPED]
 
 
 # --- running things: niced, one build node -----------------------------------------------------------

@@ -14,13 +14,14 @@ Exit 1 on any failure.
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import control, faults, how, live as livegame, png, scenarios, screen, update, world
+from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, world
 from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -47,6 +48,7 @@ BLOCKS = r'''<?xml version="1.0"?>
       <Id><TypeId>UpgradeModule</TypeId><SubtypeId>Box</SubtypeId></Id>
       <CubeSize>Large</CubeSize><BlockPairName>Box</BlockPairName>
       <Model>Models\box.mwm</Model>
+      <Components><Component Subtype="SteelPlate" Count="70000" /></Components>
       <Icon>Textures\GUI\Icons\Cubes\nothing_here.dds</Icon>
     </Definition>
     <Definition>
@@ -58,6 +60,8 @@ BLOCKS = r'''<?xml version="1.0"?>
       <Id><TypeId>UpgradeModule</TypeId><SubtypeId>Crate</SubtypeId></Id>
       <CubeSize>Large</CubeSize><BlockPairName>Crate</BlockPairName>
       <BuildProgressModels><Model BuildPercentUpperBound="1.0" File="Models\gone.mwm" /></BuildProgressModels>
+      <FuelInfos><FuelInfo><FuelId /><Id><TypeId>Ingot</TypeId><SubtypeId>Fuel</SubtypeId></Id></FuelInfo>
+        <FuelInfo><Id><TypeId>Ingot</TypeId><SubtypeId>Fuel</SubtypeId></Id></FuelInfo></FuelInfos>
     </Definition>
   </CubeBlocks>
   <EntityContainers>
@@ -89,10 +93,10 @@ def setk(*args, cwd=None, **more):
 
 def test_basics(work):
     print('basics')
-    write_text(work / 't.ini', '; comment\n[mod]\nname = Grid Garage        ; trailing comment\nproject=gridstorage.csproj\n'
+    write_text(work / 't.ini', '; comment\n[mod]\nname = My Mod        ; trailing comment\nproject=mymod.csproj\n'
                                '[world]\nset = A=1, B = two\nname =   ; none\n')
     ini = read_ini(work / 't.ini')
-    check(ini['mod']['name'] == 'Grid Garage' and ini['mod']['project'] == 'gridstorage.csproj', 'ini: trailing comments, spaces around =', ini)
+    check(ini['mod']['name'] == 'My Mod' and ini['mod']['project'] == 'mymod.csproj', 'ini: trailing comments, spaces around =', ini)
     check(ini['world'] == {'set': 'A=1, B = two', 'name': ''}, 'ini: values containing =, empty values', ini)
 
     real = work / 'real folder'
@@ -139,25 +143,68 @@ def test_world(work):
     check((w / 'planet.vx2').is_file() and (w / 'Storage/x/cfg.json').is_file(), 'copies the planet and extra files')
 
 
+def model(lods=(), textures=(), dummies=(), sections=()):
+    """A model file with nothing to see in it, as the game's importer reads one."""
+    def text(t): return bytes([len(t)]) + t.encode()
+    def num(n): return struct.pack('<i', n)
+    def pairs(d): return num(len(d)) + b''.join(text(k) + text(v) for k, v in d.items())
+    tags = {'LODs': num(len(lods)) + b''.join(num(0) + text(l) + text('') for l in lods),
+            'MeshParts': num(len(textures)) + b''.join(num(0) + num(1) + num(0) + b'\1' + text('m') + pairs({'ColorMetalTexture': t}) + pairs({}) + text('MESH') for t in textures),
+            'Dummies': num(len(dummies)) + b''.join(text(n) + bytes(64) + pairs(d) for n, d in dummies),
+            'Sections': num(len(sections)) + b''.join(text(n) + num(1) + text('m') + num(0) + num(0) for n in sections)}
+    head = text('Debug') + num(1) + text('Version:01157002')
+    at = len(head) + 4 + sum(len(text(n)) + 4 for n in tags)
+    index, body = num(len(tags)), b''
+    for name, data in tags.items():
+        index += text(name) + num(at + len(body))
+        body += text(name) + data
+    return head + index + body
+
+
+def test_models(work):
+    print('lint: models')
+    mod, game = work / 'models', work / 'content'
+    for path, data in {
+            'Models/ok.mwm': model(['Models\\OK_LOD1', 'Models\\vanilla.mwm'], ['Textures\\a.dds', 'Textures\\game.dds'],
+                                   [('subpart_door', {'file': 'Door'}), ('detector_x', {'highlight': 'x_section;subpart_door'})], ['x_section']),
+            'Models/ok_LOD1.mwm': model(dummies=[('detector_x', {'highlight': 'x_section'}), ('subpart_door', {'file': 'Gone'})]),
+            'Models/Door.mwm': model(),
+            'Models/bad.mwm': model(['Models\\far.mwm'], ['Textures\\none.dds'], [('subpart_lid', {'file': 'lid'}), ('detector_y', {'highlight': 'y_section'})], ['x_section']),
+            'Models/cut.mwm': model(['Models\\far.mwm'])[:60]}.items():
+        (mod / path).parent.mkdir(parents=True, exist_ok=True)
+        (mod / path).write_bytes(data)
+    write_text(mod / 'Textures/A.dds', '')
+    write_text(game / 'Textures/game.dds', '')
+    write_text(game / 'Models/vanilla.mwm', '')
+    del lint.errors[:], lint.warnings[:]
+    lint.lint_models(str(mod), str(game), lint.CaseInsensitiveFs())
+    said = '\n'.join(lint.errors + lint.warnings)
+    for want in ('bad.mwm: its LOD far.mwm', 'bad.mwm: subpart subpart_lid', 'bad.mwm: texture Textures\\none.dds', 'bad.mwm: highlight of detector_y', 'cut.mwm: the game cannot read'):
+        check(want in said, 'finds: ' + want, said)
+    check(len(lint.errors) == 3 and len(lint.warnings) == 2, 'and nothing else: files of the game, another case, and the dummies of LODs are fine', said)
+
+
 def test_lint(work):
     print('lint')
     m = work / 'broken'
     write_text(m / 'setk.ini', '[mod]\nname = Broken\nfolder = Broken\n')
     write_text(m / 'Data/Blocks.sbc', BLOCKS)
     write_text(m / 'Data/Unbound.sbc', '<Definitions><Bad xsi:type="X"></Bad></Definitions>')
-    write_text(m / 'Models/box.mwm', 'mwm')
-    write_text(m / 'Data/Scripts/Loose.cs', 'class Loose {}')
+    (m / 'Models').mkdir()
+    (m / 'Models/box.mwm').write_bytes(model())
+    write_text(m / 'Data/Scripts/Second/Late.cs', '[MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)] class Late : MySessionComponentBase {}')
     write_text(m / 'Data/Stray.cs', 'class Stray {}')
     write_text(m / 'Data/Scripts/Broken/Comp.cs', COMPONENT)
     code, out = setk('lint', '--no-game', cwd=m)
     check(code == 1, 'fails the broken mod', out)
     for want in ('Unbound.sbc: not well-formed', 'Definition UpgradeModule/Box is also in', 'both have BlockPairName Crate',
-                 'nothing_here.dds is not in', 'gone.mwm is not in', 'Data/Scripts/Loose.cs: directly in Data/Scripts',
-                 'Data/Stray.cs: outside Data/Scripts', 'subtype "NoSuchBlock"', 'Guid 0f8a7c55-1111-2222-3333-444455556666', 'no metadata.mod'):
+                 'nothing_here.dds is not in', 'gone.mwm is not in', 'Data/Scripts/Second/Late.cs: its session component never starts',
+                 'Data/Stray.cs: outside Data/Scripts', 'Count="70000" is not', 'subtype "NoSuchBlock"', 'Guid 0f8a7c55-1111-2222-3333-444455556666', 'no metadata.mod'):
         check(want in out, 'finds: ' + want, out)
     check('subtype "Box"' not in out, 'a defined subtype is not reported')
+    check('Ingot/Fuel' not in out, 'an id that only refers to a definition is not one')
     check('BOX.mwm' not in out, 'asset paths ignore case, as the game does')
-    check(out.count('ERROR ') == 7 and out.count('WARN ') == 3, 'exactly the 7 errors and 3 warnings planted', out)
+    check(out.count('ERROR ') == 8 and out.count('WARN ') == 3, 'exactly the 8 errors and 3 warnings planted', out)
 
 
 LOG = """2026-12-02 10:00:00.100 - Thread:   1 ->  Loading
@@ -320,6 +367,31 @@ def test_update(work):
             remove(file)
 
 
+def test_plain_mod(work):
+    print('a plain mod, in a folder of its own, and its way to MDK2 (setk mdk)')
+    top, usings = work / 'plain', 'using VRage.Game.Components;\n'
+    mod = top / 'src/My [Mod]'
+    code = 'namespace Plain { [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)] public class Core : MySessionComponentBase { public const string At = @"a\\b"; } }\n'
+    write_text(mod / 'data/scripts/Plain Mod/Core.cs', code)
+    write_text(mod / 'data/Blocks.sbc', '<Definitions></Definitions>')
+    write_text(mod / 'metadata.mod', '<ModMetadata />')
+    write_text(top / 'README.md', 'not part of the mod')
+    result, out = setk('init', top)
+    check(result == 0 and read_ini(top / 'setk.ini')['mod']['content'] == 'src/My [Mod]', 'init finds it', out)
+    result, out = setk('check', cwd=top)
+    check(result == 0 and 'PASS scripts-Plain Mod' in out, 'check adds the usings that the game adds', out)
+    result, out = setk('mdk', '--yes', cwd=top)
+    check(result and 'nothing is changed' in out and 'using VRage.Game.Components;' in out and (mod / 'data').is_dir(), 'mdk changes nothing when MDK2 cannot build it', out)
+    write_text(mod / 'data/scripts/Plain Mod/Core.cs', usings + code)
+    result, out = setk('mdk', cwd=top)
+    check(result == 0 and 'it works' in out and (mod / 'data').is_dir(), 'mdk tries it on a copy', out)
+    result, out = setk('mdk', '--yes', cwd=top)
+    check(result == 0 and (top / 'Plain Mod.csproj').is_file() and (top / 'Source/Core.cs').is_file() and (top / 'Content/Data/Blocks.sbc').is_file(), 'mdk --yes converts it', out)
+    result, out = setk('test', cwd=top)
+    setk('sim', 'down', cwd=top)
+    check(result == 0, 'and it still passes its tests', out)
+
+
 def test_scaffold(work, live):
     print('scaffold (setk new); builds run at low priority')
     mod = work / 'SetkSelftest'
@@ -392,12 +464,14 @@ def main(argv):
     test_basics(work)
     test_world(work)
     test_lint(work)
+    test_models(work)
     test_control(work)
     test_mods_folder(work)
     test_knowledge()
     if '--quick' not in argv:
         test_library()
         test_engine()
+        test_plain_mod(work)
         test_scaffold(work, '--live' in argv)
         test_update(work)
     print('\nselftest: %d passed, %d failed' % (passed, failed))

@@ -2,22 +2,23 @@ Sections for setk how. The heading is the name, then words it is also found by.
 
 ## setk.ini | config, mod settings, folders
 At the mod's root, paths relative to it. setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
-    [mod]    name = Grid Garage
-             project = gridstorage.csproj         an MDK2 project: packed to Mods/<project name>
-             folder = GridGarage                  or a plain mod: copied to Mods/<folder>
-             copy = Data Models metadata.mod      ...only these (default: the usual folders)
-             scripts = Source / content = Content where .cs files are, what ships at the mod's root
-             workshop = 1893742731                the published id: for upgrade and LT_MOD=workshop
+    [mod]    name = My Mod
+             project = MyMod.csproj               an MDK2 project: packed to Mods/<project name>
+             folder = MyMod                       or a plain mod: copied to Mods/<folder>
+             copy = Data Models metadata.mod      ...only these (default: all but a developer's own files)
+             content = src/MyMod                  where its Data folder is, when not beside setk.ini
+             scripts = Code                       where its .cs files are, when not in Source or Data/Scripts
+             workshop = 1234567890                the published id: for upgrade and LT_MOD=workshop
              load = none                          what to load: local (default), workshop or none (LT_MOD wins)
              keep = no                            takes the mod out of the Mods folder again when the game stops
     [log]    mine = regex                         the mod's own log lines (setk live log)
              errors = regex                       lines that fail a run, besides compile errors and exceptions
-    [world]  name = GarageLive                    the test world, built beside your saves
-             source = ToastyBugs                  the save its planet and character are copied from (never changed)
+    [world]  name = MyModLive                     the test world, built beside your saves
+             source = My Save                     the save its planet and character are copied from (never changed; default: Earth)
              set = EnableSpectator=true, X=1      session settings
              copy = Storage/<mod id>_<script folder>/cfg.xml=tests/live/cfg.xml    files placed in the world
     [mods]   extra = AddOn=examples/AddOn         local mods loaded beside it
-             workshop = 1965654081 2756894170     dependencies, subscribed once
+             workshop = 1234567890 1234567891     dependencies, subscribed once
     [live]   scenarios, commands                  other folders than tests/live/scenarios and tests/live/commands
     [tests]  command = python tools/validate.py   the unit tests, for setk test and setk mutate
 
@@ -31,15 +32,15 @@ Check the state before the action as well as after it, or the test cannot fail. 
 ## commands of a mod's own | internals, ModCommands, every tick, in-game test code, probe, custom command, custom value
 For what only the mod knows. Classes in tests/live/commands/*.cs, compiled into the mod while the test game runs, so they can use its internal members. C# 6.
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)]
-    public class GarageCommands : SETestKit.ModCommands
+    public class MyModCommands : SETestKit.ModCommands
     {
         protected override void Register()
         {
-            Adds<IMyTerminalBlock>("stored", "how many grids the garage holds", block => Garage.Of(block).Count);
-            On("fill", "fill <count>", "fills every garage", words => { Garage.FillAll(int.Parse(words[0])); return null; });
+            Adds<IMyTerminalBlock>("stored", "how many items the store holds", block => Store.Of(block).Count);
+            On("fill", "fill <count>", "fills every store", words => { Store.FillAll(int.Parse(words[0])); return null; });
         }
     }
-Then: setk do "fill 3; expect base/Garage stored=3 within=5". Throw an exception to fail: its message is what is printed.
+Then: setk do "fill 3; expect base/Store stored=3 within=5". Throw an exception to fail: its message is what is printed.
 It is a session component: for code that runs every tick use MyUpdateOrder.AfterSimulation and override UpdateAfterSimulation.
 
 ## unit tests | offline tests, xunit, test project, SETestKit.props
@@ -71,11 +72,11 @@ The rules: a player's SendMessageToOthers reaches the others as if from the serv
 
 ## Cost | performance, slow, speed
 Fails a unit test when mod code takes over 3% more instructions than before; a busy machine does not matter.
-    Cost.Check("a tick with 100 garages", () => core.Tick());
+    Cost.Check("a tick with 100 stores", () => core.Tick());
 The first run records it in tests/costs.json: commit that. Accept a new cost with SETK_ACCEPT=1.
 
 ## KnownDefect | known bug
-    KnownDefect.Expect("R01", () => Assert.Equal(3, garage.Count));
+    KnownDefect.Expect("R01", () => Assert.Equal(3, store.Count));
 The correct behaviour, as an assertion. It passes while the bug exists and fails once it is fixed: then keep only the assertion.
 
 ## looks | screenshot, picture, compare, visual, HUD, rendering
@@ -93,6 +94,10 @@ Windows: only starting the game and loading a mod have run there, under Wine.
 
 ## game updates | new game version, patch, engine broke, keeps working
 Tests always run on the installed game. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
+
+## MDK2 | mdk, convert, plain mod, Visual Studio, project, csproj
+Recommended, not needed: every command works on a plain mod (a Data folder) and on an MDK2 project (github.com/malforge/mdk2) alike. MDK2 shows forbidden calls while you write, and packs the mod at every build. setk new makes such a project.
+setk mdk tries whether a plain mod can become one and changes nothing; setk mdk --yes does it. Not for mods with several script folders, or .cs files directly in Data/Scripts: MDK2 packs one folder.
 
 ## published mods | rename, script folder, publishing, upgrade
 Never rename an MDK2 project or a script folder after publishing: the game names each world's Storage/<mod id>_<script folder> after it, so every world would lose its settings. setk lint compares it with the published copy. An upgrade scenario proves old worlds still load.

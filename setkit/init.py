@@ -1,6 +1,6 @@
 """setk init [dir] [--force]: write a setk.ini for an existing mod, guessing what it can from the
 repository: an MDK2 project (a .csproj using Mal.Mdk2, at the root or one folder down) or a plain mod
-(Data/ at the root), the Workshop id (modinfo.sbmi) and the test command. Review the
+(a Data folder, at the root or up to two folders down), the Workshop id (modinfo.sbmi) and the test command. Review the
 result: the sections it could not guess are left commented. Also writes, when there is none yet, a first scenario
 that builds every block of the mod, and AGENTS.md and CLAUDE.md, which tell AI about the kit.
 
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree
 
-from .common import KIT, Context, Fail, mdk_project, read_text, write_text
+from .common import KIT, NOT_SHIPPED, Context, Fail, inside, mdk_project, read_text, write_text
 from .lint import definition_id
 
 SKIP = {'bin', 'obj', 'out', '.git'}
@@ -28,10 +28,17 @@ def find(root, pattern, depth):
             yield p
 
 
+def plain_mods(root):
+    """The folders that hold a mod: its Data has definitions or scripts."""
+    found = [data.parent for data in find(root, '[Dd][Aa][Tt][Aa]', 3)
+             if not (NOT_SHIPPED - {'src', 'source'}) & {p.lower() for p in data.relative_to(root).parts} and any(f.suffix.lower() in ('.sbc', '.cs') for f in data.rglob('*'))]
+    return [root] if root in found else [f for f in found if not any(other in f.parents for other in found)]
+
+
 def blocks(content):
     """{cube size: [what setk do calls each block the mod defines]}"""
     found = {}
-    for path in sorted((content / 'Data').rglob('*.sbc')):
+    for path in sorted(inside(content, 'Data').rglob('*.sbc')):
         try:
             tree = ElementTree.parse(path)
         except ElementTree.ParseError:
@@ -113,6 +120,13 @@ def main(argv):
         raise Fail('%s exists (--force replaces it)' % out)
 
     name, project = root.name, mdk_project(root)
+    mods = [root] if project else plain_mods(root)
+    if len(mods) > 1:
+        raise Fail('%d mods here, each needs its own setk.ini: %s' % (len(mods), ', '.join('setk init "%s"' % m.relative_to(root).as_posix() for m in mods)))
+    if not mods and not force:
+        raise Fail('an in-game script, not a mod: a programmable block runs it (setk how programmable block)' if list(root.glob('[Ss]cript.cs')) else
+                   'no mod here: no Data folder with definitions or scripts. A new one: setk new (--force writes setk.ini anyway)')
+    content = mods[0] if mods else root
     workshop = None
     for sbmi in find(root, 'modinfo.sbmi', 3):
         ids = re.findall(r'<(?:Id|WorkshopId)>([1-9]\d*)</', read_text(sbmi))
@@ -135,13 +149,14 @@ def main(argv):
     if project:
         lines += ['project = %s              ; MDK2: setk live packs it to Mods/<project name>' % project]
     else:
-        lines += ['folder = %s                  ; Mods/<folder>' % name,
-                  'copy = Data Models Textures Audio metadata.mod modinfo.sbmi thumb.png thumb.jpg']
+        lines += ['folder = %s                  ; Mods/<folder>' % content.name]
+        if content != root:
+            lines += ['content = %s' % content.relative_to(root).as_posix()]
     lines += ['workshop = %s            ; from %s' % workshop if workshop else '; workshop = <published id>', '',
-              '[log]', "mine = %s                    ; regex for the mod's own log lines (setk live log)" % name,
+              '[log]', "mine = %s                    ; regex for the mod's own log lines (setk live log)" % re.sub(r'([][\\.^$*+?{}|()])', r'\\\1', name),
               "; errors = <regex for the mod's own error lines>", '',
               '[world]', 'name = %sLive' % re.sub('[^A-Za-z0-9]', '', name),
-              'source = ToastyBugs             ; a save in your profile to copy the planet and player from',
+              "; source = <one of your saves>   ; copies its planet and player (default: the game's Empty World, on Earth)",
               '; set = InventorySizeMultiplier=3', '',
               '[mods]', '; extra = OtherMod=../OtherMod  ; local mods loaded beside this one',
               '; workshop = 1234567890         ; workshop dependencies (subscribed once)', '']
@@ -152,7 +167,7 @@ def main(argv):
     scenarios = root / tests_folder / 'live/scenarios'
     first = not any(scenarios.rglob('*.txt'))
     if first:
-        content = (root / project).parent / 'Content' if project else root
+        content = (root / project).parent / 'Content' if project else content
         write_text(scenarios / 'loads.txt', first_scenario(name, content if content.is_dir() else root))
     notes = [root / 'AGENTS.md', root / 'CLAUDE.md']
     told = not any(f.exists() for f in notes)
@@ -162,7 +177,9 @@ def main(argv):
         write_text(notes[1], '@AGENTS.md\n')
 
     print('wrote %s' % out)
-    print('  ' + ('MDK2 project %s' % project if project else 'plain mod (no MDK2 project found)'))
+    print('  ' + ('MDK2 project %s' % project if project else 'plain mod, in %s' % content.relative_to(root).as_posix() if content != root else 'plain mod'))
+    if not project and inside(content, 'Data', 'Scripts').is_dir():
+        print('  recommended, not needed: setk mdk makes it an MDK2 project')
     print('  ' + ('workshop %s' % workshop[0] if workshop else 'no workshop id (modinfo.sbmi not found)'))
     print('  ' + ('AGENTS.md and CLAUDE.md point to setk guide' if told else
                   'add to %s: test with SETestKit, run setk guide' % next(f.name for f in notes if f.exists())))

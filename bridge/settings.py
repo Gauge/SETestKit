@@ -7,7 +7,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
 source = subprocess.run([sys.executable, str(KIT / 'setk'), 'decompile', 'VRage.Game.MyObjectBuilder_SessionSettings'],
-                        stdout=subprocess.PIPE, check=True, cwd=str(KIT / 'examples' / 'gridgarage')).stdout.decode().split()[-1]
+                        stdout=subprocess.PIPE, check=True, cwd=str(KIT / 'tests' / 'features')).stdout.decode().split()[-1]
 PARSE = {'bool': 'Bool(value)', 'bool?': 'Bool(value)', 'int': '(int)Number(value)', 'float': '(float)Number(value)', 'short': '(short)Number(value)',
          'double': 'Number(value)', 'uint': '(uint)Number(value)', 'long': '(long)Number(value)',
          'MyGameModeEnum': 'Choice<MyGameModeEnum>(value)', 'MyOnlineModeEnum': 'Choice<MyOnlineModeEnum>(value)',

@@ -54,6 +54,8 @@ static KeySym sym(const char *s)
     if (!strcasecmp(s, "enter")) return XK_Return;
     if (!strcasecmp(s, "esc")) return XK_Escape;
     if (!strcasecmp(s, "backspace")) return XK_BackSpace;
+    if (!strcasecmp(s, "pageup")) return XK_Page_Up;
+    if (!strcasecmp(s, "pagedown")) return XK_Page_Down;
     KeySym k = XStringToKeysym(s);
     if (k != NoSymbol) return k;
     char name[64] = "";     // X has it as Page_Up or F4

@@ -96,6 +96,7 @@ namespace SETestKit.Testing
             MySandboxGame.Static = game;
             game.IsActive = true;
             game.UpdateThread = Thread.CurrentThread;
+            VRage.Game.Components.MyPositionComponentBase.OnReportInvalidMatrix = game.ReportInvalidMatrix;     // with it, the game refuses positions that are no numbers
             game.SessionCompatHelper = (MySessionCompatHelper)Activator.CreateInstance(Sandbox.Game.MyPerGameSettings.CompatHelperType);
             MyFakes.PRECISE_SIM_SPEED = true;   // the other way counts ticks in a second of the clock on the wall
             typeof(Sandbox.Engine.Platform.Game).GetField("m_targetMs", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, 1000 / 60f);

@@ -6,11 +6,12 @@ usage: setk <command> [args]        new here? setk guide
   a mod (run inside its repository; setk.ini says what it is)
     init [dir]                 write a setk.ini for an existing mod, guessing what it can
     check                      compile the mod's scripts against the game and its script whitelist
-    lint                       check the mod's definitions: XML, ids, assets, script descriptors
+    lint                       check the mod's definitions and models: XML, ids, assets, LODs, script descriptors
     test [name ...]            all that can be checked without the game: lint, check, unit tests, scenarios
     sim <cmd>                  the game's engine without the game: up down reload test errors log
     live <cmd>                 the real game: up down reload test errors log shot say
     do "<commands>"            build, change and check things in a running world (sim, or live when it is up)
+    mdk [--yes]                make a plain mod an MDK2 project (recommended, not needed)
     mutate <file> <find> <replace> [-- cmd]
                                change the code, run the tests, put it back: do the tests notice?
 
@@ -30,7 +31,7 @@ import sys
 from .common import Fail
 
 COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'selftest',
-                                     'guide', 'how')}
+                                     'guide', 'how', 'mdk')}
 COMMANDS['test'] = ('tests', 'main')
 COMMANDS['do'] = ('control', 'main')
 

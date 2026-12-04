@@ -14,7 +14,7 @@ briefing Bring the uranium
 until world texts~uranium within=2
 key Escape
 until world texts!~uranium within=3
-set g/LCD screen.text="Garage 3 of 5"
+set g/LCD screen.text="Dock 3 of 5"
 until g/LCD screen.drawn~"3 of 5" within=5
 set g/LCD sketch="Reactor hot"
 until g/LCD screen.drawn~"Reactor hot" screen.drawn~"SquareSimple 200x20 255,0,0" within=5

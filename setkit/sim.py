@@ -13,7 +13,6 @@ SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT
 import hashlib
 import os
 import re
-import shutil
 import signal
 import subprocess
 import time
@@ -25,7 +24,6 @@ from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
 
 COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy', 'say', 'key', 'click')
-GROUND = 61996.8    # metres from the planet's centre to the ground where the player stands
 USER = '76561190000000001'    # the engine's player: the game keeps a world, and what mods write in it, in a folder of that name
 
 
@@ -190,30 +188,8 @@ class Sim(Live):
         return Engine(ctx)
 
     def find_world(self):
-        saves = Path(self.ctx.mods).parent / 'Saves' if self.ctx.mods else None
-        wanted = self.ctx.cfg('world', 'source')
-        found = sorted(saves.glob('*/' + wanted)) if saves and wanted else []
-        self.source = Path(env('LT_SOURCE')) if env('LT_SOURCE') else found[0] if found else Path(self.ctx.game_content) / 'CustomWorlds' / 'Empty World'
+        self.source = self.find_source(Path(self.ctx.mods).parent / 'Saves' if self.ctx.mods else None)
         self.world = self.game.roaming / 'Saves' / USER / self.ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Sim')
-
-    def build_world(self):
-        built = super().build_world()
-        if 'MyObjectBuilder_Planet"' not in read_text(self.sector()):
-            self.add_planet()
-        return built
-
-    def add_planet(self):
-        """Puts the game's own Earth under the player's feet."""
-        home = Path(self.ctx.game_content) / 'CustomWorlds' / 'Home System'
-        planet = re.search(r'    <MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_Planet">.*?</MyObjectBuilder_EntityBase>\n', read_text(home / 'SANDBOX_0_0_0_.sbs'), re.S).group()
-        sector = read_text(self.sector())
-        player = sector[sector.index('MyObjectBuilder_Character"'):]
-        at, up = ([float(v) for v in re.search(r'<%s x="(.*?)" y="(.*?)" z="(.*?)"' % name, player).groups()] for name in ('Position', 'Up'))
-        corner = ' '.join('%s="%r"' % (axis, at[i] - up[i] * GROUND - 131072) for i, axis in enumerate('xyz'))
-        planet = re.sub(r'<Position [^>]*', lambda m: '<Position %s /' % corner, planet, count=1)
-        write_text(self.sector(), sector.replace('  <SectorObjects>\n', '  <SectorObjects>\n' + planet, 1))
-        for storage in home.glob('EarthLike*.vx2'):
-            shutil.copyfile(storage, self.world / storage.name)
 
     def need_own_world(self):
         loaded = read_text(self.loaded) if self.loaded.is_file() else ''

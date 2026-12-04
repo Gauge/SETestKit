@@ -13,11 +13,11 @@ namespace SETestKit
 	///
 	///   protected override void Register()
 	///   {
-	///       Adds&lt;IMyTerminalBlock&gt;("stored", "how many grids the garage holds", block => Garage.Of(block).Count);
-	///       On("fill", "fill &lt;count&gt;", "fills every garage", words => { Garage.FillAll(int.Parse(words[0])); return null; });
+	///       Adds&lt;IMyTerminalBlock&gt;("shots", "how many shots the turret has left", block => Turret.Of(block).Shots);
+	///       On("fill", "fill &lt;count&gt;", "loads every turret", words => { Turret.FillAll(int.Parse(words[0])); return null; });
 	///   }
 	///
-	/// then: setk do "expect base/Garage stored=3 within=5". Throw an exception to fail: its message is what the caller reads.
+	/// then: setk do "expect base/Turret shots=3 within=5". Throw an exception to fail: its message is what the caller reads.
 	/// </summary>
 	public abstract class ModCommands : MySessionComponentBase
 	{

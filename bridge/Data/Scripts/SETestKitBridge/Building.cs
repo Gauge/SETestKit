@@ -113,7 +113,6 @@ namespace SETestKitBridge
 			{
 				GridSizeEnum = size.Value,
 				IsStatic = !options.ContainsKey("ship"),
-				PersistentFlags = MyPersistentEntityFlags2.InScene | MyPersistentEntityFlags2.CastShadows,
 				DisplayName = name,
 				CubeBlocks = builders,
 			};
@@ -191,6 +190,7 @@ namespace SETestKitBridge
 			{
 				MatrixD m = g.PositionAndOrientation.HasValue ? g.PositionAndOrientation.Value.GetMatrix() : MatrixD.Identity;
 				g.PositionAndOrientation = new MyPositionAndOrientation(m * move);
+				g.PersistentFlags |= MyPersistentEntityFlags2.InScene | MyPersistentEntityFlags2.CastShadows; // without it the game half adds a grid
 				g.LinearVelocity = Vector3.Zero;
 				g.AngularVelocity = Vector3.Zero;
 				if (options.ContainsKey("station")) g.IsStatic = true;

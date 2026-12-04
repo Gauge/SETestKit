@@ -6,11 +6,16 @@ ERROR (exit 1), each a thing the game gets wrong at load or later:
   * a .sbc file that is not well-formed XML (an undeclared xsi: prefix included): the file is skipped
   * the same definition id (TypeId/SubtypeId) twice in the mod: one silently replaces the other
   * a model, icon, texture or sound the definitions name that is in neither the mod nor the game
+  * a texture or subpart that a model in Models/ names and that is missing too, or a model the game cannot read
+  * a component Count over 65535: the game skips the whole file
   * two blocks of one grid size sharing a BlockPairName: the G-menu pairs the wrong blocks
-  * scripts in the wrong place: .cs directly in Data/Scripts, or outside Data/Scripts in a plain mod
+  * scripts outside Data/Scripts in a plain mod: never compiled
+  * a session component in another than the first script folder: the game never starts it
   * the script folder changed from the published copy's: the game names every world's storage
     folder (<mod id>_<script folder>) after it, so a rename forgets every world's settings
 WARN:
+  * a model's LOD that is missing: the block is drawn in full detail at any distance
+  * a highlight name that the model does not have: nothing lights up when a player looks at that part
   * a component descriptor's subtype that no definition (the mod's or the game's) declares
   * a Guid in code that uses ModStorage, not registered by a ModStorageComponent definition
   * no metadata.mod at the content root
@@ -22,9 +27,12 @@ import argparse
 import glob
 import os
 import re
+import struct
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
-from .common import Context, mdk_project, read_text
+from .common import Context, inside, mdk_project, read_text
+from .mwm import Model
 
 ASSET_EXT = ('.mwm', '.dds', '.png', '.jpg', '.tga', '.xwm', '.wav', '.sbc')
 ASSET_TAGS = {'Model', 'Icon', 'ModelPath', 'Texture', 'TexturePath', 'File', 'ColorMetalTexture',
@@ -63,6 +71,13 @@ class CaseInsensitiveFs:
         return d if os.path.isfile(d) else None
 
 
+def int_or(text, other):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return other
+
+
 def local(tag):
     return tag.rsplit('}', 1)[-1]
 
@@ -85,12 +100,20 @@ def definition_id(el):
     return t, s.strip()
 
 
+def definitions(root):
+    """(element, id) of each definition: in <Definitions> or one of its lists. An id deeper down only refers to one."""
+    for child in root:
+        for el in [child] if definition_id(child) else child:
+            if definition_id(el):
+                yield el, definition_id(el)
+
+
 def lint_definitions(content, game_content, fs):
     defs = {}          # id -> first file
     pairs = {}         # (pair name, cube size) -> (subtype, file)
     subtypes = set()
     registered_guids = set()
-    sbc_files = sorted(glob.glob(os.path.join(content, 'Data', '**', '*.sbc'), recursive=True))
+    sbc_files = sorted(glob.glob(os.path.join(glob.escape(str(inside(Path(content), 'Data'))), '**', '*.sbc'), recursive=True))
     for path in sbc_files:
         rel = os.path.relpath(path, content)
         try:
@@ -98,26 +121,27 @@ def lint_definitions(content, game_content, fs):
         except ET.ParseError as e:
             error(rel, 'not well-formed XML (%s); the game skips the whole file' % e)
             continue
+        for el, ident in definitions(tree.getroot()):
+            subtypes.add(ident[1])
+            # a block, its entity container and its component may share an id: key by kind too
+            key = (local(el.tag),) + ident
+            if key in defs and ident[1]:
+                error(rel, '%s %s/%s is also in %s; one silently replaces the other' % (key + (defs[key],)))
+            defs.setdefault(key, rel)
+            pair = el.findtext('BlockPairName')
+            size = el.findtext('CubeSize')
+            if pair and size:
+                key = (pair.strip(), size.strip())
+                if key in pairs and pairs[key][0] != ident[1]:
+                    error(rel, '%s and %s (%s) both have BlockPairName %s' % (ident[1], pairs[key][0], pairs[key][1], key[0]))
+                pairs.setdefault(key, (ident[1], rel))
         for el in tree.iter():
-            ident = definition_id(el)
-            if ident is not None and local(el.tag) != 'Id':
-                subtypes.add(ident[1])
-                # a block, its entity container and its component may share an id: key by kind too
-                key = (local(el.tag),) + ident
-                if key in defs and ident[1]:
-                    error(rel, '%s %s/%s is also in %s; one silently replaces the other' % (key + (defs[key],)))
-                defs.setdefault(key, rel)
-                pair = el.findtext('BlockPairName')
-                size = el.findtext('CubeSize')
-                if pair and size:
-                    key = (pair.strip(), size.strip())
-                    if key in pairs and pairs[key][0] != ident[1]:
-                        error(rel, '%s and %s (%s) both have BlockPairName %s' % (ident[1], pairs[key][0], pairs[key][1], key[0]))
-                    pairs.setdefault(key, (ident[1], rel))
             if local(el.tag) == 'RegisteredStorageGuids' or (el.get(XSI_TYPE) or '').endswith('ModStorageComponentDefinition'):
                 for g in el.iter():
                     if g.text and re.fullmatch(r'\s*[0-9a-fA-F-]{36}\s*', g.text):
                         registered_guids.add(g.text.strip().lower())
+            if local(el.tag) == 'Component' and el.get('Subtype') and not 0 <= int_or(el.get('Count'), 0) <= 65535:
+                error(rel, 'component %s: Count="%s" is not 0 to 65535; the game skips the whole file' % (el.get('Subtype'), el.get('Count')))
             values = []
             if local(el.tag) in ASSET_TAGS and el.text:
                 values.append(el.text.strip())
@@ -130,6 +154,47 @@ def lint_definitions(content, game_content, fs):
                 where = 'the mod' + (' or the game' if game_content else ' (game not checked: --no-game or no binarypath)')
                 error(rel, '%s <%s> %s is not in %s' % (ident[1] if ident else local(el.tag), local(el.tag), v, where))
     return sbc_files, subtypes, registered_guids
+
+
+def lint_models(content, game_content, fs):
+    """What the models in Models/ name: the definitions say nothing about it, and the game says it only in its log, if at all."""
+    folder = fs.entries(content).get('models')
+    models = {}
+    for path in sorted(glob.glob(os.path.join(glob.escape(os.path.join(content, folder)), '**', '*.[mM][wW][mM]'), recursive=True)) if folder else []:
+        rel = os.path.relpath(path, content)
+        try:
+            models[rel] = Model(path)
+        except (ValueError, struct.error, OSError) as e:
+            error(rel, 'the game cannot read this model (%s)' % e)
+
+    def there(name):
+        return fs.find(content, name) or (game_content and fs.find(game_content, name))
+
+    where = 'the mod or the game' if game_content else 'the mod'
+    lods = {os.path.normcase(there(l) or '') for m in models.values() for l in m.lods}
+    textures = {}
+    for rel, model in models.items():
+        gone = [l for l in model.lods if not there(l)]
+        if gone:
+            beside = os.path.dirname(rel).replace(os.sep, '\\').lower() + '\\'
+            warn(rel, 'its LOD %s not in %s: drawn in full detail at any distance'
+                 % (', '.join(l[len(beside):] if l.replace('/', '\\').lower().startswith(beside) else l for l in gone), where))
+        if game_content:
+            for texture in model.textures:
+                if not there(texture):
+                    textures.setdefault(texture.lower(), (texture, []))[1].append(rel)
+        if os.path.normcase(os.path.join(content, rel)) in lods:
+            continue        # the game uses the dummies of the main model only
+        for dummy, data in model.dummies.items():
+            if 'subpart_' in dummy and data.get('file') and not there(os.path.join(os.path.dirname(rel), data['file'] + '.mwm')):
+                error(rel, 'subpart %s: %s.mwm is not beside it' % (dummy, data['file'].strip()))
+            names = [n for n in data.get('highlight', '').split(';') if n and not n.startswith('subblock_')]
+            lost = [n for n in names if n not in (model.dummies if n.startswith('subpart_') else model.sections)]
+            if lost:
+                warn(rel, 'highlight of %s: the model has no %s, so nothing of it lights up' % (dummy, ', '.join(lost).strip()))
+    for texture, users in textures.values():
+        error(users[0], 'texture %s is not in %s%s' % (texture, where, ' (and %d more models)' % (len(users) - 1) if len(users) > 1 else ''))
+    return models
 
 
 def game_subtypes(game_content):
@@ -147,14 +212,16 @@ def game_subtypes(game_content):
 DESCRIPTOR = re.compile(r'\[\s*MyEntityComponentDescriptor\s*\(\s*typeof\s*\(\s*([\w.]+)\s*\)\s*,\s*(?:true|false)\s*((?:,\s*"[^"]*"\s*)*)\)', re.S)
 
 
-def lint_scripts(root, content, scripts, mdk, sbc_subtypes, registered_guids, game_content):
+def lint_scripts(root, content, scripts, assemblies, sbc_subtypes, registered_guids, game_content):
     skip = re.compile(r'[\\/](bin|obj|out|tests?|tools|\.git)[\\/]')
-    cs = sorted(f for f in glob.glob(os.path.join(scripts, '**', '*.cs'), recursive=True)
+    cs = sorted(f for f in glob.glob(os.path.join(glob.escape(scripts), '**', '*.cs'), recursive=True)
                 if not skip.search('/' + os.path.relpath(f, scripts)))
-    if not mdk:
-        for path in glob.glob(os.path.join(scripts, '*.cs')):
-            error(os.path.relpath(path, root), 'directly in Data/Scripts: the game compiles only Data/Scripts/<folder>/, so it is ignored')
-        data = os.path.join(content, 'Data')
+    if assemblies is not None:
+        for name, files in assemblies[1:]:
+            for path in files:
+                if re.search(r'(?m)^\s*\[.*\bMySessionComponentDescriptor\b', read_text(path)):
+                    error(os.path.relpath(path, root), 'its session component never starts: the game starts only those in Data/Scripts/%s, the first it compiles' % assemblies[0][0])
+        data = glob.escape(str(inside(Path(content), 'Data')))
         for path in glob.glob(os.path.join(data, '**', '*.cs'), recursive=True):
             if not os.path.abspath(path).startswith(os.path.abspath(scripts) + os.sep):
                 error(os.path.relpath(path, root), 'outside Data/Scripts: never compiled')
@@ -193,7 +260,7 @@ def lint_storage_folder(mdk, project, scripts, workshop_id, bin64):
         return
     steamapps = os.path.abspath(os.path.join(bin64, '..', '..', '..'))
     cache = os.path.join(steamapps, 'workshop', 'content', '244850', workshop_id)
-    published_scripts = os.path.join(cache, 'Data', 'Scripts')
+    published_scripts = str(inside(Path(cache), 'Data', 'Scripts'))
     if not os.path.isdir(published_scripts):
         return
     published = {d for d in os.listdir(published_scripts) if os.path.isdir(os.path.join(published_scripts, d))}
@@ -219,8 +286,10 @@ def main(argv):
     scripts, content = (os.path.normpath(str(p)) for p in ctx.scripts_and_content(project))
     game_content = None if args.no_game else ctx.game_content
 
-    sbc, subtypes, guids = lint_definitions(content, game_content, CaseInsensitiveFs())
-    cs = lint_scripts(root, content, scripts, bool(project), subtypes, guids, game_content)
+    fs = CaseInsensitiveFs()
+    sbc, subtypes, guids = lint_definitions(content, game_content, fs)
+    models = lint_models(content, game_content, fs)
+    cs = lint_scripts(root, content, scripts, None if project else ctx.assemblies(), subtypes, guids, game_content)
     lint_storage_folder(bool(project), project, scripts, ctx.cfg('mod', 'workshop'), ctx.bin64)
     if not os.path.isfile(os.path.join(content, 'metadata.mod')):
         warn(os.path.relpath(content, root), 'no metadata.mod (the game writes one on publish; commit it)')
@@ -229,7 +298,7 @@ def main(argv):
         print('WARN  ' + w)
     for e in errors:
         print('ERROR ' + e)
-    print('%s: %d definition files, %d scripts, %d errors, %d warnings%s' % (
-        'FAIL' if errors else 'PASS', len(sbc), len(cs), len(errors), len(warnings),
+    print('%s: %d definition files, %d models, %d scripts, %d errors, %d warnings%s' % (
+        'FAIL' if errors else 'PASS', len(sbc), len(models), len(cs), len(errors), len(warnings),
         '' if game_content else ' (game content not checked)'))
     return 1 if errors else 0

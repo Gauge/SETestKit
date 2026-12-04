@@ -126,7 +126,8 @@ commands of a mod, internals, test commands | modding/mod_commands | setk how Mo
 custom info, detail panel | modding/definitions | Some mods refresh it only with the terminal open.
 events, entity added, hooks | modding/events | OnEntityAdd misses what is already in the world when a mod subscribes in BeforeStart.
 definitions, sbc, cube block, item, blueprint, weapon, ammo | modding/definitions basics/items | A broken file is skipped whole and opens a dialog.
-textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint, then looks.
+textures, models, icons, missing asset | modding/definitions modding/screens | Missing ones only show on screen: setk lint finds them, also those a .mwm names (LODs, textures, subparts, highlights). Then looks.
+model, make a model, modelling, Blender, SEUT, mwm, LOD, collision | | setk lint checks finished .mwm files. To make them, the AI skill se-dev-seut 1.8.0 (Blender with the SEUT add-on): https://github.com/GV-Server-Mods/se-dev-seut/tree/1693b554b6a8c51cbe8976e42e32cf94d96e7d38. Use that commit, not a later one. Install it only in a project that makes models: nothing here depends on it.
 subparts, animation, rotation, model, emissive | modding/subparts modding/perceived | Emissive colours: setk sim, expect <block> glow:Emissive=0,255,0; in the game looks. Subpart matrices reset when the model changes.
 billboards, draw, lines, transparent geometry | modding/shown basics/screen | setk sim counts what was drawn, by material, when it is in front of the camera (view <target>). How it looks: looks.
 clock, DateTime, cooldown, timer, thread, Parallel, background work | modding/time | setk sim runs faster than real time: DateTime.Now and UtcNow keep up, Stopwatch does not. A tick waits for background work started in it, up to 2 s.

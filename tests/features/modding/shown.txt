@@ -8,6 +8,6 @@ press gun/Turret Shoot_On
 until world drawn:ProjectileTrailLine>0 drawn~ProjectileTrailLine within=3
 press gun/Turret Shoot_Off
 expect world notes=none within=10
-notify Garage full
-expect world notes="Garage full" within=1
+notify Dock full
+expect world notes="Dock full" within=1
 expect world notes=none within=4

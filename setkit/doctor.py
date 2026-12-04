@@ -55,9 +55,9 @@ def main(argv):
         from .game import game
         running = game(ctx)
         running.doctor(ok, missing, warn)
-        source = ctx.cfg('world', 'source', 'ToastyBugs')
-        found = sorted((running.roaming / 'Saves').glob('*/' + source))
-        (ok if found else warn)('source world', str(found[0]) if found else "no save named '%s' ([world] source, LT_SOURCE)" % source)
+        source = ctx.cfg('world', 'source')
+        found = sorted((running.roaming / 'Saves').glob('*/' + source)) if source else []
+        ok('source world', str(found[0]) if found else "the game's Empty World" + (", as no save is named '%s'" % source if source else ''))
         ok('Steam', 'running: the game signs in as you; LastSession.sbl is swapped and restored' if running.steam_running()
            else 'not running: the game plays as the offline user')
     load, gate = load_average(), float(os.environ.get('SETK_MAX_LOAD', '40'))

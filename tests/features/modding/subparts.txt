@@ -27,3 +27,9 @@ mark start gun
 expect gun distance:start=0
 move gun start+0,0,-1000
 expect gun distance:start=1000 distance:start+0,0,-1000=0
+
+# The game ignores a position whose numbers add up to infinity: what a mod hides that way stays where it is.
+build shy LargeBlockArmorBlock at=gun+0,50,0
+set shy lost=true
+wait 0.5
+expect shy distance:gun<100

@@ -1,4 +1,4 @@
-# Files a mod keeps in the world, and errors it is meant to log.
+# Files a mod keeps in the world or ships with (by a Windows path, in any case), and errors it is meant to log.
 expect world memory=none
 fails wrote memory.txt
 remember first version
@@ -9,3 +9,6 @@ expect world memory="second version"
 complain the file is broken
 throws file is broken
 expect world memory~second
+shipped Data\Fixture.sbc
+shipped data\FIXTURE.sbc
+fails shipped Data\Fixtures.sbc

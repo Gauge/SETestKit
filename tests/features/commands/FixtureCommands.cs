@@ -50,6 +50,12 @@ namespace SETestKit
 			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
+			Adds<IMyCubeGrid>("lost", "moves the grid as far away as numbers go, as some mods hide things", grid => null, (grid, text) =>
+			{
+				MatrixD matrix = grid.WorldMatrix;
+				matrix.Translation = Vector3D.MaxValue;
+				grid.WorldMatrix = matrix;
+			});
 			On("remember", "remember <text>", "the mod writes a file in the world", words =>
 			{
 				using (var file = MyAPIGateway.Utilities.WriteFileInWorldStorage("memory.txt", typeof(FixtureCommands)))
@@ -57,6 +63,12 @@ namespace SETestKit
 				return null;
 			});
 			Adds<IMySession>("memory", "what the mod read from its file when the world loaded", world => memory);
+			On("shipped", "shipped <file>", "the first line of a file in the mod's own folder", words =>
+			{
+				if (!MyAPIGateway.Utilities.FileExistsInModLocation(words[0], ModContext.ModItem)) throw new Exception("no such file");
+				using (var file = MyAPIGateway.Utilities.ReadFileInModLocation(words[0], ModContext.ModItem))
+					return file.ReadLine();
+			});
 			On("complain", "complain <text>", "the mod logs an exception it caught", words =>
 			{
 				try { throw new InvalidOperationException(string.Join(" ", words)); }

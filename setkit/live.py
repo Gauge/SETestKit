@@ -37,7 +37,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import faults, screen, world
-from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, is_link, link_folder, read_text, remove,
+from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, read_text, remove,
                      wait_for_load, write_text)
 from .game import env, game
 
@@ -45,6 +45,8 @@ BRIDGE = 'SETestKitBridge'
 RENDER_CRASH = 'Exception in render!'
 CRASH = re.compile('MyInitializer\\.OnCrash|' + RENDER_CRASH)
 PREFIX = re.compile(r'^[0-9-]+ [0-9:.]+ - Thread: +[0-9]+ -> +')
+# A level place on the game's Earth, from its centre, and which way a player stands there.
+GROUND, FORWARD, UP = (-31979.7, -3362.8, 51790.0), (-0.0289827, 0.9984773, 0.0469365), (-0.5245947, -0.0551637, 0.8495631)
 
 
 class RendererCrashed(Fail):
@@ -100,10 +102,9 @@ class Live:
         # LastSession.sbl, so the test world sits beside the player's, and LastSession.sbl is swapped
         # for the load and put back straight after.
         all_saves = self.game.roaming / 'Saves'
-        source = ctx.cfg('world', 'source', 'ToastyBugs')
-        found = sorted(all_saves.glob('*/' + source))
-        saves = Path(env('LT_SAVES')) if env('LT_SAVES') else (found[0].parent if found else None)
-        self.source = Path(env('LT_SOURCE')) if env('LT_SOURCE') else (saves / source if saves else all_saves / '*' / source)
+        self.source = self.find_source(all_saves)
+        players = sorted(all_saves.glob('7656119*/LastSession.sbl'), key=lambda f: f.stat().st_mtime)
+        saves = Path(env('LT_SAVES')) if env('LT_SAVES') else self.source.parent if self.source.parent.parent == all_saves else players[-1].parent if players else None
         if env('LT_PROFILE'):
             self.profile = Path(env('LT_PROFILE'))
         elif saves and self.game.steam_running():
@@ -113,6 +114,12 @@ class Live:
         self.world = self.profile / ctx.cfg('world', 'name', re.sub('[^A-Za-z0-9]', '', self.name) + 'Live')
         self.last = self.profile / 'LastSession.sbl'
         self.kept = self.game.state / 'LastSession.user.sbl'
+
+    def find_source(self, saves):
+        """What the test world is made from: the save setk.ini names, if this player has it, or the game's own empty world."""
+        wanted = self.ctx.cfg('world', 'source')
+        found = sorted(saves.glob('*/' + wanted)) if saves and wanted else []
+        return Path(env('LT_SOURCE')) if env('LT_SOURCE') else found[0] if found else Path(self.ctx.game_content) / 'CustomWorlds' / 'Empty World'
 
     # --- mods ----------------------------------------------------------------------------------------
 
@@ -179,6 +186,8 @@ class Live:
         mine = sorted(self.ctx.path(self.ctx.cfg('live', 'commands', 'tests/live/commands')).glob('*.cs'))
         dest = self.mods / self.folder
         scripts = self.script_folder(dest) if mine and dest.is_dir() and not is_link(dest) else None
+        if scripts and any((dest / 'Data' / 'Scripts').glob('*.cs')):
+            raise Fail("the mod's own setk do commands never start beside .cs files directly in Data/Scripts: put those in the script folder")
         for f in [KIT / 'bridge' / 'ModCommands.cs'] + mine if scripts else []:
             yield f, dest / 'Data' / 'Scripts' / scripts / 'SETestKitCommands' / f.name
 
@@ -214,16 +223,17 @@ class Live:
                     raise Fail("the MDK2 build did not pack %s (is the project named '%s'?)\n%s" % (
                         dest, self.folder, '\n'.join(build_errors(out, self.ctx.root)[:20]) or out[-2000:]))
             else:
-                names = self.ctx.cfg('mod', 'copy', 'Data Models Textures Audio metadata.mod modinfo.sbmi thumb.jpg thumb.png')
                 dest.mkdir(parents=True)
-                for name in names.split():
-                    source = self.ctx.root / name
+                for source in self.ctx.ships():
                     if source.is_dir():
                         shutil.copytree(source, dest / source.name)
-                    elif source.is_file():
+                    else:
                         shutil.copy2(source, dest)
+                for place in (dest / 'Data', dest / 'Data' / 'Scripts'):    # spelled as the game does
+                    if not place.exists() and inside(place.parent, place.name).exists():
+                        inside(place.parent, place.name).rename(place)
                 if not (dest / 'Data').is_dir():
-                    raise Fail('nothing deployed: [mod] copy= found no Data in %s' % self.ctx.root)
+                    raise Fail('nothing deployed: no Data in %s ([mod] content, copy)' % self.ctx.scripts_and_content()[1])
         if self.with_bridge and self.which == 'local':
             for source, place in self.command_files():
                 self.put(source, place)
@@ -239,11 +249,32 @@ class Live:
             relative, _, source = entry.partition('=')
             copy.append('%s=%s' % (relative.strip(), self.ctx.path(source.strip())))
         built = world.build(self.source, self.world, self.world_mods(), self.ctx.cfg_list('world', 'set'), copy)
+        sector = read_text(self.sector())
+        if 'MyObjectBuilder_Character"' not in sector:
+            raise Fail('nobody stands in %s: save it with the player out of any seat' % self.source)
+        if 'MyObjectBuilder_Planet"' not in sector:
+            self.add_planet()
         cached = self.binary_sector()
         if cached.is_file():
             shutil.copyfile(cached, self.sector(binary=True))
         remove(self.changed)
         return built
+
+    def add_planet(self):
+        """Puts the game's own Earth under the player's feet."""
+        home = Path(self.ctx.game_content) / 'CustomWorlds' / 'Home System'
+        planet = re.search(r'    <MyObjectBuilder_EntityBase xsi:type="MyObjectBuilder_Planet">.*?</MyObjectBuilder_EntityBase>\n', read_text(home / 'SANDBOX_0_0_0_.sbs'), re.S).group()
+
+        def vector(name, values):
+            return '<%s x="%r" y="%r" z="%r" />' % (name, *values)
+        before, player = read_text(self.sector()).split('MyObjectBuilder_Character"', 1)
+        at = [float(v) for v in re.search(r'<Position x="(.*?)" y="(.*?)" z="(.*?)"', player).groups()]
+        player = re.sub(r'(?s)<Forward .*?(?=\s*</PositionAndOrientation>)', lambda m: vector('Forward', FORWARD) + vector('Up', UP), player, count=1)
+        planet = re.sub(r'<Position [^>]*>', lambda m: vector('Position', [a - g - 131072 for a, g in zip(at, GROUND)]), planet, count=1)
+        sector = before + 'MyObjectBuilder_Character"' + player
+        write_text(self.sector(), sector.replace('  <SectorObjects>\n', '  <SectorObjects>\n' + planet, 1))
+        for storage in home.glob('EarthLike*.vx2'):
+            shutil.copyfile(storage, self.world / storage.name)
 
     def wrote(self):
         """Whether a mod wrote files in the world since it was loaded: the next reload would find them."""

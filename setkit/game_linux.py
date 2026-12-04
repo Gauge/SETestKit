@@ -12,7 +12,7 @@ import signal
 import subprocess
 from pathlib import Path
 
-from .common import APP, KIT, Fail, read_text
+from .common import APP, KIT, Fail, read_text, steam_roots
 from .game import Game, env
 
 GAME = re.compile(r'^(\.\./Pulsar/Legacy\.exe|/.*/Bin64/SpaceEngineers\.exe|[A-Z]:\\.*\\Bin64\\SpaceEngineers\.exe)( |$)')
@@ -38,7 +38,7 @@ class LinuxGame(Game):
         super().__init__(ctx)
         self.compat = Path(str(ctx.mods).split('/pfx/')[0])
         self.library = self.compat.parent.parent
-        self.steam = Path(env('LIVE_STEAM', str(Path.home() / '.local/share/Steam')))
+        self.steam = Path(env('LIVE_STEAM') or next(iter(steam_roots()), Path.home() / '.local/share/Steam'))
         self.display_file = self.state / 'display'
         self.xse = KIT / 'out' / 'bin' / 'xse'
 

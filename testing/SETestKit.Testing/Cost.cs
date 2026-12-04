@@ -11,7 +11,7 @@ namespace SETestKit.Testing
     /// <summary>
     /// Fails a test when the mod's code has become slower than it was.
     ///
-    /// <code>Cost.Check("a tick with 100 garages", () => core.UpdateBeforeSimulation());</code>
+    /// <code>Cost.Check("a tick with 100 turrets", () => core.UpdateBeforeSimulation());</code>
     ///
     /// The first run records the cost in tests/costs.json (commit it); later runs fail when it grew by more than the
     /// tolerance. To accept a new cost, run the tests with SETK_ACCEPT=1. On Linux the cost is the number of

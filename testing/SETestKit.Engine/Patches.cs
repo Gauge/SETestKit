@@ -18,6 +18,7 @@ using Sandbox.Engine.Voxels.Planet;
 using Sandbox.Game.Gui;
 using Sandbox.Game.SessionComponents;
 using Sandbox.Game.World;
+using Sandbox.ModAPI;
 using VRage;
 using VRage.FileSystem;
 using VRage.Game;
@@ -87,6 +88,24 @@ namespace SETestKit.Testing
                     return total;
                 }
             }
+        }
+
+        /// <summary>The game asks .NET whether a mod or the game has a file, and .NET knows no Windows paths on Linux: AnyCaseFiles does.</summary>
+        static IEnumerable<CodeInstruction> AnyCase(IEnumerable<CodeInstruction> code)
+        {
+            return code.MethodReplacer(AccessTools.Method(typeof(File), "Exists"), AccessTools.Method(typeof(MyFileSystem), "FileExists"));
+        }
+
+        [HarmonyPatch(typeof(MyAPIUtilities), "VRage.Game.ModAPI.IMyUtilities.FileExistsInModLocation")]
+        static class ModFiles
+        {
+            static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code) { return AnyCase(code); }
+        }
+
+        [HarmonyPatch(typeof(MyAPIUtilities), "VRage.Game.ModAPI.IMyUtilities.FileExistsInGameContent")]
+        static class ContentFiles
+        {
+            static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code) { return AnyCase(code); }
         }
 
         /// <summary>Mods draw their own pictures, which nobody sees, as they do in the game.</summary>

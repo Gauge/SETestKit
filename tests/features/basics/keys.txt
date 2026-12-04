@@ -10,3 +10,5 @@ key esc
 key b 2000
 key Escape
 until world ui.screen=none within=5
+key PageUp
+key page_down
