@@ -20,7 +20,7 @@ KIT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT))
 from setkit import publish, scenarios, version, workshop, workshop_posts
-from setkit.common import Context
+from setkit.common import Context, remove
 
 
 def setk(*args, cwd=KIT, **env):
@@ -318,9 +318,9 @@ class Publish(unittest.TestCase):
     owner = 76561197960265851
 
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(remove, work)
+        self.root = work
         self.repo = self.root / 'My Mod'
         self.repo.mkdir()
         self.apps = self.root / 'steamapps'
@@ -380,7 +380,7 @@ class Publish(unittest.TestCase):
     def content(self, ugc, update, path):
         folder = Path(path.decode())
         self.assertTrue(folder.is_absolute())
-        self.payload = {p.relative_to(folder).as_posix(): p.read_text()
+        self.payload = {p.relative_to(folder).as_posix(): p.read_text(encoding='utf-8')
                         for p in folder.rglob('*') if p.is_file()}
         return True
 
@@ -462,9 +462,10 @@ class Publish(unittest.TestCase):
             self.assertNotEqual(project, self.repo / 'Source/Mod.csproj')
             self.assertEqual(args, ('-c', 'Release'))
             self.assertEqual(cwd, project.parent)
-            ini = (cwd / 'mdk.local.ini').read_text()
+            ini = (cwd / 'mdk.local.ini').read_text(encoding='utf-8')
             self.assertIn(f'binarypath={self.bin64}', ini)
-            out = Path(env['MdkArguments'].removeprefix('-output "').removesuffix('"')) / 'Mod'
+            arg = env['MdkArguments']
+            out = Path(arg[len('-output "'):-1] if arg.startswith('-output "') and arg.endswith('"') else arg) / 'Mod'
             self.write(out / 'Data/mod.sbc', 'packed')
             self.write(out / 'Data/Scripts/Mod/Tools/Run.cs', 'tools script')
             self.write(out / 'Data/Scripts/Mod/Docs/Guide.cs', 'docs script')

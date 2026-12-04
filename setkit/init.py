@@ -80,6 +80,14 @@ namespace %s.Tests
 """
 
 
+def _rel_or_abs(target, start, prefix=''):
+    """Relative POSIX path with prefix, or absolute POSIX path when on another Windows drive."""
+    try:
+        return prefix + Path(os.path.relpath(target, start)).as_posix()
+    except ValueError:
+        return Path(target).resolve().as_posix()
+
+
 def add_tests():
     ctx = Context().need_mod()
     name = re.sub('[^A-Za-z0-9]', '', ctx.cfg('mod', 'name', ctx.root.name))
@@ -88,10 +96,10 @@ def add_tests():
     if there:
         raise Fail('it has unit tests: %s' % there[0])
     template = KIT / 'templates/mod/tests'
-    kit = '$(MSBuildThisFileDirectory)' + Path(os.path.relpath(KIT, folder)).as_posix()
+    kit = _rel_or_abs(KIT, folder, '$(MSBuildThisFileDirectory)')
     if not (folder / 'Directory.Build.props').is_file():
         write_text(folder / 'Directory.Build.props', read_text(template / 'Directory.Build.props').replace('{{kit_import}}', kit))
-    scripts = '$(SetkModRoot)%s/**/*.cs' % Path(os.path.relpath(ctx.scripts_and_content()[0], ctx.root)).as_posix()
+    scripts = _rel_or_abs(ctx.scripts_and_content()[0], ctx.root, '$(SetkModRoot)') + '/**/*.cs'
     project = read_text(next(template.glob('*/*.csproj'))).replace('$(SetkModRoot)Source/**/*.cs"', scripts + '" Exclude="$(SetkModRoot)**/bin/**;$(SetkModRoot)**/obj/**;$(SetkModRoot)%s/**"' % folder.name)
     tests = folder / (name + '.Tests')
     write_text(tests / (name + '.Tests.csproj'), project)
@@ -173,7 +181,7 @@ def main(argv):
     told = not any(f.exists() for f in notes)
     if told:
         write_text(notes[0], '# %s\n\nA Space Engineers mod. Test it with SETestKit: run `setk guide` (or `%s guide`).\n'
-                   % (name, Path(os.path.relpath(KIT / 'setk', root)).as_posix()))
+                   % (name, _rel_or_abs(KIT / 'setk', root)))
         write_text(notes[1], '@AGENTS.md\n')
 
     print('wrote %s' % out)

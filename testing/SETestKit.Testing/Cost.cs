@@ -61,7 +61,7 @@ namespace SETestKit.Testing
         }
 
         [ThreadStatic] static int counter;
-        static bool Counts => (counter != 0 ? counter : counter = Open()) > 0;
+        public static bool Counts => (counter != 0 ? counter : counter = Open()) > 0;
         static string Unit => Counts ? "instructions" : "ns";
         static string Machine => $".NET {Environment.Version.Major} {RuntimeInformation.ProcessArchitecture}"
             + (Vector512.IsHardwareAccelerated ? " 512" : Vector256.IsHardwareAccelerated ? " 256" : "") + (Counts ? "" : " timed");

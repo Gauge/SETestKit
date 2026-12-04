@@ -33,8 +33,14 @@ namespace SETestKit.Testing
                     Thread.Sleep(20);
                     continue;
                 }
-                string[] where = File.ReadAllText(join).Split(' ');
-                File.Delete(join);
+                string[] where;
+                try
+                {
+                    where = File.ReadAllText(join).Split(' ');
+                    File.Delete(join);
+                }
+                catch (IOException) { Thread.Sleep(20); continue; }
+                catch (UnauthorizedAccessException) { Thread.Sleep(20); continue; }
                 server = int.Parse(where[1]);
                 Network.ConnectClient(int.Parse(where[0]));
                 if (Join())

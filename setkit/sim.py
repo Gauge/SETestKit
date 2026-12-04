@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import control, update, world
-from .common import KIT, WINDOWS, Context, Fail, _lock, alone, link_folder, niceness, read_text, remove, write_text
+from .common import KIT, WINDOWS, Context, Fail, _lock, alone, link_folder, niceness, read_text, remove, replace_file, steamapps_of, write_text
 from .game import Game, env
 from .live import BRIDGE, CRASH, Live, run
 
@@ -32,7 +32,7 @@ class Engine(Game):
 
     def __init__(self, ctx, player=''):
         self.ctx, self.bin64 = ctx, Path(ctx.bin64)
-        self.library = self.bin64.parents[2]
+        self.library = steamapps_of(ctx.bin64)
         home = KIT / 'out' / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
         self.mods = home / 'Mods'
         self.mods.mkdir(parents=True, exist_ok=True)
@@ -101,7 +101,7 @@ class Engine(Game):
             raise Fail('a dedicated server has no keyboard, mouse or screen: client %s' % text)
         place = self.roaming / 'input.txt'
         write_text(self.roaming / 'input.tmp', text)
-        (self.roaming / 'input.tmp').replace(place)
+        replace_file(self.roaming / 'input.tmp', place)
         while place.is_file():
             if not self.running():
                 remove(place)
@@ -150,7 +150,7 @@ class Player:
     def join(self):
         self.start()
         write_text(self.game.roaming / 'join.tmp', '%s %s' % (read_text(self.server.game.port).split()[1], read_text(self.server.game.pid)))
-        (self.game.roaming / 'join.tmp').replace(self.game.roaming / 'join.txt')
+        replace_file(self.game.roaming / 'join.tmp', self.game.roaming / 'join.txt')
         while not self.joined():
             self.need_alive('while joining')
             time.sleep(.02)
@@ -168,7 +168,7 @@ class Player:
         if self.joined():
             storage = self.bridge_storage()
             write_text(storage / 'cmd.tmp', '@leave\n')
-            (storage / 'cmd.tmp').replace(storage / self.server.inbox)
+            replace_file(storage / 'cmd.tmp', storage / self.server.inbox)
             while self.joined():
                 self.need_alive('while leaving')
                 time.sleep(.02)
@@ -241,8 +241,8 @@ class Sim(Live):
         self.need_bridge()
         storage = self.bridge_storage()
         (storage / 'ready.txt').unlink()
-        (storage / 'cmd.tmp').write_text('@%s\n' % self.mode)
-        (storage / 'cmd.tmp').replace(storage / self.inbox)
+        write_text(storage / 'cmd.tmp', '@%s\n' % self.mode)
+        replace_file(storage / 'cmd.tmp', storage / self.inbox)
         self.wait_ready()
 
     def open_to_players(self, mode):

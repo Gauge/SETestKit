@@ -66,7 +66,10 @@ class LinuxGame(Game):
         super().__init__(ctx)
         self.compat = Path(str(ctx.mods).split('/pfx/')[0])
         self.library = self.compat.parent.parent
-        self.steam = Path(env('LIVE_STEAM') or next(iter(steam_roots()), Path.home() / '.local/share/Steam'))
+        roots = steam_roots()
+        self.steam = Path(env('LIVE_STEAM') or next((r for r in roots if (r / 'steamapps').resolve() == self.library.resolve()), None)
+                          or next((r for r in roots if (r / 'config' / 'config.vdf').is_file()), None)
+                          or next(iter(roots), Path.home() / '.local/share/Steam'))
         self.display_file = self.state / 'display'
         self.xse = KIT / 'out' / 'bin' / 'xse'
 
@@ -119,8 +122,9 @@ class LinuxGame(Game):
         if env('LIVE_RUNTIME'):
             return Path(env('LIVE_RUNTIME'))
         for name in ('SteamLinuxRuntime_4', 'SteamLinuxRuntime_sniper'):
-            if (self.steam / 'steamapps/common' / name / '_v2-entry-point').is_file():
-                return self.steam / 'steamapps/common' / name
+            for base in (self.steam / 'steamapps/common', self.library / 'common'):
+                if (base / name / '_v2-entry-point').is_file():
+                    return base / name
         return None
 
     # --- start and stop ---
@@ -130,6 +134,8 @@ class LinuxGame(Game):
         return {'WindowMode': 1, 'ScreenWidth': self.width, 'ScreenHeight': self.height, 'RefreshRate': self.fps * 1000}
 
     def launch(self):
+        if not shutil.which('gamescope'):
+            raise Fail('gamescope is not installed (needed by setk live)')
         self._build_xse()
         proton, runtime = self.proton(), self.runtime()
         if not proton or not runtime:
@@ -141,11 +147,12 @@ class LinuxGame(Game):
             raise Fail('gamescope is already running; setk live down first')
 
         # Silence: a null sink, removed again by stop.
-        sinks = subprocess.run(['pactl', 'list', 'short', 'sinks'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-        if b'live_game_null' not in sinks:
-            made = subprocess.run(['pactl', 'load-module', 'module-null-sink', 'sink_name=live_game_null',
-                                   'sink_properties=device.description=LiveGameNull'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            (self.state / 'null-sink').write_bytes(made.stdout)
+        if shutil.which('pactl'):
+            sinks = subprocess.run(['pactl', 'list', 'short', 'sinks'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+            if b'live_game_null' not in sinks:
+                made = subprocess.run(['pactl', 'load-module', 'module-null-sink', 'sink_name=live_game_null',
+                                       'sink_properties=device.description=LiveGameNull'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                (self.state / 'null-sink').write_bytes(made.stdout)
 
         self.display_file.unlink(missing_ok=True)
         common = self.steam / 'steamapps/common'
@@ -159,7 +166,11 @@ class LinuxGame(Game):
                        STEAM_COMPAT_MOUNTS='%s:%s' % (common / 'Steamworks Shared', runtime),
                        STEAM_COMPAT_SHADER_PATH=str(self.library / 'shadercache' / APP), STEAM_COMPAT_FLAGS='search-cwd',
                        DISABLE_MANGOHUD='1', ENABLE_GAMESCOPE_WSI='0', PULSE_SINK='live_game_null')
-        wrap = ['nice', '-n', env('LIVE_NICE', '19'), 'taskset', '-c', env('LIVE_CPUS', '0-7')] if self.low else []
+        wrap = []
+        if self.low:
+            wrap += ['nice', '-n', env('LIVE_NICE', '19')]
+            if shutil.which('taskset'):
+                wrap += ['taskset', '-c', env('LIVE_CPUS', '0-7')]
         size = [str(self.width), str(self.height)]
         cmd = wrap + ['gamescope', '--backend', 'headless', '-W', size[0], '-H', size[1], '-w', size[0], '-h', size[1],
                       '-r', str(self.fps), '--force-windows-fullscreen', '--',
@@ -182,8 +193,9 @@ class LinuxGame(Game):
             self.wait(lambda: not self._pids(lambda line: str(self.compat) in line), 20)
         sink = self.state / 'null-sink'
         if sink.is_file():
-            if sink.read_text().strip():
-                subprocess.run(['pactl', 'unload-module', sink.read_text().strip()], stderr=subprocess.DEVNULL)
+            module = read_text(sink).strip()
+            if module and shutil.which('pactl'):
+                subprocess.run(['pactl', 'unload-module', module], stderr=subprocess.DEVNULL)
             sink.unlink()
         self.display_file.unlink(missing_ok=True)
 
@@ -199,6 +211,8 @@ class LinuxGame(Game):
     def _build_xse(self):
         source = KIT / 'setkit' / 'xse.c'
         if not self.xse.is_file() or self.xse.stat().st_mtime < source.stat().st_mtime:
+            if not shutil.which('gcc'):
+                raise Fail('could not build %s (gcc is not installed)' % source)
             self.xse.parent.mkdir(parents=True, exist_ok=True)
             if subprocess.run(['gcc', '-O2', '-o', str(self.xse), str(source), '-lXtst', '-lX11']).returncode:
                 raise Fail('could not build %s (gcc and libXtst headers)' % source)
@@ -207,7 +221,7 @@ class LinuxGame(Game):
         self._build_xse()
         if not self.display_file.is_file():
             raise Fail('the game is not running')
-        done = subprocess.run([str(self.xse)] + [str(a) for a in args], env=dict(os.environ, DISPLAY=self.display_file.read_text().strip()),
+        done = subprocess.run([str(self.xse)] + [str(a) for a in args], env=dict(os.environ, DISPLAY=read_text(self.display_file).strip()),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if done.returncode:
             raise Fail(done.stderr.decode('utf-8', 'replace').strip())

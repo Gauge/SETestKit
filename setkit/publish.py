@@ -30,7 +30,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 from .common import (APP, KIT, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors,
-                     dotnet_build, find_config, inside, is_link, read_text, steam_libraries, write_text)
+                     dotnet_build, find_config, inside, is_link, is_relative_to, read_text, remove, steam_libraries, write_text)
 from .workshop import item_id
 from .workshop_posts import COMMUNITY, Steam, clean, number
 
@@ -73,7 +73,7 @@ def default_branch(repo):
 
 
 def checked_path(source, path):
-    if not path.resolve().is_relative_to(source):
+    if not is_relative_to(path.resolve(), source):
         raise Fail(f'release build path is outside the committed copy: {path.name}')
     return path
 
@@ -113,7 +113,7 @@ def build(ctx, source, folder):
         output.mkdir()
         for path in ctx.ships():
             relative = checked_path(source, path).resolve()
-            if relative == content or not relative.is_relative_to(content):
+            if relative == content or not is_relative_to(relative, content):
                 raise Fail('[mod] copy must name files or directories inside [mod] content')
             if developer_file(path.name, path.is_dir()):
                 continue
@@ -374,8 +374,8 @@ def main(argv):
     if git(repo, 'status', '--porcelain'):
         print('warning: uncommitted changes are excluded', flush=True)
 
-    with tempfile.TemporaryDirectory(prefix='setk-publish-') as work:
-        work = Path(work).resolve()
+    work = Path(tempfile.mkdtemp(prefix='setk-publish-')).resolve()
+    try:
         source = work / 'source'
         git(repo, 'clone', '--quiet', '--no-checkout', '--no-hardlinks', '--', repo, source)
         tree = git(source, 'ls-tree', '-rz', sha).split('\0')
@@ -425,4 +425,6 @@ def main(argv):
                     with native.connect(before[0]):
                         native.upload(item, output, args.change_note)
                 verify(steam, item, before)
+    finally:
+        remove(work)
     return 0

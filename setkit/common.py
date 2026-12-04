@@ -134,12 +134,27 @@ def detect_game():
     return ''
 
 
+def steamapps_of(bin64):
+    """The steamapps folder holding bin64 (Bin64 -> SpaceEngineers -> common -> steamapps), or its nearest parent."""
+    p = Path(os.path.abspath(bin64))
+    return p.parents[2] if len(p.parents) > 2 else p.parent
+
+
+def is_relative_to(path, base):
+    """Path.is_relative_to for Python 3.8+."""
+    try:
+        Path(path).relative_to(base)
+        return True
+    except ValueError:
+        return False
+
+
 def detect_mods(bin64):
     """The game's Mods folder: %AppData% on Windows, inside the game's Proton prefix on Linux."""
     if WINDOWS:
         base = Path(os.environ.get('APPDATA', '')) / 'SpaceEngineers'
-    elif bin64:
-        base = (Path(bin64).parents[2] / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
+    elif bin64 and len(Path(os.path.abspath(bin64)).parents) > 2:
+        base = (steamapps_of(bin64) / 'compatdata' / APP / 'pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers')
     else:
         return ''
     if not base.is_dir():
@@ -292,9 +307,9 @@ def run_configured(command, cwd):
     """A command line from setk.ini, the same on every system: python is this Python, bash is bash."""
     first, _, rest = command.partition(' ')
     if first in ('python', 'python3', 'py'):
-        command = '"%s" %s' % (sys.executable, rest)
+        command = ('call "%s" %s' if WINDOWS else '"%s" %s') % (sys.executable, rest)
     elif first == 'bash' and WINDOWS:
-        command = '"%s" %s' % (git_bash(), rest)
+        command = 'call "%s" %s' % (git_bash(), rest)
     return heavy(command, cwd, shell=True)
 
 
@@ -309,15 +324,38 @@ def is_link(path):
     return stat.S_ISLNK(st.st_mode) or getattr(st, 'st_reparse_tag', 0) == 0xA0000003
 
 
+def _remove_readonly(func, path, _exc):
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def remove(path):
     """Removes a file, a folder tree, or a link (never what the link points to)."""
     path = str(path)
     if is_link(path):
-        os.rmdir(path) if WINDOWS and os.path.isdir(path) else os.unlink(path)
+        is_junction = WINDOWS and getattr(os.lstat(path), 'st_reparse_tag', 0) == 0xA0000003
+        os.rmdir(path) if WINDOWS and (os.path.isdir(path) or is_junction) else os.unlink(path)
     elif os.path.isdir(path):
-        shutil.rmtree(path)
+        shutil.rmtree(path, onerror=_remove_readonly)
     elif os.path.exists(path):
-        os.remove(path)
+        try:
+            os.remove(path)
+        except PermissionError:
+            os.chmod(path, stat.S_IWRITE)
+            os.remove(path)
+
+
+def replace_file(src, dst):
+    """Atomically replaces dst with src, retrying briefly on Windows when another process is reading dst."""
+    src, dst = Path(src), Path(dst)
+    for attempt in range(20):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            if not WINDOWS or attempt == 19:
+                raise
+            time.sleep(.05)
 
 
 def link_folder(link, target):

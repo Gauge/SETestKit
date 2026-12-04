@@ -112,23 +112,28 @@ namespace SETestKit.Testing
             string asked = Path.Combine(storage, "ask.txt");
             if (!File.Exists(asked))
                 return;
-            string id = (File.ReadLines(asked).FirstOrDefault() ?? "").TrimStart('@');
-            if (id == "hosted" || id == "offline" || id == "dedicated")
+            try
             {
-                mode = id;
-                reload = true;
-                File.Delete(asked);
+                string id = (File.ReadLines(asked).FirstOrDefault() ?? "").TrimStart('@');
+                if (id == "hosted" || id == "offline" || id == "dedicated")
+                {
+                    mode = id;
+                    reload = true;
+                    File.Delete(asked);
+                }
+                else if (id == "leave")
+                {
+                    leaving = true;
+                    File.Delete(asked);
+                }
+                else
+                {
+                    Expect("res-" + id + ".txt");
+                    File.Move(asked, Path.Combine(storage, "cmd.txt"), true);
+                }
             }
-            else if (id == "leave")
-            {
-                leaving = true;
-                File.Delete(asked);
-            }
-            else
-            {
-                Expect("res-" + id + ".txt");
-                File.Move(asked, Path.Combine(storage, "cmd.txt"), true);
-            }
+            catch (IOException) { }             // Windows: Python may still be finishing its rename; try next tick
+            catch (UnauthorizedAccessException) { }
         }
 
         static void Expect(string file)
@@ -175,7 +180,11 @@ namespace SETestKit.Testing
 
         static int BeginInput(string input)
         {
-            string[] words = File.ReadAllText(input).Split(' ', 2);
+            string text;
+            try { text = File.ReadAllText(input); }
+            catch (IOException) { return 0; }
+            catch (UnauthorizedAccessException) { return 0; }
+            string[] words = text.Split(' ', 2);
             string[] rest = words[1].Split(' ');
             int time = 12;
             if (words[0] == "type")
@@ -194,6 +203,8 @@ namespace SETestKit.Testing
         static void Use(string input)
         {
             int total = BeginInput(input);
+            if (total == 0)
+                return;
             Ticks(total - 2);
             Hands.Both.Release();
             Ticks(2);

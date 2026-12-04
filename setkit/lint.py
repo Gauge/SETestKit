@@ -223,7 +223,7 @@ def lint_scripts(root, content, scripts, assemblies, sbc_subtypes, registered_gu
                     error(os.path.relpath(path, root), 'its session component never starts: the game starts only those in Data/Scripts/%s, the first it compiles' % assemblies[0][0])
         data = glob.escape(str(inside(Path(content), 'Data')))
         for path in glob.glob(os.path.join(data, '**', '*.cs'), recursive=True):
-            if not os.path.abspath(path).startswith(os.path.abspath(scripts) + os.sep):
+            if not os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(scripts)) + os.sep):
                 error(os.path.relpath(path, root), 'outside Data/Scripts: never compiled')
     wanted = {}
     guids = {}

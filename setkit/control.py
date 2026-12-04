@@ -32,7 +32,7 @@ import uuid
 from pathlib import Path
 
 from . import steps
-from .common import KIT, Context, Fail, alone, read_text, remove, write_text
+from .common import KIT, Context, Fail, alone, read_text, remove, replace_file, write_text
 from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*(spawn|project)\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
@@ -122,7 +122,7 @@ class Control:
         name = uuid.uuid4().hex[:8]
         answer = storage / ('res-%s.txt' % name)
         write_text(storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(self.blueprint(l, storage) for l in lines)))
-        (storage / 'cmd.tmp').replace(storage / self.live.inbox)
+        replace_file(storage / 'cmd.tmp', storage / self.live.inbox)
         limit, begun, checked = self.patience(lines), time.time(), time.time()
         while True:
             text = read_text(answer) if answer.is_file() else ''

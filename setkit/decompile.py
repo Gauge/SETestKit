@@ -37,6 +37,9 @@ def main(argv):
         if not tool.is_file():
             print('installing ilspycmd into %s' % tool.parent, file=sys.stderr)
             code, output = heavy(['dotnet', 'tool', 'install', 'ilspycmd', '--tool-path', tool.parent])
+            if code and 'Format version is higher than supported' in output:
+                # ilspycmd 10+ uses the .NET 10 tool format; fall back to the last .NET 8/9 release on .NET 9 SDKs.
+                code, output = heavy(['dotnet', 'tool', 'install', 'ilspycmd', '--version', '9.1.0.7988', '--tool-path', tool.parent])
             if code:
                 raise Fail('could not install ilspycmd\n%s' % output)
         if len(argv) > 1:

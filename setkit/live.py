@@ -38,7 +38,7 @@ from xml.sax.saxutils import escape
 
 from . import faults, screen, world
 from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, read_text, remove,
-                     wait_for_load, write_text)
+                     replace_file, wait_for_load, write_text)
 from .game import env, game
 
 BRIDGE = 'SETestKitBridge'
@@ -412,8 +412,8 @@ class Live:
         (storage / 'ready.txt').unlink()
         self.keep_last()  # the game records the test world as the last session
         try:
-            (storage / 'cmd.tmp').write_text('@reload\nreload\n')
-            (storage / 'cmd.tmp').replace(storage / self.inbox)
+            write_text(storage / 'cmd.tmp', '@reload\nreload\n')
+            replace_file(storage / 'cmd.tmp', storage / self.inbox)
             self.wait_ready()
         finally:
             self.restore_last()
@@ -567,7 +567,7 @@ class Live:
         """The faults logged since this was last asked, so each command reports what broke during it."""
         text, log, end = self.unseen()
         if log:
-            self.seen.write_text('%s %d' % (log.name, end))
+            write_text(self.seen, '%s %d' % (log.name, end))
         return self.faults(text)
 
     def new_faults(self):

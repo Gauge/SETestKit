@@ -43,7 +43,8 @@ COMMANDS['do'] = ('control', 'main')
 
 def main(argv):
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding='utf-8', errors='replace')  # a Windows console code page cannot print everything
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')  # a Windows console code page cannot print everything
     if not argv or argv[0] in ('-h', '--help', 'help'):
         print(__doc__)
         return 0

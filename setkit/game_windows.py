@@ -16,7 +16,7 @@ from pathlib import Path
 from ctypes import wintypes as w
 
 from . import png
-from .common import APP, Fail, niceness
+from .common import APP, Fail, niceness, read_text, write_text
 from .game import Game, env
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
@@ -86,6 +86,8 @@ def processes():
     entry = PROCESSENTRY32W()
     entry.dwSize = ctypes.sizeof(entry)
     snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)
+    if snapshot in (0, -1, w.HANDLE(-1).value):
+        return {}
     found = {}
     more = kernel32.Process32FirstW(w.HANDLE(snapshot), ctypes.byref(entry))
     while more:
@@ -163,7 +165,7 @@ class WindowsGame(Game):
     def _pid(self):
         """The game this harness started, or None."""
         if self.pid_file.is_file():
-            pid, since = map(int, self.pid_file.read_text().split())
+            pid, since = map(int, read_text(self.pid_file).split())
             if started(pid) == since and processes().get(pid) in self.GAMES:
                 return pid
         return None
@@ -196,15 +198,16 @@ class WindowsGame(Game):
             cpus = range(int(first), min(int(last or first), (os.cpu_count() or 1) - 1) + 1)
             if cpus:
                 kernel32.SetProcessAffinityMask(int(game._handle), sum(1 << n for n in cpus))
-        self.pid_file.write_text('%d %d' % (game.pid, started(game.pid)))
+        write_text(self.pid_file, '%d %d' % (game.pid, started(game.pid)))
         game.returncode = 0  # it outlives this command; nothing to wait for
 
     def kill(self):
         pid = self._pid()
         if pid:
             handle = kernel32.OpenProcess(1, False, pid)
-            kernel32.TerminateProcess(handle, 0)
-            kernel32.CloseHandle(handle)
+            if handle:
+                kernel32.TerminateProcess(handle, 0)
+                kernel32.CloseHandle(handle)
             self.wait(lambda: not started(pid) or pid not in processes(), 40)
         if self.pid_file.is_file():
             self.pid_file.unlink()

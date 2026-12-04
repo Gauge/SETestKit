@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from . import lowcfg, png
-from .common import KIT, WINDOWS, Fail
+from .common import KIT, WINDOWS, Fail, steamapps_of
 
 
 def env(name, default=''):
@@ -25,7 +25,7 @@ class Game:
 
     def __init__(self, ctx):
         self.bin64 = Path(ctx.bin64)
-        self.library = self.bin64.parents[2]  # steamapps
+        self.library = steamapps_of(ctx.bin64)  # steamapps
         self.mods = Path(ctx.mods)
         self.roaming = self.mods.parent
         # Machine-wide, not per mod: there is one game, one set of player settings.

@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from .builds import Build
-from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, read_text, remove, write_text
+from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, read_text, remove, steamapps_of, write_text
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
@@ -118,7 +118,7 @@ def settle(ctx):
 
 def behind(bin64):
     """Steam's own record of whether the installed game is the newest."""
-    manifest = Path(bin64).parents[2] / ('appmanifest_%s.acf' % APP)
+    manifest = steamapps_of(bin64) / ('appmanifest_%s.acf' % APP)
     flags = re.search(r'"StateFlags"\s+"(\d+)"', read_text(manifest)) if manifest.is_file() else None
     return 'Steam has a newer version of the game: install it, players have it' if flags and int(flags.group(1)) & 2 else ''
 

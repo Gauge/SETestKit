@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
-from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
+from .common import KIT, Context, alone, is_link, is_relative_to, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -108,8 +108,26 @@ def test_basics(work):
     remove(work / 'link')
     check(not (work / 'link').exists() and (real / 'kept.txt').is_file(), 'links: removing one keeps what it points to')
 
+    ro = work / 'readonly' / 'file.txt'
+    write_text(ro, 'locked')
+    os.chmod(ro, 0o444)
+    remove(ro.parent)
+    check(not ro.parent.exists(), 'remove: deletes read-only files')
+
+    dangling = work / 'dangling-target'
+    dangling.mkdir()
+    link_folder(work / 'dangling-link', dangling)
+    dangling.rmdir()
+    remove(work / 'dangling-link')
+    check(not is_link(work / 'dangling-link'), 'links: removes a dangling folder link')
+
+    check(is_relative_to(work / 'a' / 'b', work) and not is_relative_to(work.parent, work), 'paths: is_relative_to works on Python 3.8+')
+    check(steamapps_of(Path('/se/Bin64')).name in ('se', ''), 'paths: shallow Bin64 does not crash')
+
     code, out = run_configured('python -c "print(6*7)"', work)
     check(code == 0 and out.strip() == '42', 'commands: python in setk.ini is this Python', out)
+    code, out = run_configured('python -c "print(\'naïve (ok)\')"', work)
+    check(code == 0 and out.strip() == 'naïve (ok)', 'commands: quotes, parens and non-ASCII survive', out)
     check(load_average() >= 0, 'load: measured')
 
     size = png.shrink(4, 2, bytes([10, 20, 30] * 4 + [30, 40, 50] * 4), .5)
