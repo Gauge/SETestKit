@@ -369,7 +369,8 @@ class Live:
         if crashed and self.game.running():
             self.stop()
         if crashed or not self.game.running():
-            raise Fail('\n'.join(['the game crashed %s%s' % (doing, ' and was stopped' if crashed else '')] + self.new_faults()))
+            report = ['If this is a kit fault: setk how report'] if self.command == 'sim' else []
+            raise Fail('\n'.join(['%s crashed %s%s' % (self.what, doing, ' and was stopped' if crashed else '')] + self.new_faults() + report))
 
     def wait_ready(self, seconds=120):
         """Waits until the bridge says the session is playable."""

@@ -24,6 +24,8 @@ TRAPS         Creative mode hides resource use: set world GameMode=Survival firs
               Many blocks update every 100 ticks: use until, or expect ... within=3, not a bare expect.
               Check the state before an action as well as after it, or the test cannot fail.
 
+KIT FAULT     setk how report            update, reproduce and report a problem in SETestKit
+
 Every command prints only answers and problems, and exits 1 when something is wrong.
 """
 

@@ -51,6 +51,6 @@ def main(argv):
     limit = 2147483647 if args.all else min(args.limit, 2147483647)
     code, out = heavy(['dotnet', program(), mode, limit, query, bin64, *(p.name for p in files)])
     if code not in (0, 1, 2):
-        raise Fail('game search failed\n' + out.strip())
+        raise Fail('game search failed\n' + out.strip() + '\nIf this is a kit fault: setk how report')
     print(out, end='')
     return code

@@ -23,6 +23,17 @@ class Version(unittest.TestCase):
         self.assertEqual(doctor.splitlines()[0], 'SETestKit ' + out.strip(), doctor)
 
 
+class Report(unittest.TestCase):
+    def test_report(self):
+        _, guide = setk('guide')
+        self.assertIn('setk how report', guide)
+        code, out = setk('how', 'report')
+        self.assertEqual(code, 0, out)
+        self.assertIn('gh issue list --repo Gauge/SETestKit', out)
+        self.assertIn('gh issue create --repo Gauge/SETestKit', out)
+        self.assertIn('Post only with their approval.', out)
+
+
 class Search(unittest.TestCase):
     def test_names_and_limits(self):
         code, out = setk('search', 'MY CUBE', 'grid', '--limit', '1')

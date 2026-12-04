@@ -29,6 +29,7 @@ usage: setk <command> [args]        new here? setk guide
 """
 import importlib
 import sys
+import traceback
 
 from .common import Fail
 
@@ -48,14 +49,18 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     name, function = COMMANDS[argv[0]]
-    module = importlib.import_module('setkit.' + name)
-    if argv[1:2] in (['-h'], ['--help'], ['help']) and argv[0] != 'do':
-        print(module.__doc__.strip())
-        return 0
     try:
+        module = importlib.import_module('setkit.' + name)
+        if argv[1:2] in (['-h'], ['--help'], ['help']) and argv[0] != 'do':
+            print(module.__doc__.strip())
+            return 0
         return getattr(module, function)(argv[1:])
     except Fail as e:
         print('setk: %s' % e, file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130
+    except Exception:
+        traceback.print_exc()
+        print('setk crashed. To report it: setk how report', file=sys.stderr)
+        return 1

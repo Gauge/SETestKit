@@ -76,7 +76,8 @@ class Engine(Game):
         write_text(self.made, self.version())
         while not self.running():
             if started.poll() is not None:
-                raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:])
+                raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:]
+                           + '\nIf this is a kit fault: setk how report')
             time.sleep(.05)
 
     def stop(self):
@@ -161,7 +162,8 @@ class Player:
         if crashed:
             self.game.stop()
         if crashed or not self.game.running():
-            raise Fail('\n'.join(['%s crashed %s' % (self.name, doing)] + self.server.new_faults()))
+            raise Fail('\n'.join(['%s crashed %s' % (self.name, doing)] + self.server.new_faults()
+                                 + ['If this is a kit fault: setk how report']))
 
     def leave(self):
         if self.joined():

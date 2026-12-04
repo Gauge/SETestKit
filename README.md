@@ -27,6 +27,10 @@ Put `setk` on your PATH: on Linux link it into `~/.local/bin`, on Windows add th
 
 Any mod works as it is. New to modding, or tired of copying files? We recommend [MDK2](https://github.com/malforge/mdk2): `setk new "My Mod"` starts a mod with it, and `setk mdk` converts one you have, after checking on a copy that the result is the same.
 
+## Report a problem
+
+Run `setk how report` for the [reporting instructions](docs/reference.md#report--issue-kit-bug).
+
 ## Good to know
 
 - `setk sim` and `setk test` run a mod's code outside the game's sandbox, with your permissions. Only use them on mods you trust.

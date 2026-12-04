@@ -468,8 +468,8 @@ def main(argv):
     test_control(work)
     test_mods_folder(work)
     test_knowledge()
-    code, out = run_configured('python kit_cli.py Version', KIT / 'tests/features')
-    check(code == 0, 'version and doctor report the kit version', out)
+    code, out = run_configured('python kit_cli.py Version Report', KIT / 'tests/features')
+    check(code == 0, 'version and reporting instructions are available', out)
     if '--quick' not in argv:
         code, out = run_configured('python kit_cli.py Search', KIT / 'tests/features')
         check(code == 0, 'game code search finds names, references and descendants', out)

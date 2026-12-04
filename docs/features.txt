@@ -2,6 +2,7 @@
 # "No script can" means exactly that: use the screen (key, click, type, shot, looks), a command of the mod's own, or an offline test.
 
 kit version, doctor | | setk version prints the kit version. setk doctor includes it.
+kit bug report | | setk how report explains how to reproduce and report a problem with the kit.
 game code search, decompile | | setk search <words> finds names: exact ones first, then types. Use search uses <Type or Member or Type::Member> for static references, including inherited members. Use search derives <Type> for descendants (also inherits and implements). The offline CLI scenarios are in tests/features/kit_cli.py.
 
 # ---- always true

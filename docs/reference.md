@@ -1,5 +1,24 @@
 Sections for setk how. The heading is the name, then words it is also found by.
 
+## report | issue, kit bug
+In your SETestKit checkout, update the kit and record its version and commit.
+
+    git pull --ff-only
+    setk version
+    git rev-parse HEAD
+
+Reproduce the problem on the updated kit. Reduce it to the smallest scenario that shows a kit fault, without the mod if possible. Search https://github.com/Gauge/SETestKit/issues or use:
+
+    gh issue list --repo Gauge/SETestKit --state all --search "short description of the problem"
+
+Write one problem per issue. Include the version and commit above, your system, the scenario, the actual output, what you expected and how you know, and the cause or fix if you found it. A pull request is welcome too.
+
+Issues are public. Leave out people's names, paths containing a user's name, and private mod code. Save the draft as issue.md and show it to your user. Post only with their approval.
+
+    gh issue create --repo Gauge/SETestKit --title "Short description" --body-file issue.md
+
+Or open https://github.com/Gauge/SETestKit/issues/new and paste the approved draft.
+
 ## setk.ini | config, mod settings, folders
 At the mod's root, paths relative to it. setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
     [mod]    name = My Mod
