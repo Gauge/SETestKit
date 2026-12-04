@@ -1,6 +1,8 @@
 # What setk how searches. One line per game feature: name and search words | scenarios in tests/features | what the scenario does not show.
 # "No script can" means exactly that: use the screen (key, click, type, shot, looks), a command of the mod's own, or an offline test.
 
+kit version, doctor | | setk version prints the kit version. setk doctor includes it.
+
 # ---- always true
 every test, general, timing, stale value, ticks | | Most blocks, stats and production update every 100 ticks (1.7 s), trash and forageables every 600: use until or within=, never a bare expect after a change.
 every test, general, creative, survival, mode | basics/settings | Creative skips fuel, ammo, charge, components, hunger and most damage: set world GameMode=Survival.

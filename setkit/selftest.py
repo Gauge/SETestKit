@@ -468,6 +468,8 @@ def main(argv):
     test_control(work)
     test_mods_folder(work)
     test_knowledge()
+    code, out = run_configured('python kit_cli.py Version', KIT / 'tests/features')
+    check(code == 0, 'version and doctor report the kit version', out)
     if '--quick' not in argv:
         test_library()
         test_engine()

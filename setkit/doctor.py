@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import update
 from .common import KIT, Context, heavy, load_average, write_text
+from .version import VERSION
 
 
 def main(argv):
@@ -22,6 +23,7 @@ def main(argv):
     ok, missing, warn = line('ok'), line('MISS'), line('warn')
     has_game = bool(ctx.bin64) and (Path(ctx.bin64) / 'VRage.Game.dll').is_file()
 
+    print('SETestKit ' + VERSION)
     print('offline (setk check, lint, test, new)')
     ok('python', '%s, %s' % (sys.version.split()[0], sys.platform))
     code, sdks = heavy(['dotnet', '--list-sdks'])

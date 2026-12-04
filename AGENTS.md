@@ -15,6 +15,10 @@ It tests Space Engineers mods, anyone's. To use it on a mod, stop reading: `./se
 9. No mod, player or machine is special: nothing may need the author's own mods, saves or folders. Plain mods and MDK2 projects work alike.
 10. Builds run at low priority on one node (`heavy`), and the game at the lowest settings: the machine is often busy.
 
+## Versions
+
+The version lives in `setkit/version.py`. Raise the first number when users must change their mods' setk.ini, scenarios or test code, the second for new features, and the third for fixes. A release is a git tag `v<version>` and a GitHub release that tells users what they need to know. Only Gauge decides when to release.
+
 ## Where things are
 
     setkit/             one module per command; its docstring is its help (and what setk how prints)
