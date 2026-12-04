@@ -8,12 +8,13 @@ passed: the behaviour is untested). A mutant the compiler rejects counts as kill
 The tests are the mod's unit tests ([tests] command in setk.ini) and its scenarios in the engine (setk sim). Exit status: 0 killed, 1 survived,
 2 usage or setup error.
 """
+import os
 import re
 import shutil
 import signal
 from pathlib import Path
 
-from .common import Context, Fail
+from .common import KIT, Context, Fail
 from .tests import command, run
 
 
@@ -48,7 +49,10 @@ def main(argv):
     try:
         path.write_bytes(raw.replace(find.encode('utf-8'), replace.encode('utf-8'), 1))
         print("mutated %s: '%s' -> '%s'\nrunning: %s" % (path, find, replace, cmd), flush=True)
-        code, output = run(cmd, cwd)
+        env = {'SETK_HOME': str(KIT)}
+        if ctx.bin64 and not os.environ.get('SETK_BIN64'):
+            env['SETK_BIN64'] = ctx.bin64
+        code, output = run(cmd, cwd, env)
     finally:
         shutil.copy2(backup, path)
         backup.unlink()

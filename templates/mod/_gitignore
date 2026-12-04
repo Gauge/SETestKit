@@ -2,6 +2,7 @@ bin/
 obj/
 out/
 mdk.local.ini
+setk.local.props
 *.user
 .vs/
 __pycache__/

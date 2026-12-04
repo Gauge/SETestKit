@@ -31,8 +31,10 @@
     <_SetkKitIni>$(SetkRoot)local.ini</_SetkKitIni>
     <GameBin Condition="'$(GameBin)' == '' And '$(SetkModRoot)' != '' And Exists('$(_SetkModIni)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SetkModIni)')), '(?m)^\s*binarypath\s*=\s*(?!auto\b|&lt;)(.+?)\s*$').Groups[1].Value)</GameBin>
     <GameBin Condition="'$(GameBin)' == '' And Exists('$(_SetkKitIni)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_SetkKitIni)')), '(?m)^\s*binarypath\s*=\s*(?!auto\b|&lt;)(.+?)\s*$').Groups[1].Value)</GameBin>
-    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/Steam/SteamLibrary/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/Steam/SteamLibrary/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/.local/share/Steam/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/.local/share/Steam/steamapps/common/SpaceEngineers/Bin64</GameBin>
     <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/.steam/steam/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/.steam/steam/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/.steam/root/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/.steam/root/steamapps/common/SpaceEngineers/Bin64</GameBin>
+    <GameBin Condition="'$(GameBin)' == '' And Exists('$(HOME)/.steam/debian-installation/steamapps/common/SpaceEngineers/Bin64')">$(HOME)/.steam/debian-installation/steamapps/common/SpaceEngineers/Bin64</GameBin>
     <GameBin Condition="'$(GameBin)' == '' And Exists('C:/Program Files (x86)/Steam/steamapps/common/SpaceEngineers/Bin64')">C:/Program Files (x86)/Steam/steamapps/common/SpaceEngineers/Bin64</GameBin>
     <GameContent>$(GameBin)/../Content</GameContent>
 

@@ -13,7 +13,7 @@ import signal
 import subprocess
 from pathlib import Path
 
-from .common import APP, KIT, Fail, read_text, steam_roots
+from .common import APP, KIT, Fail, kit_out, read_text, steam_roots
 from .game import Game, env
 
 GAME = re.compile(r'^(\.\./Pulsar/Legacy\.exe|/.*/Bin64/SpaceEngineers\.exe|[A-Z]:\\.*\\Bin64\\SpaceEngineers\.exe)( |$)')
@@ -64,11 +64,10 @@ class LinuxGame(Game):
 
     def __init__(self, ctx):
         super().__init__(ctx)
-        self.compat = Path(str(ctx.mods).split('/pfx/')[0])
-        self.library = self.compat.parent.parent
+        self.compat = Path(str(ctx.mods).split('/pfx/')[0]) if '/pfx/' in str(ctx.mods) else self.bin64.parents[2] / 'compatdata' / APP
         self.steam = Path(env('LIVE_STEAM') or next(iter(steam_roots()), Path.home() / '.local/share/Steam'))
         self.display_file = self.state / 'display'
-        self.xse = KIT / 'out' / 'bin' / 'xse'
+        self.xse = kit_out() / 'bin' / 'xse'
 
     # --- what is running ---
 
@@ -150,11 +149,13 @@ class LinuxGame(Game):
         self.display_file.unlink(missing_ok=True)
         common = self.steam / 'steamapps/common'
         # Pulsar tells Proton from Windows by STEAM_COMPAT_PROTON and exits on the Windows path without it.
+        compat_lib = self.compat.parent.parent
+        lib_paths = ':'.join(dict.fromkeys(str(p) for p in (self.steam / 'steamapps', self.library, compat_lib)))
         environ = dict(os.environ, SteamAppId=APP, SteamGameId=APP, SteamOverlayGameId=APP, STEAM_COMPAT_APP_ID=APP,
                        SteamClientLaunch='1', SteamEnv='1', STEAM_COMPAT_PROTON='1',
                        STEAM_COMPAT_CLIENT_INSTALL_PATH=str(self.steam), STEAM_COMPAT_DATA_PATH=str(self.compat),
                        STEAM_COMPAT_INSTALL_PATH=str(self.bin64.parent),
-                       STEAM_COMPAT_LIBRARY_PATHS='%s:%s' % (self.steam / 'steamapps', self.library),
+                       STEAM_COMPAT_LIBRARY_PATHS=lib_paths,
                        STEAM_COMPAT_TOOL_PATHS='%s:%s' % (proton, runtime),
                        STEAM_COMPAT_MOUNTS='%s:%s' % (common / 'Steamworks Shared', runtime),
                        STEAM_COMPAT_SHADER_PATH=str(self.library / 'shadercache' / APP), STEAM_COMPAT_FLAGS='search-cwd',

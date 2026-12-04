@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from . import lowcfg, png
-from .common import KIT, WINDOWS, Fail
+from .common import WINDOWS, Fail, shared_state
 
 
 def env(name, default=''):
@@ -29,7 +29,7 @@ class Game:
         self.mods = Path(ctx.mods)
         self.roaming = self.mods.parent
         # Machine-wide, not per mod: there is one game, one set of player settings.
-        self.state = KIT / 'out' / 'live'
+        self.state = shared_state() / 'live'
         self.state.mkdir(parents=True, exist_ok=True)
         self.low = env('LIVE_LOW', '1') == '1'
         full = {'LIVE_WIDTH': 2560, 'LIVE_HEIGHT': 1440, 'LIVE_FPS': 60}

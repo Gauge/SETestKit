@@ -460,7 +460,7 @@ namespace SETestKitBridge
 
 		static string Text_(object value)
 		{
-			return value is bool ? ((bool)value ? "true" : "false") : value is double ? Num((double)value) : value == null ? "none" : value.ToString();
+			return value is bool ? ((bool)value ? "true" : "false") : value is double ? Num((double)value) : value is float ? Num((float)value) : value == null ? "none" : value.ToString();
 		}
 
 		static string Text(Vector3D v) { return Num(v.X) + "," + Num(v.Y) + "," + Num(v.Z); }

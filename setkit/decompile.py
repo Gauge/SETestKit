@@ -6,12 +6,13 @@ searched for the type. Use setk search to find its full name. Output is cached i
 of the game, and printed as its path. ilspycmd is
 installed into .tools/ on first use (one NuGet download).
 """
+import os
 import re
 import sys
 from pathlib import Path
 
 from . import update
-from .common import KIT, WINDOWS, Context, Fail, heavy, write_text
+from .common import KIT, WINDOWS, Context, Fail, heavy, kit_out, write_text
 
 ASSEMBLIES = ('Sandbox.Game Sandbox.Common VRage.Game VRage SpaceEngineers.Game SpaceEngineers.ObjectBuilders VRage.Library '
               'VRage.Scripting VRage.Math VRage.Input VRage.Render VRage.Render11 Sandbox.Graphics VRage.Platform.Windows').split()
@@ -31,9 +32,10 @@ def main(argv):
         return 2
     kind = argv[0]
     bin64 = Path(Context().need_game().bin64)
-    dest = KIT / 'out' / 'decompiled' / update.game(bin64) / (re.sub(r'[^\w.+-]', '_', kind) + '.cs')
+    dest = kit_out() / 'decompiled' / update.game(bin64) / (re.sub(r'[^\w.+-]', '_', kind) + '.cs')
     if not dest.is_file():
-        tool = KIT / '.tools' / ('ilspycmd.exe' if WINDOWS else 'ilspycmd')
+        tools_dir = KIT / '.tools' if os.access(KIT, os.W_OK) else kit_out() / 'tools'
+        tool = tools_dir / ('ilspycmd.exe' if WINDOWS else 'ilspycmd')
         if not tool.is_file():
             print('installing ilspycmd into %s' % tool.parent, file=sys.stderr)
             code, output = heavy(['dotnet', 'tool', 'install', 'ilspycmd', '--tool-path', tool.parent])

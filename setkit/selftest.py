@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
-from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
+from .common import KIT, Context, alone, is_link, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -329,7 +329,9 @@ def test_knowledge():
 
 def test_library():
     print('test library (dotnet)')
-    code, out = heavy(['dotnet', 'test', str(KIT / 'testing/SETestKit.Testing.Tests'), '-m:1', '-nr:false', '--nologo', '-v', 'q'])
+    bin64 = Context(KIT).bin64
+    env = {'SETK_BIN64': bin64} if bin64 and not os.environ.get('SETK_BIN64') else None
+    code, out = heavy(['dotnet', 'test', str(KIT / 'testing/SETestKit.Testing.Tests'), '-m:1', '-nr:false', '--nologo', '-v', 'q'], env=env)
     check(code == 0 and 'Passed!' in out, 'the test library passes its own tests', out[-1500:])
 
 
@@ -459,7 +461,7 @@ def main(argv):
     if set(argv) - {'--quick', '--live'}:
         print(__doc__)
         return 2
-    work = KIT / 'out' / 'selftest'
+    work = kit_out() / 'selftest'
     remove(work)
     work.mkdir(parents=True)
     test_basics(work)
@@ -471,7 +473,8 @@ def main(argv):
     test_knowledge()
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
                         ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
-                        ('Publish', 'publish previews and verifies updates with stand-in Steam answers')):
+                        ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
+                        ('Workspaces', 'workspace layouts, local props, and init edge cases work')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)
     if '--quick' not in argv:

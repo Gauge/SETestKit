@@ -659,5 +659,91 @@ class Search(unittest.TestCase):
         self.assertIn('Try Sandbox.ModAPI.IMyDoor', out)
 
 
+class Workspaces(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='setk-ws-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def test_new_uses_cwd_refuses_kit_and_keeps_machine_paths_local(self):
+        code, out = setk('new', 'InsideKit', '--no-git', cwd=KIT)
+        self.assertEqual(code, 2, out)
+        self.assertIn('inside SETestKit', out)
+
+        code, out = setk('new', 'My Mod', '--no-git', cwd=self.root)
+        self.assertEqual(code, 0, out)
+        mod = self.root / 'MyMod'
+        self.assertTrue((mod / 'setk.ini').is_file())
+        for rel in ('setk.ini', 'AGENTS.md', 'tests/Directory.Build.props'):
+            self.assertNotIn(KIT.as_posix(), (mod / rel).read_text(encoding='utf-8'))
+        local_props = mod / 'tests/setk.local.props'
+        self.assertTrue(local_props.is_file())
+        self.assertIn('setk.local.props', (mod / '.gitignore').read_text(encoding='utf-8'))
+
+        local_props.unlink()
+        code, out = setk('init', '--tests', cwd=mod)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(local_props.is_file())
+
+    def test_init_multiple_mdk_disabled_blocks_and_existing_tests(self):
+        multi = self.root / 'multi'
+        for sub in ('ModA', 'ModB'):
+            self.write(multi / sub / f'{sub}.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>\n')
+        code, out = setk('init', cwd=multi)
+        self.assertEqual(code, 2, out)
+        self.assertIn('2 mods here', out)
+
+        disabled = self.root / 'disabled'
+        self.write(disabled / 'Data/Blocks.sbc', '''<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <CubeBlocks>
+    <Definition Enabled="false"><Id><TypeId>Thrust</TypeId><SubtypeId>OffAttr</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>A</BlockPairName></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>OffElem</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>B</BlockPairName><Enabled>false</Enabled></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>Hidden</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>C</BlockPairName><Public>false</Public></Definition>
+    <Definition><Id><TypeId>CubeBlock</TypeId><SubtypeId>Active</SubtypeId></Id><CubeSize>Large</CubeSize><BlockPairName>D</BlockPairName></Definition>
+  </CubeBlocks>
+</Definitions>\n''')
+        code, out = setk('init', cwd=disabled)
+        self.assertEqual(code, 0, out)
+        loads = (disabled / 'tests/live/scenarios/loads.txt').read_text(encoding='utf-8')
+        self.assertIn('Active', loads)
+        for skipped in ('OffAttr', 'OffElem', 'Hidden'):
+            self.assertNotIn(skipped, loads)
+
+        existing = self.root / '日本語モッド'
+        self.write(existing / 'Data/Scripts/Jp/Core.cs', 'namespace Jp {}\n')
+        self.write(existing / 'Tests/Directory.Build.props', '<Project />\n')
+        self.write(existing / 'tools/validate.py', 'print("ok")\n')
+        code, out = setk('init', cwd=existing)
+        self.assertEqual(code, 0, out)
+        code, out = setk('init', '--tests', cwd=existing)
+        self.assertEqual(code, 0, out)
+        self.assertTrue((existing / 'Tests/Mod.Tests/Mod.Tests.csproj').is_file())
+        self.assertTrue((existing / 'Tests/Mod.Tests/setk.local.props').is_file())
+        self.assertEqual((existing / 'setk.ini').read_text(encoding='utf-8').count('[tests]'), 1)
+
+    def test_lowercase_mdk_rider_files_and_world_xml_escape(self):
+        from setkit import common, world
+        mod = self.root / 'lower-mdk'
+        self.write(mod / 'Lower.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>\n')
+        self.write(mod / 'source/Core.cs', 'namespace Lower {}\n')
+        self.write(mod / 'content/metadata.mod', '<ModMetadata />\n')
+        self.write(mod / 'setk.ini', '[mod]\nname = Lower\nproject = Lower.csproj\n')
+        scripts, content = common.Context(mod).scripts_and_content()
+        self.assertEqual(scripts.name, 'source')
+        self.assertEqual(content.name, 'content')
+
+        plain = self.root / 'rider'
+        self.write(plain / 'Data/Scripts/R/Core.cs', 'namespace R {}\n')
+        self.write(plain / 'R.sln.DotSettings', '<x />\n')
+        self.assertNotIn('R.sln.DotSettings', [p.name for p in common.Context(plain).ships()])
+
+        xml = world.with_mods('<Mods />', ['A & B'])
+        self.assertIn('A &amp; B', xml)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -100,7 +100,7 @@ def convert(ctx):
     if ctx.config:
         text = re.sub(r'(?m)^(folder|copy|content|scripts)\s*=.*\n', '', read_text(ctx.config))
         write_text(ctx.config, re.sub(r'(?m)^(\[mod\].*\n(?:name\s*=.*\n)?)', lambda m: m.group(1) + 'project = %s.csproj\n' % name, text, count=1))
-    for test in (ctx.root / 'tests').glob('*/*.csproj'):
+    for test in inside(ctx.root, 'tests').glob('*/*.csproj'):
         text = read_text(test)
         write_text(test, re.sub(r'Data[\\/]Scripts([\\/]%s)?' % re.escape(name), 'Source', text))
     return name

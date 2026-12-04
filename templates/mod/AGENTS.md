@@ -1,6 +1,6 @@
 # {{name}}
 
-A Space Engineers mod, tested with SETestKit: run `setk guide` (or `{{kit}}/setk guide`).
+A Space Engineers mod, tested with SETestKit: run `setk guide`.
 
 - `setk test` runs every test. `python tools/validate.py` builds it and runs the unit tests only. `dotnet build {{folder}}.csproj` packs it into the game's Mods folder.
 - `Source/` is the code (C# 6), `Content/` everything else that ships.
