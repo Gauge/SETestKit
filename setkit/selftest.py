@@ -22,7 +22,7 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, world
+from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
 from .common import KIT, Context, alone, is_link, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -483,4 +483,8 @@ def main(argv):
         test_scaffold(work, '--live' in argv)
         test_update(work)
     print('\nselftest: %d passed, %d failed' % (passed, failed))
+    if not failed and '--quick' not in argv:
+        hint = version.selftest_update_hint()
+        if hint:
+            print(hint)
     return 1 if failed else 0

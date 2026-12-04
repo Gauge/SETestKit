@@ -6,9 +6,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import update
+from . import update, version
 from .common import KIT, Context, heavy, load_average, write_text
-from .version import VERSION
 
 
 def main(argv):
@@ -23,7 +22,7 @@ def main(argv):
     ok, missing, warn = line('ok'), line('MISS'), line('warn')
     has_game = bool(ctx.bin64) and (Path(ctx.bin64) / 'VRage.Game.dll').is_file()
 
-    print('SETestKit ' + VERSION)
+    print('SETestKit ' + version.headline())
     print('offline (setk check, lint, test, new)')
     ok('python', '%s, %s' % (sys.version.split()[0], sys.platform))
     code, sdks = heavy(['dotnet', '--list-sdks'])
@@ -38,9 +37,15 @@ def main(argv):
     else:
         missing('game (binarypath)', "'%s': set binarypath under [mdk] in %s, or SETK_BIN64" % (ctx.bin64, local))
     if has_game:
+        got, _, diff = version.game_status(ctx.bin64)
+        behind = update.behind(ctx.bin64)
+        if diff:
+            warn('game version', '%s; %s' % (diff, behind) if behind else diff)
+        elif behind:
+            warn('game version', '%s; %s' % (got, behind) if got else behind)
+        elif got:
+            ok('game version', got)
         note = update.state(ctx.bin64).get('note')
-        if update.behind(ctx.bin64):
-            warn('game version', update.behind(ctx.bin64))
         (warn if note else ok)('engine (setk sim)', note or ('works on this version of the game' if note == '' else 'new game: the first command that needs it checks it'))
     if not local.exists() and has_game and ctx.mods:
         write_text(local, '; This machine only (not committed).\n[mdk]\nbinarypath=%s\noutput=%s\n' % (ctx.bin64, ctx.mods))

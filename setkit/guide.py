@@ -32,6 +32,12 @@ Every command prints only answers and problems, and exits 1 when something is wr
 """
 
 
+from . import version
+
+
 def main(argv):
+    note = version.newer_game()
+    if note:
+        print(note)
     print(__doc__.strip())
     return 0
