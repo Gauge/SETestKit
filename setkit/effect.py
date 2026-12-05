@@ -5,6 +5,7 @@ usage:
   setk effect show <effect> [--all]          show only non-default properties with what they really do
   setk effect copy <effect> <new name>       write a trimmed copy into the mod's Data folder
   setk effect sprites [atlas|effect] [opts]  build numbered sprite sheets (or mark an effect's cells)
+  setk effect distort <name> [options]       generate SHIELD distortion .mwm, .dds and .sbc files in the mod
   setk effect film <effect> [options]        film a vanilla or mod particle effect in the real game
   setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
 
@@ -31,6 +32,7 @@ options for film:
   --vel <x,y,z>         effect velocity in m/s (default: 0,0,0)
   --block <large|small> reference block size: large (2.5m) or small (0.5m)
   --moments <t1,t2,...> pick sheet frames closest to these seconds (default: 8 auto moments)
+  --still [sec]         also save one full-resolution still PNG (at peak, or closest to sec)
   --realtime            capture live window frames without SyncRendering/-video_record (works on planets; frames not exact)
   --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
   --no-bright           skip the bright-background pass (dark space only)
@@ -51,7 +53,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import bc7, control, particles, png
+from . import bc7, control, distort, particles, png
 from .common import Context, Fail, alone, kit_out, read_text, remove, write_text
 from .live import Live
 
@@ -766,19 +768,52 @@ def save_compact_apng(path, dark_imgs, dark_rel, stats, crop_box, max_bytes=2_90
     Path(path).write_bytes(data)
 
 
+def save_still_png(path, dark_imgs, dark_rel, stats, crop_box, at_sec=None):
+    """Saves one cropped still PNG at at_sec (or stats['peak_idx'] when at_sec is None)."""
+    if not dark_rel:
+        return None
+    series = stats.get('series') or []
+    if at_sec is not None and series:
+        idx = min(range(len(series)), key=lambda i: abs(series[i]['t'] - at_sec))
+        rel = series[idx]['rel_frame']
+    elif series and 0 <= stats.get('peak_idx', 0) < len(series):
+        rel = series[stats['peak_idx']]['rel_frame']
+    else:
+        rel = dark_rel[len(dark_rel) // 2]
+    fw, fh, frgb = dark_imgs[rel]
+    cw, ch, crgb = png.crop(fw, fh, frgb, *crop_box)
+    png.save(path, cw, ch, crgb)
+    return path
+
+
 # --- filming workflow ----------------------------------------------------------------------------
 
 def _parse_film_args(argv):
     opts = {
         'effect': None, 'do': None, 'setup': None, 'duration': None, 'dist': None,
-        'scale': 1.0, 'vel': None, 'block': None, 'moments': None, 'realtime': False,
-        'low': False, 'no_bright': False, 'out': None, 'name': None, 'keep': False,
+        'scale': 1.0, 'vel': None, 'block': None, 'moments': None, 'still': False,
+        'still_at': None, 'realtime': False, 'low': False, 'no_bright': False,
+        'out': None, 'name': None, 'keep': False,
     }
     i = 0
     while i < len(argv):
         a = argv[i]
         if a in ('--low', '--no-bright', '--keep', '--realtime'):
             opts[a[2:].replace('-', '_')] = True
+            i += 1
+        elif a == '--still':
+            opts['still'] = True
+            if i + 1 < len(argv) and not argv[i + 1].startswith('-'):
+                try:
+                    t = float(argv[i + 1])
+                except ValueError:
+                    t = None
+                if t is not None:
+                    if t < 0:
+                        raise Fail('--still time must be >= 0: %s' % argv[i + 1])
+                    opts['still_at'] = t
+                    i += 2
+                    continue
             i += 1
         elif a in ('--do', '--setup', '--duration', '--dist', '--scale', '--vel', '--block', '--moments', '--out', '--name'):
             if i + 1 >= len(argv):
@@ -1128,6 +1163,10 @@ def film(argv):
 
                 # Build compact browser-compatible APNG animation (< 3 MB, smooth real-time playback)
                 save_compact_apng(anim_path, dark_imgs, dark_rel, stats, crop_box, times=dark_times)
+                still_path = None
+                if opts['still']:
+                    still_path = out_dir / ('%s%s_still.png' % (safe_label, suffix))
+                    save_still_png(still_path, dark_imgs, dark_rel, stats, crop_box, at_sec=opts['still_at'])
 
                 live.clean_recording(finish=False)
                 clean_exit = True
@@ -1136,6 +1175,8 @@ def film(argv):
                     print('timing: %s' % format_realtime_note(rt_stats))
                 print('sheet: %s' % sheet_path)
                 print('anim:  %s' % anim_path)
+                if still_path:
+                    print('still: %s' % still_path)
                 return 0
             finally:
                 keep_alive = opts['keep'] and clean_exit
@@ -1166,6 +1207,8 @@ def main(argv):
         return particles.cmd_copy(rest)
     if cmd == 'sprites':
         return bc7.cmd_sprites(rest)
+    if cmd == 'distort':
+        return distort.cmd_distort(rest)
     if cmd == 'film':
         return film(rest)
-    raise Fail('usage: setk effect <find|show|copy|sprites|film> ... (see setk effect help)')
+    raise Fail('usage: setk effect <find|show|copy|sprites|distort|film> ... (see setk effect help)')

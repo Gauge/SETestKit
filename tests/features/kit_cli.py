@@ -1180,6 +1180,58 @@ class EffectTools(unittest.TestCase):
             self.assertTrue((eff_sp / 'Warp_Atlas_E_01_4x4.png').is_file())
             self.assertTrue((eff_sp / 'Warp_Atlas_E_01_8x8.png').is_file())
 
+    def test_distort_generator_and_still(self):
+        from setkit import distort, effect, png
+        with tempfile.TemporaryDirectory() as td:
+            mod = Path(td) / 'mod'
+            mod.mkdir()
+            (mod / 'setk.ini').write_text('[mod]\nname = DistortTest\nfolder = DistortTest\n', encoding='utf-8')
+            pairs = list(zip(distort.SHAPES, distort.PATTERNS))
+            for shape, pattern in pairs:
+                name = 'Test_%s_%s' % (shape, pattern)
+                code, out = setk('effect', 'distort', name, '--shape', shape, '--pattern', pattern,
+                                 '--size', '32', '--strength', '0.04', '--fresnel', '0.65', '--scroll', '0.2', cwd=mod)
+                self.assertEqual(code, 0, out)
+                self.assertTrue((mod / 'Models' / (name + '.mwm')).is_file())
+                self.assertTrue((mod / 'Textures' / (name + '_alpha.dds')).read_bytes()[:4] == b'DDS ')
+                self.assertTrue((mod / 'Textures' / (name + '_ng.dds')).read_bytes()[:4] == b'DDS ')
+                sbc = (mod / 'Data' / ('TransparentMaterials_' + name + '.sbc')).read_text(encoding='utf-8')
+                self.assertIn('<SubtypeId>%s</SubtypeId>' % name, sbc)
+                self.assertIn('<ReflectionShadow>0.04</ReflectionShadow>', sbc)
+
+            # refuses to overwrite without --force, overwrites with --force
+            code, out = setk('effect', 'distort', 'Test_ring_flat', '--size', '32', cwd=mod)
+            self.assertNotEqual(code, 0)
+            self.assertIn('already exists', out)
+            code, out = setk('effect', 'distort', 'Test_ring_flat', '--size', '32', '--force', cwd=mod)
+            self.assertEqual(code, 0, out)
+
+            # generated models, textures and sbc pass setk lint with 0 errors
+            code, out = setk('lint', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('0 errors', out)
+
+            # --still option parsing and save_still_png
+            o1 = effect._parse_film_args(['--do', 'wait 1', '--still'])
+            self.assertTrue(o1['still'])
+            self.assertIsNone(o1['still_at'])
+            o2 = effect._parse_film_args(['--do', 'wait 1', '--still', '0.5'])
+            self.assertTrue(o2['still'])
+            self.assertAlmostEqual(o2['still_at'], 0.5)
+            img = bytes([10, 20, 30] * (16 * 12))
+            still_path = Path(td) / 'out_still.png'
+            stats = {'peak_idx': 0, 'series': [{'t': 0.5, 'rel_frame': 0}]}
+            effect.save_still_png(still_path, {0: (16, 12, img)}, [0], stats, (2, 2, 10, 8), at_sec=0.5)
+            sw, sh, _ = png.load(str(still_path))
+            self.assertEqual((sw, sh), (10, 8))
+
+    def test_how_distortion_keywords(self):
+        for q in (['distortion'], ['refraction'], ['shield'], ['shockwave'], ['heat', 'haze'],
+                  ['lens'], ['hologram'], ['glass'], ['TextureChanges'], ['uvScale'], ['Fresnel']):
+            code, out = setk('how', *q)
+            self.assertEqual(code, 0, 'setk how %s failed: %s' % (q, out))
+            self.assertIn('DISTORTION', out, 'setk how %s missed DISTORTION' % (q,))
+
 
 if __name__ == '__main__':
     unittest.main()

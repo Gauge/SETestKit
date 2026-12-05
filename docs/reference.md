@@ -109,8 +109,57 @@ setk effect find <words> searches the game's and the mod's particle effects by n
 setk effect show <effect> prints only the values that differ from the game's defaults, with what each property really does (collapsing disabled emitters unless --all).
 setk effect copy <effect> <new name> writes a trimmed copy into the mod's Data folder that plays like the original; it never overwrites files, never reuses a game effect name, and reports any lint issues present in the original.
 setk effect sprites [atlas|effect] decodes the installed game's BC7 particle atlases (Atlas_D_01..G_01, or a custom atlas) into numbered PNG sprite sheets matching Array offset; given an effect name, it renders only that effect's exact atlas grid(s) with its used cells highlighted.
-setk effect film <effect> films a particle effect in the real game (HUD-free, exact 1/60 s frames, normal graphics, or --low) beside a known-size reference block on dark space and a sunlit bright wall. Writes a labelled contact sheet PNG, a 24-bit APNG animation for browsers, and start/peak/end, size, brightness, and flicker/jump findings. Raw frames and Recording/ are deleted afterwards.
-setk effect film --setup "<cmds>" --do "<cmds>" films what a mod does while setk do commands run. Pass --moments <t1,t2,...> to choose exact contact-sheet timestamps in seconds, or --realtime to capture live window frames without SyncRendering/-video_record (works on planet worlds; sheet and output state that frames are not exact and report interval variation). With --keep, edited .sbc effect files reload in-world (reloaddefs) without restarting the game or reloading the world. In scenarios, play <effect> <place> [scale=1] [vel=x,y,z] starts an effect in both the engine and the game.
+setk effect distort <name> [--shape ring|disc|sphere|shards|spiral] [--pattern flat|ripple|swirl|cracks|haze] generates ready-to-load SHIELD distortion assets (.mwm, .dds, .sbc) into the mod using Python standard library only. See setk how distortion.
+setk effect film <effect> films a particle effect in the real game (HUD-free, exact 1/60 s frames, normal graphics, or --low) beside a known-size reference block on dark space and a sunlit bright wall. Writes a labelled contact sheet PNG, a 24-bit APNG animation for browsers (add --still [sec] for one cropped still PNG at peak or sec), and start/peak/end, size, brightness, and flicker/jump findings. Raw frames and Recording/ are deleted afterwards.
+setk effect film --setup "<cmds>" --do "<cmds>" films what a mod does while setk do commands run. Pass --moments <t1,t2,...> to choose exact contact-sheet timestamps in seconds, --still [sec] to also write a single still PNG, or --realtime to capture live window frames without SyncRendering/-video_record (works on planet worlds; sheet and output state that frames are not exact and report interval variation). With --keep, edited .sbc effect files reload in-world (reloaddefs) without restarting the game or reloading the world. In scenarios, play <effect> <place> [scale=1] [vel=x,y,z] starts an effect in both the engine and the game.
+
+## distortion | refraction, shield, shockwave, heat haze, lens, hologram, glass, TextureChanges, distort
+A mod can bend space behind any custom 3D .mwm mesh using draw technique SHIELD and its own <TransparentMaterial> (no vanilla SafeZone edits, works at Normal and Low graphics, visible out to 1000 m and from inside).
+
+1. Generate assets (pure Python stdlib, writes Models/<name>.mwm, Textures/<name>_{alpha,ng}.dds, Data/TransparentMaterials_<name>.sbc):
+    setk effect distort ShockRing --shape ring --pattern flat --band 0.85 --strength 0.055
+    shapes:   ring (--band 0.85 thin, 0.45 wide), disc (flat, pure normal-map pattern), sphere, shards, spiral
+    patterns: flat, ripple, swirl, cracks, haze (add --scroll 0.2 for ripple, 0.65 for haze)
+
+2. Material numbers in Data/TransparentMaterials_<name>.sbc (measured in game 1.211):
+    Texture (.r):         glow mask; black_alpha.dds gives pure distortion with zero glow
+    GlossTexture:         tangent-space normal map (bend direction); its alpha * Fresnel = IOR (spatial alpha: code only)
+    ReflectionShadow:     bend strength — 0.008 barely visible, 0.04 clean lens, 0.06-0.08 upper clean limit, 0.10+ dark TIR rim, 0.35 black-hole pinch
+    Fresnel:              IOR — -1.5 diverges, +1.5 converges, |Fresnel| < 1.0 (e.g. 0.65) avoids dark grazing-angle TIR rims
+    ShadowMultiplier:     X = UV tiling per unit Y-scale: trunc(scale*X + 0.5) (code only); Y = U-axis UV scroll speed (0.2 ripple, 0.65 haze)
+    LightMultiplier:      X = glow (0 for pure distortion); Y/Z = rim + geometry-intersection contour falloff/strength with SoftParticleDistanceScale (e.g. 6.0)
+    Reflectivity, Gloss:  environment cubemap sheen (e.g. 0.85 / 0.9 gives zero-glow liquid glass)
+    TriangleFaceCulling:  true = front only, false = double-sided; back faces discard past 2*radius regardless (Pixel.hlsl)
+
+3. Script pattern (client-side, whitelisted, 60 Hz):
+    var ent = new MyEntity();
+    ent.Init(null, Path.Combine(ModContext.ModPath, "Models", "ShockRing.mwm"), null, null, null);
+    ent.Save = false; ent.SyncFlag = false; ent.NeedsWorldMatrix = true;
+    ent.Render.CastShadows = false; ent.Render.FadeIn = false; ent.Render.FadeOut = false;
+    ent.PositionComp.SetWorldMatrix(ref worldMatrix);   // uniform or non-uniform scale works
+    MyEntities.Add(ent, true);
+    // Per tick: SetWorldMatrix(ref m) to expand/rotate/billboard; fade with Transparency (0..0.999f) + UpdateTransparency().
+    // Hologram mode: Transparency < 0 (-0.12 scanlines + flicker + 1.5x brighten, -0.45 8x8 Bayer dither, -0.80 nearly gone).
+    // Live texture swap: set ent.Render.EnableColorMaskHsv = true, then
+    //   ent.Render.TextureChanges = new Dictionary<MyStringId, MyTextureChange> {
+    //       { MyStringId.GetOrCompute("ShockRing"), new MyTextureChange { NormalGlossFileName = Path.Combine(ModContext.ModPath, "Textures", "other_ng.dds") } }
+    //   };
+    // Cleanup: ent.Close() when finished and in UnloadData().
+
+4. Traps:
+    - Transparency = 1.0f does NOT hide the entity (CustomAlphaToOpacityInternal(1.0) returns 2.0, code only): clamp to <= 0.999f before Close().
+    - uvScale = trunc(modelScale * ShadowMultiplier.x + 0.5) (code only): if scale * X < 0.5, UVs collapse to one pixel. modelScale uses the Y column only (code only).
+    - TextureChanges silently does nothing unless EnableColorMaskHsv = true, and a mod-relative path ("Textures\\...") resolves against game Content/ and goes flat: always pass Path.Combine(ModContext.ModPath, ...).
+    - Spawning with Render.Visible = false before MyEntities.Add prevents the entity from showing when Visible is later set to true: for flip-books, keep Visible = true and hide inactive frames with Transparency = 0.999f.
+    - Crossfading two distortion strengths with Transparency alpha-blends a double exposure rather than interpolating the bend.
+    - |Fresnel| > 1.0 causes dark Total Internal Reflection crescents at high ReflectionShadow (>= 0.08).
+
+5. Limits:
+    - Workshop mods cannot ship HLSL shaders (MyShaderCompiler.ShadersPath loads game Content/Shaders only; ShieldLit is not compiled — code only, invisibility confirmed live).
+    - MyTransparentMaterials and MyRenderProxy are prohibited by the whitelist (setk check), so material numbers cannot change at runtime.
+    - GPU particles (both behind and in front) and overlapping distortions are not bent (SHIELD samples the pre-transparent opaque buffer m_lastFrameSrv).
+    - Single refraction sample per pixel: no blur, no colour fringes, no per-frame procedural noise, no full-screen warp (code only).
+    - UV scrolling is U-axis only; no V scrolling (code only).
 
 ## live options | environment, LT_MOD, SETK_MAX_LOAD, LIVE_LOW, resources, load
 LT_MOD=workshop the published version, none no mod. LT_COLD=1 restarts on reload. LT_IDLE=30 minutes until an unused game stops. setk how live lists the rest.
