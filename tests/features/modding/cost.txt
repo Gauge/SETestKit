@@ -1,0 +1,17 @@
+# needs the engine: in unit tests use Cost.Check
+# Measures a mod's own per-tick CPU time, instructions, allocations and top methods.
+set world fixture.load=0
+cost 50
+expect world cost.bytes=0 cost.insn>=0 cost.us>=0 cost.top~Fixture.UpdateAfterSimulation
+
+set world fixture.load=1
+cost
+expect world cost.us>0 cost.insn>5000 cost.bytes=536 cost.top~Fixture.HeavyScan cost.top~Fixture.AllocBatch
+
+set world fixture.load=5
+cost 100
+expect world cost.insn>25000 cost.bytes=2584 cost.top~Fixture.HeavyScan
+
+set world fixture.load=0
+clear
+expect world cost.us=none cost.insn=none cost.bytes=none cost.top=none

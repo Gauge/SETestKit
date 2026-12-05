@@ -25,6 +25,9 @@ namespace SETestKitBridge
 	public partial class Bridge
 	{
 		bool watching, damageHooked, terminalHooked, lastChatSent = true;
+		bool costMeasured, costActive;
+		double costUs, costInsn, costBytes;
+		string costTop = "none";
 		readonly List<string> watched = new List<string>();
 		ScreenManagerEvent watchScreenAdded, watchScreenRemoved;
 		readonly Dictionary<long, Action<object>> modWatchers = new Dictionary<long, Action<object>>();
@@ -447,6 +450,15 @@ namespace SETestKitBridge
 			Adds("dedicated", "whether this machine is a dedicated server",
 				(item, arg) => item is IMySession ? (object)MyAPIGateway.Utilities.IsDedicated : null);
 
+			Adds("cost.us", "mod CPU microseconds per tick from the last cost (setk sim only)",
+				(item, arg) => item is IMySession ? (costMeasured ? (object)costUs : "none") : null);
+			Adds("cost.insn", "mod CPU instructions per tick from the last cost, steady on a busy machine (cycles on Windows, setk sim only)",
+				(item, arg) => item is IMySession ? (costMeasured ? (object)costInsn : "none") : null);
+			Adds("cost.bytes", "managed bytes the mod allocated per tick in the last cost (setk sim only)",
+				(item, arg) => item is IMySession ? (costMeasured ? (object)costBytes : "none") : null);
+			Adds("cost.top", "top mod methods and components from the last cost (setk sim only)",
+				(item, arg) => item is IMySession ? (costMeasured ? costTop : "none") : null);
+
 			// ---- commands ----------------------------------------------------------------------------
 
 			On("chat", "chat <text>", "says it as the player does: mods see it first (MessageEntered), then the other players unless a mod keeps it", args =>
@@ -537,6 +549,39 @@ namespace SETestKitBridge
 				if (!OpenTerminal(block))
 					throw new Exception("there is no living player to open a terminal");
 				WaitFor(() => Terminal.Shown.ContainsKey(block.EntityId), 3, "the terminal of " + block.CustomName + " opening");
+			});
+
+			On("cost", "cost [ticks]", "measures the mod's own time, instructions, allocations per tick and top methods (default 100 ticks, setk sim only)", args =>
+			{
+				int ticks = args.Count > 0 ? (int)Long(args[0]) : 100;
+				if (ticks < 1 || ticks > 60000)
+					throw new Mistake("cost takes 1 to 60000 ticks");
+				CostCall("start");
+				costActive = true;
+				int beginAt = tick + 10, endAt = beginAt + ticks;
+				bool begun = false;
+				waiting = () =>
+				{
+					if (!begun)
+					{
+						if (tick < beginAt)
+							return false;
+						CostCall("begin");
+						begun = true;
+						return false;
+					}
+					if (tick < endAt)
+						return false;
+					Dictionary<string, string> reply = CostCall("stop", ticks.ToString());
+					costActive = false;
+					costMeasured = true;
+					costUs = Number(reply["us"]);
+					costInsn = Number(reply["insn"]);
+					costBytes = Number(reply["bytes"]);
+					costTop = reply["top"];
+					Say(reply["summary"]);
+					return true;
+				};
 			});
 		}
 
@@ -696,6 +741,7 @@ namespace SETestKitBridge
 		{
 			MyAPIGateway.Entities.OnCloseAll -= UnhookModding;
 			StopWatching();
+			CancelCost();
 			if (terminalHooked)
 			{
 				terminalHooked = false;
@@ -983,6 +1029,36 @@ namespace SETestKitBridge
 				list.Add(pair.Key + "=" + pair.Value);
 			list.Sort();
 			return list;
+		}
+
+		static Dictionary<string, string> CostCall(string command, string arg = "")
+		{
+			var reply = new Dictionary<string, string>();
+			reply["cmd"] = command;
+			reply["arg"] = arg;
+			MyAPIGateway.Utilities.SendModMessage(5354446978, reply);
+			if (!reply.Remove("*"))
+				throw new Exception("only setk sim measures mod cost; in unit tests use Cost.Check");
+			return reply;
+		}
+
+		void CancelCost()
+		{
+			if (!costActive)
+				return;
+			costActive = false;
+			try { CostCall("cancel"); }
+			catch (Exception) { }
+		}
+
+		void ClearCost()
+		{
+			CancelCost();
+			costMeasured = false;
+			costUs = 0;
+			costInsn = 0;
+			costBytes = 0;
+			costTop = "none";
 		}
 	}
 }

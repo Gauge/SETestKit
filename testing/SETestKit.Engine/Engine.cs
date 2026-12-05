@@ -164,6 +164,7 @@ namespace SETestKit.Testing
 
         internal static void Unload()
         {
+            Profiler.Reset();
             if (MySession.Static != null)
                 MySession.Static.Unload();
             MySession.Static = null;
@@ -241,8 +242,11 @@ namespace SETestKit.Testing
             if (step == LoadingProgress.PROGRESS_STEP2_2_AFTER_COMPILE_SCRIPTS)
                 Scripting.LoadMods(MySession.Static);
             if (step == LoadingProgress.PROGRESS_STEP2_4_POST_LOAD_DEFINITIONS)
+            {
+                Profiler.Register();
                 foreach (var atlas in MyDefinitionManagerBase.Static.GetAllDefinitions<VRage.Game.Definitions.MyGuiTextureAtlasDefinition>())
                     VRage.Game.GUI.MyGuiTextures.Static.AddTextures(atlas);
+            }
             if (!Network.Dedicated && step == LoadingProgress.PROGRESS_STEP2_4_POST_LOAD_DEFINITIONS && MyScreenManager.UpdateThread == null)
                 Screens.Start();
         }

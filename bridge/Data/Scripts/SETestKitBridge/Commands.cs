@@ -53,6 +53,7 @@ namespace SETestKitBridge
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
 				pilotTick = null;
+				ClearCost();
 				StopWatching();
 				watched.Clear();
 				eventRecording.Clear();
