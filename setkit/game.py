@@ -77,15 +77,20 @@ class Game:
         if self.played():
             raise Fail('the game is running outside this harness; close it first')
         sync = env('LIVE_SYNC_RENDERING', '0') == '1'
+        hide_hud = env('LIVE_HIDE_HUD', '0') == '1'
         gfx = env('LIVE_GFX', '')
-        if self.low or sync or gfx:
+        if self.low or sync or hide_hud or gfx:
             if not self.cfg.is_file():
                 raise Fail('no %s; run the game once first' % self.cfg)
             extra = dict(self.low_settings())
             if sync:
                 extra['SyncRendering'] = 'True'
+            if hide_hud:
+                extra['HudState'] = '0'
+                extra['ShowCrosshair2'] = '2'
+                extra['HudWarnings'] = 'False'
             base = lowcfg.NORMAL if gfx == 'normal' else (lowcfg.LOW if (gfx == 'low' or self.low) else {})
-            lowcfg.apply(str(self.cfg), str(self.cfg_backup), extra, base=base, insert=sync)
+            lowcfg.apply(str(self.cfg), str(self.cfg_backup), extra, base=base, insert=sync or hide_hud)
         self.launch()
 
     def stop(self):

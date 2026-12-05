@@ -25,6 +25,7 @@ SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a pa
 Prints only what was asked for and what went wrong. Exit 1 on any failure or new error in the game log.
 
 """
+import os
 import re
 import shutil
 import time
@@ -108,11 +109,14 @@ class Control:
 
     @staticmethod
     def patience(lines):
-        """Real seconds to allow: the game time asked for, three times over for a slow game, and a margin."""
+        """Real seconds to allow: the game time asked for, three times over for a slow game, and a margin.
+        When LIVE_VIDEO_RECORD=1 is active, each frame writes a PNG synchronously so allow much more time."""
         asked = 0.0
         for line in lines:
             m = re.search(r'within=([\d.]+)', line) or re.match(r'\s*wait\s+([\d.]+)', line, re.I)
             asked += float(m.group(1)) if m else 60 if re.match(r'\s*until\b', line, re.I) else 0
+        if os.environ.get('LIVE_VIDEO_RECORD') == '1':
+            return max(60.0, 30.0 + 25.0 * asked)
         return 30 + 3 * asked
 
     def send(self, lines, first=1, player=0):
@@ -124,6 +128,9 @@ class Control:
         write_text(storage / 'cmd.tmp', '@%s\n%s%s\n' % (name, '\n' * (first - 1), '\n'.join(self.blueprint(l, storage) for l in lines)))
         replace_file(storage / 'cmd.tmp', storage / self.live.inbox)
         limit, begun, checked = self.patience(lines), time.time(), time.time()
+        recording = os.environ.get('LIVE_VIDEO_RECORD') == '1'
+        last_rec = self.live.recording_progress() if recording and hasattr(self.live, 'recording_progress') else None
+        last_progress = begun
         while True:
             text = read_text(answer) if answer.is_file() else ''
             if text.endswith('end\n'):
@@ -134,7 +141,16 @@ class Control:
             if time.time() - checked > 2:
                 checked = time.time()
                 there.need_alive('while this ran')
-                why = self.live.frozen(checked - begun > limit)
+                late = checked - begun > limit
+                if recording and hasattr(self.live, 'recording_progress'):
+                    cur_rec = self.live.recording_progress()
+                    if cur_rec is not None:
+                        if cur_rec != last_rec:
+                            last_rec = cur_rec
+                            last_progress = checked
+                        # While frames keep landing in Recording/, the recorder is slow, not frozen.
+                        late = checked - last_progress > max(60.0, limit if cur_rec == (0, 0.0) else 60.0)
+                why = self.live.frozen(late)
                 if why:
                     self.frozen = True
                     return [('err', first, 'no answer after %ds: %s' % (checked - begun, why))]

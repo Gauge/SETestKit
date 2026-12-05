@@ -107,14 +107,18 @@ static int shot(Window w, const char *path)
     FILE *f = fopen(path, "wb");
     if (!f) return 1;
     fprintf(f, "P6\n%d %d\n255\n", a.width, a.height);
-    for (int y = 0; y < a.height; y++)
+    unsigned char *row = (unsigned char *)malloc((size_t)a.width * 3);
+    if (!row) { fclose(f); XDestroyImage(img); return 1; }
+    for (int y = 0; y < a.height; y++) {
         for (int x = 0; x < a.width; x++) {
             unsigned long p = XGetPixel(img, x, y);
-            unsigned char rgb[3] = { (unsigned char)((p & img->red_mask) >> 16),
-                                     (unsigned char)((p & img->green_mask) >> 8),
-                                     (unsigned char)(p & img->blue_mask) };
-            fwrite(rgb, 1, 3, f);
+            row[x * 3]     = (unsigned char)((p & img->red_mask) >> 16);
+            row[x * 3 + 1] = (unsigned char)((p & img->green_mask) >> 8);
+            row[x * 3 + 2] = (unsigned char)(p & img->blue_mask);
         }
+        fwrite(row, 1, (size_t)a.width * 3, f);
+    }
+    free(row);
     fclose(f);
     XDestroyImage(img);
     return 0;

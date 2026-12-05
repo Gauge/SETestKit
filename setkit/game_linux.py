@@ -72,6 +72,7 @@ class LinuxGame(Game):
                           or next(iter(roots), Path.home() / '.local/share/Steam'))
         self.display_file = self.state / 'display'
         self.xse = kit_out() / 'bin' / 'xse'
+        self._window_id = None
 
     # --- what is running ---
 
@@ -156,6 +157,7 @@ class LinuxGame(Game):
                 (self.state / 'null-sink').write_bytes(made.stdout)
 
         self.display_file.unlink(missing_ok=True)
+        self._window_id = None
         common = self.steam / 'steamapps/common'
         # Pulsar tells Proton from Windows by STEAM_COMPAT_PROTON and exits on the Windows path without it.
         compat_lib = self.compat.parent.parent
@@ -201,6 +203,7 @@ class LinuxGame(Game):
                 subprocess.run(['pactl', 'unload-module', module], stderr=subprocess.DEVNULL)
             sink.unlink()
         self.display_file.unlink(missing_ok=True)
+        self._window_id = None
 
     @staticmethod
     def _signal(pid):
@@ -238,11 +241,18 @@ class LinuxGame(Game):
     def type(self, text): self._xse('type', text)
 
     def frame(self):
-        windows = self._xse('find', 'Space Engineers').split()
-        if not windows:
-            raise Fail('no game window')
         ppm = self.state / 'frame.ppm'
-        self._xse('shot', windows[0], ppm)
+        if self._window_id:
+            try:
+                self._xse('shot', self._window_id, ppm)
+            except Fail:
+                self._window_id = None
+        if not self._window_id:
+            windows = self._xse('find', 'Space Engineers').split()
+            if not windows:
+                raise Fail('no game window')
+            self._window_id = windows[0]
+            self._xse('shot', self._window_id, ppm)
         data = ppm.read_bytes()
         ppm.unlink()
         _, size, _, rgb = data.split(b'\n', 3)

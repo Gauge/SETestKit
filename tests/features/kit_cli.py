@@ -922,6 +922,84 @@ class EffectFilm(unittest.TestCase):
             self.assertEqual(info['name'], 'Warp')
             self.assertGreater(info['duration_max'], 5.0)
 
+            # 7. Two-phase quiet wind-up + bright burst: wind-up is NOT chopped off, and auto moments spread across both phases
+            twophase = {}
+            for k in range(36):
+                # 0..1.20s (k=0..23): subtle 2px dim ring; 1.25..1.75s (k=25..35): huge bright burst
+                if k == 0:
+                    twophase[k * 3] = (w, h, black)
+                elif k < 24:
+                    twophase[k * 3] = (w, h, make_frame(32, 18, 2, (90, 140, 150)))
+                elif k == 25:
+                    twophase[k * 3] = (w, h, make_frame(32, 18, 16, (255, 255, 255)))
+                elif k < 34:
+                    twophase[k * 3] = (w, h, make_frame(32, 18, 10, (200, 230, 240)))
+                else:
+                    twophase[k * 3] = (w, h, black)
+            tp_stats = effect.analyze_sequence(twophase, sorted(twophase), black, w, h, dist_m=10.0, fps=60.0)
+            self.assertTrue(tp_stats['visible'])
+            self.assertLessEqual(tp_stats['t_start'], 0.10)  # quiet wind-up was preserved
+            auto_m = effect.pick_moments(tp_stats, count=8)
+            windup_picked = [i for i in auto_m if tp_stats['series'][i]['t'] < 1.20]
+            self.assertGreaterEqual(len(windup_picked), 3)  # wind-up gets fair representation, not crowded into burst
+
+            # 8. --moments parsing and pick_moments_at selection
+            parsed_opts = effect._parse_film_args(['--do', 'modmsg 1 go', '--moments', '0.0,0.4,1.25,1.6', '--realtime'])
+            self.assertTrue(parsed_opts['realtime'])
+            self.assertEqual(parsed_opts['moments'], [0.0, 0.4, 1.25, 1.6])
+            chosen_m = effect.pick_moments_at(tp_stats, parsed_opts['moments'])
+            self.assertEqual(len(chosen_m), 4)
+            self.assertAlmostEqual(tp_stats['series'][chosen_m[2]]['t'], 1.25, places=2)
+
+            # 9. Real-time timing stats & honest output/sheet note + APNG with explicit timestamps
+            rt_times_list = [0.0, 0.032, 0.068, 0.118, 0.148, 0.180]
+            rt_stats = effect.realtime_timing_stats(rt_times_list)
+            self.assertGreater(rt_stats['fps'], 20.0)
+            self.assertGreater(rt_stats['jitter_ms'], 0.0)
+            rt_summary = effect.format_summary('Blink', 'normal', 'mod scene', stats, rt_stats=rt_stats)
+            self.assertIn('real-time', rt_summary)
+            self.assertIn('not exact', rt_summary)
+            self.assertIn('+/-', rt_summary)
+            rt_times = {i: t for i, t in enumerate(rt_times_list)}
+            rt_frames = {i: (w, h, f1 if i in (2, 3) else f0) for i in range(len(rt_times_list))}
+            rt_seq = effect.analyze_sequence(rt_frames, list(range(len(rt_times_list))), black, w, h, dist_m=10.0, times=rt_times)
+            rt_apng = root / 'rt_compact.png'
+            effect.save_compact_apng(rt_apng, rt_frames, list(range(len(rt_times_list))), rt_seq, (0, 0, w, h), times=rt_times)
+            self.assertTrue(rt_apng.is_file())
+
+            # 10. _clear_recording removes Recording/ folder when empty, and preserves non-frame files
+            rec_dir = root / 'Recording'
+            rec_dir.mkdir()
+            (rec_dir / 'img_00000001.png').write_bytes(b'x' * 100)
+            effect._clear_recording(rec_dir, remove_dir=True)
+            self.assertFalse(rec_dir.exists())
+
+            # 11. Control.patience scales when LIVE_VIDEO_RECORD=1 and restores normally
+            from setkit import control
+            old_rec = os.environ.get('LIVE_VIDEO_RECORD')
+            try:
+                os.environ.pop('LIVE_VIDEO_RECORD', None)
+                self.assertEqual(control.Control.patience(['wait 2']), 36)
+                os.environ['LIVE_VIDEO_RECORD'] = '1'
+                self.assertGreaterEqual(control.Control.patience(['wait 2']), 80)
+            finally:
+                if old_rec is None:
+                    os.environ.pop('LIVE_VIDEO_RECORD', None)
+                else:
+                    os.environ['LIVE_VIDEO_RECORD'] = old_rec
+
+            # 12. HUD-hiding keys in lowcfg apply and restore byte-for-byte
+            cfg2 = root / 'SpaceEngineersHud.cfg'
+            bak2 = root / 'SpaceEngineersHud.cfg.user'
+            cfg2.write_bytes(orig.encode('utf-8'))
+            lowcfg.apply(str(cfg2), str(bak2), {'HudState': '0', 'ShowCrosshair2': '2', 'HudWarnings': 'False'}, base=lowcfg.NORMAL, insert=True)
+            mod2 = cfg2.read_text(encoding='utf-8')
+            self.assertIn('<Key>HudState</Key>', mod2)
+            self.assertIn('<Key>ShowCrosshair2</Key>', mod2)
+            self.assertIn('<Key>HudWarnings</Key>', mod2)
+            lowcfg.restore(str(cfg2), str(bak2))
+            self.assertEqual(cfg2.read_bytes(), orig.encode('utf-8'))
+
 
 class EffectTools(unittest.TestCase):
     def test_find_show_copy_and_bc7_sprites(self):

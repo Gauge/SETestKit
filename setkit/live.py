@@ -25,7 +25,7 @@ LT_SETTLE (10)       seconds a world without the bridge gets to settle
 LIVE_CONTINUE_Y (5139)   the height of the menu's Continue button, in ten-thousandths of the screen
 LT_PROFILE, LT_SOURCE, LT_SAVES, LT_OFFLINE_ID   the save profile and source world
 LT_NO_PLANET=1       build a space world without adding Earth (used by setk effect film)
-LIVE_*               the top of game_linux.py and game_windows.py; LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_GFX for filming
+LIVE_*               the top of game_linux.py and game_windows.py; LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_HIDE_HUD, LIVE_GFX for filming
 """
 import hashlib
 import os
@@ -334,6 +334,40 @@ class Live:
         remove(self.kept)
         self.take_out()
         remove(self.bridge_storage())
+        film_mode = self.game.state / 'film_mode'
+        if film_mode.is_file():
+            remove(film_mode)
+            rec = self.game.roaming / 'Recording'
+            if rec.is_dir():
+                for p in list(rec.iterdir()):
+                    if re.match(r'^img_\d+\.png$', p.name):
+                        try:
+                            p.unlink()
+                        except OSError:
+                            pass
+                try:
+                    if not any(rec.iterdir()):
+                        rec.rmdir()
+                except OSError:
+                    pass
+
+    def recording_progress(self):
+        """(frame_count, newest_mtime) in Recording/ while -video_record runs, so slow recording is not mistaken for a freeze."""
+        rec = self.game.roaming / 'Recording'
+        if not rec.is_dir():
+            return (0, 0.0)
+        count = 0
+        newest = 0.0
+        for p in rec.iterdir():
+            if p.name.startswith('img_') and p.name.endswith('.png'):
+                count += 1
+                try:
+                    mt = p.stat().st_mtime
+                    if mt > newest:
+                        newest = mt
+                except OSError:
+                    pass
+        return (count, newest)
 
     # --- the bridge (setk do) ------------------------------------------------------------------------
 
