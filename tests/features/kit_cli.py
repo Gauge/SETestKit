@@ -79,9 +79,12 @@ class Version(unittest.TestCase):
             self.assertIn(version.GAME_VERSION, out)
             self.assertIn('git pull', out)
 
+            local = KIT / 'local.ini'
+            saved = local.read_bytes() if local.exists() else None
             _, doctor = setk('doctor', SETK_BIN64=str(newer))
             self.assertIn('warn  game version', doctor)
             self.assertIn('1.299.001', doctor)
+            self.assertEqual(local.read_bytes() if local.exists() else None, saved, 'doctor saved SETK_BIN64 into local.ini')
 
             _, guide = setk('guide', SETK_BIN64=str(newer))
             self.assertIn('1.299.001', guide.splitlines()[0])
