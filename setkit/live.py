@@ -334,22 +334,52 @@ class Live:
         remove(self.kept)
         self.take_out()
         remove(self.bridge_storage())
-        film_mode = self.game.state / 'film_mode'
-        if film_mode.is_file():
-            remove(film_mode)
-            rec = self.game.roaming / 'Recording'
-            if rec.is_dir():
-                for p in list(rec.iterdir()):
-                    if re.match(r'^img_\d+\.png$', p.name):
-                        try:
-                            p.unlink()
-                        except OSError:
-                            pass
+        remove(self.game.state / 'film_mode')
+        self.clean_recording(finish=True)
+
+    def recording_snapshot_file(self):
+        return self.game.state / 'recording_before'
+
+    def snapshot_recording(self):
+        """Remembers whether Recording/ existed and which files were in it before filming started."""
+        snap = self.recording_snapshot_file()
+        if snap.is_file():
+            return
+        rec = self.game.roaming / 'Recording'
+        existed = rec.is_dir()
+        names = sorted(p.name for p in rec.iterdir()) if existed else []
+        write_text(snap, ('1\n' if existed else '0\n') + ''.join(n + '\n' for n in names))
+
+    def recording_before(self):
+        """(existed, set_of_preexisting_names) from before filming started, or (True, None) if no snapshot exists."""
+        snap = self.recording_snapshot_file()
+        if not snap.is_file():
+            return True, None
+        lines = read_text(snap).splitlines()
+        existed = bool(lines and lines[0] == '1')
+        return existed, set(lines[1:])
+
+    def clean_recording(self, finish=False):
+        """Deletes only img_*.png frames created since snapshot_recording(); removes Recording/ on finish only if it did not exist before."""
+        existed, keep = self.recording_before()
+        if keep is None:
+            return
+        rec = self.game.roaming / 'Recording'
+        if rec.is_dir():
+            for p in list(rec.iterdir()):
+                if re.match(r'^img_\d+\.png$', p.name) and p.name not in keep:
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            if finish and not existed:
                 try:
                     if not any(rec.iterdir()):
                         rec.rmdir()
                 except OSError:
                     pass
+        if finish:
+            remove(self.recording_snapshot_file())
 
     def recording_progress(self):
         """(frame_count, newest_mtime) in Recording/ while -video_record runs, so slow recording is not mistaken for a freeze."""

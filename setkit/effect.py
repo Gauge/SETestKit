@@ -216,12 +216,15 @@ def _recording_dir(live):
     return live.game.roaming / 'Recording'
 
 
-def _recorded_frames(rec_dir):
-    """Sorted list of (frame_index, Path) for non-empty PNGs in Recording/."""
+def _recorded_frames(rec_dir, ignore=None):
+    """Sorted list of (frame_index, Path) for non-empty PNGs in Recording/, skipping any pre-existing names."""
     if not rec_dir.is_dir():
         return []
+    skip = ignore or ()
     found = []
     for p in rec_dir.iterdir():
+        if p.name in skip:
+            continue
         m = FRAME_RE.match(p.name)
         if m:
             try:
@@ -233,12 +236,13 @@ def _recorded_frames(rec_dir):
     return found
 
 
-def _clear_recording(rec_dir, remove_dir=False):
-    """Deletes raw recorded frames, and removes the empty Recording/ folder when remove_dir is True."""
+def _clear_recording(rec_dir, remove_dir=False, keep=None):
+    """Deletes raw recorded frames (excluding any names in `keep`), and removes empty Recording/ when remove_dir is True."""
     if not rec_dir.is_dir():
         return
+    skip = keep or ()
     for p in list(rec_dir.iterdir()):
-        if FRAME_RE.match(p.name):
+        if FRAME_RE.match(p.name) and p.name not in skip:
             try:
                 p.unlink()
             except OSError:
@@ -279,13 +283,13 @@ def _wait_chunks(ctrl, seconds, chunk=0.5):
         rem -= step
 
 
-def _calibrate_offset(ctrl, rec_dir):
+def _calibrate_offset(ctrl, rec_dir, ignore=None):
     """Returns (gameplay_frame, png_offset) where png_index == gameplay_frame + png_offset."""
     gf = _get_frame(ctrl)
-    frames = _recorded_frames(rec_dir)
+    frames = _recorded_frames(rec_dir, ignore=ignore)
     if not frames:
         time.sleep(0.3)
-        frames = _recorded_frames(rec_dir)
+        frames = _recorded_frames(rec_dir, ignore=ignore)
     if not frames:
         raise Fail('no recorded frames in %s (did -video_record + SyncRendering start?)' % rec_dir)
     return gf, frames[-1][0] - gf
@@ -815,13 +819,14 @@ def _parse_film_args(argv):
     return opts
 
 
-def _film_pass(ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0):
+def _film_pass(live, ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0):
     """Runs setup, calibrates frame offset, runs trigger_cmds, waits duration, returns (base_path, [(rel_f, Path)])."""
-    _clear_recording(rec_dir)
+    _, keep = live.recording_before()
+    live.clean_recording(finish=False)
     _do(ctrl, setup_cmds)
     # Wait for eye adaptation to settle on the stage before capturing baseline
     _wait_chunks(ctrl, 1.5)
-    f_base, offset = _calibrate_offset(ctrl, rec_dir)
+    f_base, offset = _calibrate_offset(ctrl, rec_dir, ignore=keep)
     # Run trigger and read frame in the SAME bridge batch so f_start is exact to the tick
     _, says = _do(ctrl, list(trigger_cmds) + ['get world frame'])
     f_start = None
@@ -837,7 +842,7 @@ def _film_pass(ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0):
     f_end = min(_get_frame(ctrl), f_start + target_frames)
     time.sleep(0.35)  # let final PNG finish flushing
 
-    all_pngs = dict(_recorded_frames(rec_dir))
+    all_pngs = dict(_recorded_frames(rec_dir, ignore=keep))
     if not all_pngs:
         raise Fail('no frames recorded in %s' % rec_dir)
     base_idx = f_base + offset
@@ -963,6 +968,8 @@ def film(argv):
                 reusing = (live.game.running() and mode_file.is_file() and read_text(mode_file).strip() == mode_sig
                            and (live.bridge_storage() / 'ready.txt').is_file())
                 if reusing:
+                    if not realtime:
+                        live.snapshot_recording()
                     ctrl = control.Control(live)
                     if live.outdated():
                         live.deploy()
@@ -970,6 +977,8 @@ def film(argv):
                 else:
                     if live.game.running():
                         live.stop()
+                    if not realtime:
+                        live.snapshot_recording()
                     # SyncRendering crashes on planets, so only rebuild planet-free in exact recording mode
                     if not realtime and live.world.is_dir() and 'MyObjectBuilder_Planet"' in read_text(live.sector()):
                         remove(live.world)
@@ -982,7 +991,7 @@ def film(argv):
                     if realtime:
                         (bw, bh, brgb), imgs, rel, times, rts = _film_pass_realtime(live, ctrl, setup_cmds, trigger_cmds, duration)
                         return imgs, rel, bw, bh, brgb, times, rts
-                    bp, pk = _film_pass(ctrl, rec_dir, setup_cmds, trigger_cmds, duration)
+                    bp, pk = _film_pass(live, ctrl, rec_dir, setup_cmds, trigger_cmds, duration)
                     imgs = _decode_frames([(-1, bp)] + pk)
                     bw, bh, brgb = imgs.pop(-1)
                     rel = [r for r, _ in pk]
@@ -1120,7 +1129,7 @@ def film(argv):
                 # Build compact browser-compatible APNG animation (< 3 MB, smooth real-time playback)
                 save_compact_apng(anim_path, dark_imgs, dark_rel, stats, crop_box, times=dark_times)
 
-                _clear_recording(rec_dir)
+                live.clean_recording(finish=False)
                 clean_exit = True
                 print(summary)
                 if realtime:
@@ -1134,7 +1143,7 @@ def film(argv):
                     remove(mode_file)
                     if live.game.running() or started_here:
                         live.stop()
-                _clear_recording(rec_dir, remove_dir=not keep_alive)
+                live.clean_recording(finish=not keep_alive)
     finally:
         signal.signal(signal.SIGTERM, prev_sigterm)
         for k, v in saved_env.items():

@@ -967,12 +967,65 @@ class EffectFilm(unittest.TestCase):
             effect.save_compact_apng(rt_apng, rt_frames, list(range(len(rt_times_list))), rt_seq, (0, 0, w, h), times=rt_times)
             self.assertTrue(rt_apng.is_file())
 
-            # 10. _clear_recording removes Recording/ folder when empty, and preserves non-frame files
-            rec_dir = root / 'Recording'
+            # 10. Recording/ snapshot & cleanup: never delete player's own frames or pre-existing Recording/ folder
+            from setkit.live import Live
+            fake_roaming = root / 'roaming'
+            fake_state = root / 'state'
+            fake_roaming.mkdir()
+            fake_state.mkdir()
+
+            def _fake_live():
+                lv = Live.__new__(Live)
+                lv.game = SimpleNamespace(roaming=fake_roaming, state=fake_state, stop=lambda: None)
+                lv.kept = fake_state / 'LastSession.user.sbl'
+                lv.added = fake_state / 'added'
+                lv.mods = fake_roaming / 'Mods'
+                lv.restore_last = lambda: None
+                lv.take_out = lambda: None
+                lv.bridge_storage = lambda: fake_roaming / 'Storage' / 'SETestKitBridge_SETestKitBridge'
+                return lv
+
+            # 10a. Recording/ did NOT exist before filming -> frames and folder are removed on finish (including via live.stop)
+            lv = _fake_live()
+            rec_dir = fake_roaming / 'Recording'
+            lv.snapshot_recording()
             rec_dir.mkdir()
-            (rec_dir / 'img_00000001.png').write_bytes(b'x' * 100)
-            effect._clear_recording(rec_dir, remove_dir=True)
+            (rec_dir / 'img_00000010.png').write_bytes(b'x' * 100)
+            lv.stop()  # simulates a later `setk live down` after a crash
             self.assertFalse(rec_dir.exists())
+            self.assertFalse(lv.recording_snapshot_file().exists())
+
+            # 10b. Recording/ ALREADY existed with player's own img_*.png frames -> player frames & folder survive
+            rec_dir.mkdir()
+            (rec_dir / 'img_00000001.png').write_bytes(b'player1' * 20)
+            (rec_dir / 'img_00000002.png').write_bytes(b'player2' * 20)
+            lv.snapshot_recording()
+            # Simulate our filming run adding new frames
+            (rec_dir / 'img_00000050.png').write_bytes(b'ours50' * 20)
+            (rec_dir / 'img_00000051.png').write_bytes(b'ours51' * 20)
+            # _recorded_frames ignores player's pre-existing frames
+            _, keep = lv.recording_before()
+            seen_ours = [idx for idx, _ in effect._recorded_frames(rec_dir, ignore=keep)]
+            self.assertEqual(seen_ours, [50, 51])
+            # Between-pass cleanup deletes only our frames and keeps snapshot
+            lv.clean_recording(finish=False)
+            self.assertTrue((rec_dir / 'img_00000001.png').is_file())
+            self.assertTrue((rec_dir / 'img_00000002.png').is_file())
+            self.assertFalse((rec_dir / 'img_00000050.png').exists())
+            self.assertTrue(lv.recording_snapshot_file().is_file())
+            # Second pass writes another frame, then crash -> later live.stop() cleans only ours and preserves folder + player frames
+            (rec_dir / 'img_00000099.png').write_bytes(b'ours99' * 20)
+            lv.stop()
+            self.assertTrue(rec_dir.is_dir())
+            self.assertEqual((rec_dir / 'img_00000001.png').read_bytes(), b'player1' * 20)
+            self.assertEqual((rec_dir / 'img_00000002.png').read_bytes(), b'player2' * 20)
+            self.assertFalse((rec_dir / 'img_00000099.png').exists())
+            self.assertFalse(lv.recording_snapshot_file().exists())
+
+            # 10c. live.stop() outside of filming (no snapshot) never touches player's Recording/ frames
+            lv.stop()
+            self.assertTrue((rec_dir / 'img_00000001.png').is_file())
+            self.assertTrue((rec_dir / 'img_00000002.png').is_file())
 
             # 11. Control.patience scales when LIVE_VIDEO_RECORD=1 and restores normally
             from setkit import control
