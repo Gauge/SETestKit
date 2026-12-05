@@ -226,6 +226,121 @@ def test_lint(work):
     check(out.count('ERROR ') == 8 and out.count('WARN ') == 3, 'exactly the 8 errors and 3 warnings planted', out)
 
 
+def test_lint_refs(work):
+    print('lint: definition references')
+    game = work / 'fake_game'
+    (game / 'Bin64').mkdir(parents=True)
+    gdata = game / 'Content' / 'Data'
+    write_text(gdata / 'Components.sbc', '''<Definitions><Components>
+      <Component><Id><TypeId>Component</TypeId><SubtypeId>SteelPlate</SubtypeId></Id></Component>
+      <Component><Id><TypeId>Component</TypeId><SubtypeId>Construction</SubtypeId></Id></Component>
+      <Component><Id><TypeId>Component</TypeId><SubtypeId>Superconductor</SubtypeId></Id></Component>
+    </Components></Definitions>''')
+    write_text(gdata / 'Ammos.sbc', '''<Definitions><Ammos>
+      <Ammo><Id><TypeId>AmmoDefinition</TypeId><SubtypeId>LargeCaliber</SubtypeId></Id></Ammo>
+    </Ammos></Definitions>''')
+    write_text(gdata / 'AmmoMagazines.sbc', '''<Definitions><AmmoMagazines>
+      <AmmoMagazine><Id><TypeId>AmmoMagazine</TypeId><SubtypeId>NATO_25x184mm</SubtypeId></Id><AmmoDefinitionId Subtype="LargeCaliber" /></AmmoMagazine>
+    </AmmoMagazines></Definitions>''')
+    write_text(gdata / 'Weapons.sbc', '''<Definitions><Weapons>
+      <Weapon><Id><TypeId>WeaponDefinition</TypeId><SubtypeId>GatlingGun</SubtypeId></Id><AmmoMagazines><AmmoMagazine Subtype="NATO_25x184mm" /></AmmoMagazines></Weapon>
+      <Weapon><Id><TypeId>WeaponDefinition</TypeId><SubtypeId>SmallMissileLauncher</SubtypeId></Id></Weapon>
+    </Weapons></Definitions>''')
+    write_text(gdata / 'PhysicalItems.sbc', '''<Definitions><PhysicalItems>
+      <PhysicalItem><Id><TypeId>Ingot</TypeId><SubtypeId>Iron</SubtypeId></Id></PhysicalItem>
+      <PhysicalItem><Id><TypeId>Ore</TypeId><SubtypeId>Scrap</SubtypeId></Id></PhysicalItem>
+      <PhysicalItem><Id><TypeId>OxygenContainerObject</TypeId><SubtypeId>OxygenBottle</SubtypeId></Id></PhysicalItem>
+      <PhysicalItem><Id><TypeId>GasContainerObject</TypeId><SubtypeId>HydrogenBottle</SubtypeId></Id></PhysicalItem>
+    </PhysicalItems></Definitions>''')
+    write_text(gdata / 'GasProperties.sbc', '''<Definitions><GasProperties>
+      <Gas><Id><TypeId>GasProperties</TypeId><SubtypeId>Hydrogen</SubtypeId></Id></Gas>
+      <Gas><Id><TypeId>GasProperties</TypeId><SubtypeId>Oxygen</SubtypeId></Id></Gas>
+    </GasProperties></Definitions>''')
+
+    dep = work / 'dep_mod'
+    write_text(dep / 'Data/Components.sbc', '''<Definitions><Components>
+      <Component><Id><TypeId>Component</TypeId><SubtypeId>DepPlate</SubtypeId></Id></Component>
+    </Components></Definitions>''')
+
+    m = work / 'refs_mod'
+    write_text(m / 'setk.ini', '[mod]\nname = Refs\nfolder = Refs\n[mods]\nextra = DepMod=../dep_mod\n')
+    write_text(m / 'metadata.mod', '<ModMetadata />')
+    write_text(m / 'Data/Refs.sbc', '''<?xml version="1.0"?>
+<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Components>
+    <Component><Id><TypeId>Component</TypeId><SubtypeId>ModPlate</SubtypeId></Id></Component>
+  </Components>
+  <Ammos>
+    <Ammo><Id><TypeId>AmmoDefinition</TypeId><SubtypeId>ModAmmo</SubtypeId></Id></Ammo>
+  </Ammos>
+  <AmmoMagazines>
+    <AmmoMagazine><Id><TypeId>AmmoMagazine</TypeId><SubtypeId>ModMag</SubtypeId></Id><AmmoDefinitionId Subtype="ModAmmo" /></AmmoMagazine>
+    <AmmoMagazine><Id><TypeId>AmmoMagazine</TypeId><SubtypeId>BadMag</SubtypeId></Id><AmmoDefinitionId Subtype="LargeCalibre" /></AmmoMagazine>
+  </AmmoMagazines>
+  <Weapons>
+    <Weapon><Id><TypeId>WeaponDefinition</TypeId><SubtypeId>ModWeapon</SubtypeId></Id><AmmoMagazines><AmmoMagazine Subtype="ModMag" /><AmmoMagazine Subtype="NATO_25x184mm" /></AmmoMagazines></Weapon>
+    <Weapon><Id><TypeId>WeaponDefinition</TypeId><SubtypeId>BadWeapon</SubtypeId></Id><AmmoMagazines><AmmoMagazine Subtype="NATO_25x184" /></AmmoMagazines></Weapon>
+  </Weapons>
+  <CubeBlocks>
+    <Definition>
+      <Id><TypeId>CubeBlock</TypeId><SubtypeId>GoodBlock</SubtypeId></Id>
+      <Components>
+        <Component Subtype="SteelPlate" Count="1"><DeconstructId><TypeId>Ore</TypeId><SubtypeId>Scrap</SubtypeId></DeconstructId></Component>
+        <Component Subtype="DepPlate" Count="1" />
+        <Component Subtype="ModPlate" Count="1" />
+      </Components>
+      <CriticalComponent Subtype="Construction" Index="0" />
+      <WeaponDefinitionId Subtype="ModWeapon" />
+      <StoredGasId><TypeId>GasProperties</TypeId><SubtypeId>Hydrogen</SubtypeId></StoredGasId>
+      <FuelInfos><FuelInfo><Id><TypeId>Ingot</TypeId><SubtypeId>Iron</SubtypeId></Id></FuelInfo></FuelInfos>
+    </Definition>
+    <Definition>
+      <Id><TypeId>CubeBlock</TypeId><SubtypeId>BadBlock</SubtypeId></Id>
+      <Components><Component Subtype="SteelPlat" Count="1" /></Components>
+      <CriticalComponent Subtype="Constructon" Index="0" />
+      <WeaponDefinitionId Subtype="SmallMissileLauncherReload" />
+      <StoredGasId><TypeId>GasProperties</TypeId><SubtypeId>Hydrogn</SubtypeId></StoredGasId>
+    </Definition>
+    <Definition Enabled="false">
+      <Id><TypeId>CubeBlock</TypeId><SubtypeId>DisabledBlock</SubtypeId></Id>
+      <Components><Component Subtype="NoSuchDisabledComp" Count="1" /></Components>
+    </Definition>
+  </CubeBlocks>
+  <Blueprints>
+    <Blueprint>
+      <Id><TypeId>BlueprintDefinition</TypeId><SubtypeId>GoodBP</SubtypeId></Id>
+      <Prerequisites><Item Amount="1" TypeId="Ingot" SubtypeId="Iron" /><Item Amount="1" TypeId="MyObjectBuilder_Component" SubtypeId="SteelPlate" /></Prerequisites>
+      <Result Amount="1" TypeId="Component" SubtypeId="ModPlate" />
+    </Blueprint>
+    <Blueprint>
+      <Id><TypeId>BlueprintDefinition</TypeId><SubtypeId>BadBP</SubtypeId></Id>
+      <Prerequisites><Item Amount="1" TypeId="Component" SubtypeId="Superconducter" /></Prerequisites>
+      <Result Amount="1" TypeId="GasContainerObject" SubtypeId="OxygenBottle" />
+    </Blueprint>
+    <Blueprint Enabled="false">
+      <Id><TypeId>BlueprintDefinition</TypeId><SubtypeId>DisabledBP</SubtypeId></Id>
+      <Result Amount="1" TypeId="GasContainerObject" SubtypeId="OxygenBottle" />
+    </Blueprint>
+  </Blueprints>
+</Definitions>''')
+    code, out = setk('lint', cwd=m, SETK_BIN64=str(game / 'Bin64'))
+    check(code == 1, 'fails the mod with unknown definition references', out)
+    for want in ("BadBlock: unknown Component 'SteelPlat' (not in the mod, its dependencies or the game); close to it: SteelPlate",
+                 "BadBlock: unknown Component 'Constructon' (not in the mod, its dependencies or the game); close to it: Construction",
+                 "BadBlock: unknown WeaponDefinition 'SmallMissileLauncherReload' (not in the mod, its dependencies or the game); close to it: SmallMissileLauncher",
+                 "BadBlock: unknown GasProperties 'Hydrogn' (not in the mod, its dependencies or the game); close to it: Hydrogen",
+                 "BadWeapon: unknown AmmoMagazine 'NATO_25x184' (not in the mod, its dependencies or the game); close to it: NATO_25x184mm",
+                 "BadMag: unknown AmmoDefinition 'LargeCalibre' (not in the mod, its dependencies or the game); close to it: LargeCaliber",
+                 "BadBP: unknown Component 'Superconducter' (not in the mod, its dependencies or the game); close to it: Superconductor",
+                 "BadBP: unknown GasContainerObject 'OxygenBottle' (not in the mod, its dependencies or the game); close to it: OxygenContainerObject/OxygenBottle"):
+        check(want in out, 'finds: ' + want.split(' (')[0], out)
+    for ok_name in ('GoodBlock', 'GoodBP', 'DepPlate', 'ModPlate', 'DisabledBlock', 'DisabledBP'):
+        check(ok_name not in out, 'does not flag: ' + ok_name, out)
+    check(out.count('ERROR ') == 8 and out.count('WARN ') == 0, 'exactly the 8 unknown references planted', out)
+    code_ng, out_ng = setk('lint', '--no-game', cwd=m, SETK_BIN64=str(game / 'Bin64'))
+    check(code_ng == 0, '--no-game skips definition reference checks', out_ng)
+
+
 LOG = """2026-12-02 10:00:00.100 - Thread:   1 ->  Loading
 2026-12-02 10:00:01.100 - Thread:   1 ->  Exception: System.NullReferenceException: Object reference 7
    at Sandbox.Game.World.MySession.Update()
@@ -485,6 +600,7 @@ def main(argv):
     test_basics(work)
     test_world(work)
     test_lint(work)
+    test_lint_refs(work)
     test_models(work)
     test_control(work)
     test_mods_folder(work)

@@ -6,6 +6,7 @@ ERROR (exit 1), each a thing the game gets wrong at load or later:
   * a .sbc file that is not well-formed XML (an undeclared xsi: prefix included): the file is skipped
   * the same definition id (TypeId/SubtypeId) twice in the mod: one silently replaces the other
   * a model, icon, texture or sound the definitions name that is in neither the mod nor the game
+  * a component, item, ammo, magazine, weapon or gas named in a .sbc that exists in neither the mod, its dependencies nor the game
   * a texture or subpart that a model in Models/ names and that is missing too, or a model the game cannot read
   * a component Count over 65535: the game skips the whole file
   * two blocks of one grid size sharing a BlockPairName: the G-menu pairs the wrong blocks
@@ -24,14 +25,17 @@ The mod is the folder of the nearest setk.ini (or SETK_CONFIG, or --root). Its c
 Content/ in an MDK2 project ([mod] project), the mod root otherwise ([mod] content overrides).
 """
 import argparse
+import difflib
 import glob
+import hashlib
+import json
 import os
 import re
 import struct
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .common import Context, inside, mdk_project, read_text
+from .common import APP, Context, inside, mdk_project, read_text, shared_state, steam_libraries, steamapps_of
 from .mwm import Model
 
 ASSET_EXT = ('.mwm', '.dds', '.png', '.jpg', '.tga', '.xwm', '.wav', '.sbc')
@@ -82,6 +86,20 @@ def local(tag):
     return tag.rsplit('}', 1)[-1]
 
 
+def strip_ob(text):
+    t = (text or '').strip()
+    return t[len('MyObjectBuilder_'):] if t.startswith('MyObjectBuilder_') else t
+
+
+def is_disabled(el):
+    if (el.get('Enabled') or '').strip().lower() == 'false':
+        return True
+    for child in el:
+        if local(child.tag) == 'Enabled' and (child.text or '').strip().lower() == 'false':
+            return True
+    return False
+
+
 def definition_id(el):
     """(TypeId, SubtypeId) of a definition element, from <Id><TypeId/><SubtypeId/></Id> or <Id Type= Subtype=/>."""
     ident = None
@@ -91,13 +109,11 @@ def definition_id(el):
             break
     if ident is None:
         return None
-    t = ident.get('Type') or ident.findtext('TypeId') or ''
-    s = ident.get('Subtype') or ident.findtext('SubtypeId') or ''
+    t = strip_ob(ident.get('Type') or ident.findtext('TypeId') or '')
+    s = (ident.get('Subtype') or ident.findtext('SubtypeId') or '').strip()
     if not t and not s:
         return None
-    t = t.strip()
-    t = t[len('MyObjectBuilder_'):] if t.startswith('MyObjectBuilder_') else t
-    return t, s.strip()
+    return t, s
 
 
 def definitions(root):
@@ -108,12 +124,215 @@ def definitions(root):
                 yield el, definition_id(el)
 
 
-def lint_definitions(content, game_content, fs):
+def _sbc_files(root, skip_prefabs=False):
+    data = inside(Path(root), 'Data')
+    if not data.is_dir():
+        return []
+    files = sorted(glob.glob(os.path.join(glob.escape(str(data)), '**', '*.sbc'), recursive=True))
+    if not skip_prefabs:
+        return files
+    out = []
+    for path in files:
+        rel = os.path.relpath(path, str(data))
+        if rel.split(os.sep, 1)[0].lower() == 'prefabs':
+            continue
+        out.append(path)
+    return out
+
+
+def _is_particle_file(path):
+    try:
+        with open(path, 'rb') as f:
+            return b'<ParticleEffects' in f.read(512)
+    except OSError:
+        return False
+
+
+def index_definitions(root, skip_heavy=False):
+    """{TypeId: set(SubtypeId)} for every definition in root/Data/**/*.sbc."""
+    found = {}
+    for path in _sbc_files(root, skip_prefabs=skip_heavy):
+        if skip_heavy and _is_particle_file(path):
+            continue
+        try:
+            tree = ET.parse(path)
+        except (ET.ParseError, OSError):
+            continue
+        for _, (t, s) in definitions(tree.getroot()):
+            if t:
+                found.setdefault(t, set()).add(s)
+    return found
+
+
+def game_definitions(game_content):
+    """{TypeId: set(SubtypeId)} of the game's Content/Data, cached by file count, mtime and size."""
+    files = _sbc_files(game_content, skip_prefabs=True)
+    max_mtime = total_size = 0
+    for path in files:
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        if st.st_mtime_ns > max_mtime:
+            max_mtime = st.st_mtime_ns
+        total_size += st.st_size
+    stamp = [len(files), max_mtime, total_size]
+    cache_dir = shared_state()[0] / 'cache'
+    key = hashlib.sha256(os.path.abspath(game_content).encode('utf-8')).hexdigest()[:12]
+    cache_file = cache_dir / ('lint-defs-%s.json' % key)
+    try:
+        cached = json.loads(read_text(cache_file))
+        if cached.get('version') == 1 and cached.get('stamp') == stamp:
+            return {t: set(subs) for t, subs in cached['defs'].items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    found = index_definitions(game_content, skip_heavy=True)
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp = cache_file.with_suffix('.%d.tmp' % os.getpid())
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'version': 1, 'stamp': stamp, 'defs': {t: sorted(s) for t, s in found.items()}}, f)
+        os.replace(tmp, cache_file)
+    except OSError:
+        pass
+    return found
+
+
+def dependency_roots(ctx):
+    """Content roots of other mods declared in setk.ini ([mods] extra and workshop) that exist on disk."""
+    roots, seen = [], set()
+
+    def add(path):
+        if path and path.is_dir():
+            key = os.path.normcase(os.path.abspath(str(path)))
+            if key not in seen and inside(path, 'Data').is_dir():
+                seen.add(key)
+                roots.append(str(path))
+
+    for entry in ctx.cfg_list('mods', 'extra'):
+        name, _, path = entry.partition('=')
+        p = ctx.path(path.strip() or name.strip())
+        if not p or not p.is_dir():
+            continue
+        if inside(p, 'Data').is_dir():
+            add(p)
+        elif (p / 'setk.ini').is_file() or mdk_project(str(p)):
+            dep = Context(str(p), detect_output=False)
+            proj = dep.cfg('mod', 'project') or ('' if dep.config else mdk_project(str(p)))
+            add(dep.scripts_and_content(proj)[1])
+        else:
+            add(inside(p, 'Content'))
+
+    workshop_ids = [i for i in re.split(r'[\s,]+', ctx.cfg('mods', 'workshop')) if i]
+    if workshop_ids:
+        libs, lib_seen = [], set()
+        for apps in ([steamapps_of(ctx.bin64)] if ctx.bin64 else []) + list(steam_libraries()):
+            k = os.path.normcase(str(apps))
+            if k not in lib_seen:
+                lib_seen.add(k)
+                libs.append(apps)
+        for item in workshop_ids:
+            for apps in libs:
+                folder = apps / 'workshop' / 'content' / APP / item
+                if folder.is_dir():
+                    add(folder)
+                    break
+    return roots
+
+
+def closest_names(type_id, subtype, known):
+    """Up to three existing names close to type_id/subtype."""
+    suggestions = []
+    for other_type, subs in sorted(known.items()):
+        if other_type != type_id and subtype in subs:
+            suggestions.append('%s/%s' % (other_type, subtype))
+    pool = sorted(known.get(type_id, ()))
+    if pool:
+        by_lower = {s.lower(): s for s in pool}
+        exact_ci = by_lower.get(subtype.lower())
+        if exact_ci and exact_ci not in suggestions:
+            suggestions.append(exact_ci)
+        for m in difflib.get_close_matches(subtype, pool, n=3, cutoff=0.6):
+            if m not in suggestions:
+                suggestions.append(m)
+        if len(suggestions) < 3:
+            for m in difflib.get_close_matches(subtype.lower(), list(by_lower), n=3, cutoff=0.6):
+                real = by_lower[m]
+                if real not in suggestions:
+                    suggestions.append(real)
+        if not suggestions:
+            sub = [s for s in pool if subtype.lower() in s.lower() or s.lower() in subtype.lower()]
+            suggestions.extend(sub[:3])
+    elif not suggestions:
+        for cand in difflib.get_close_matches(type_id, sorted(known), n=2, cutoff=0.6):
+            suggestions.append('%s/%s' % (cand, subtype) if subtype in known[cand] else cand)
+    return suggestions[:3]
+
+
+def _ref_pairs(el):
+    """Yield (type_id, subtype_id) references inside one enabled definition element."""
+    def walk(node, parent_tag):
+        t = local(node.tag)
+        if parent_tag == 'Components' and t == 'Component' and node.get('Subtype'):
+            yield 'Component', node.get('Subtype').strip()
+        elif t == 'CriticalComponent' and node.get('Subtype'):
+            yield 'Component', node.get('Subtype').strip()
+        elif parent_tag == 'AmmoMagazines' and t == 'AmmoMagazine' and node.get('Subtype'):
+            yield 'AmmoMagazine', node.get('Subtype').strip()
+        elif t == 'AmmoDefinitionId':
+            ti = strip_ob(node.get('Type') or node.get('TypeId') or node.findtext('TypeId') or 'AmmoDefinition')
+            si = (node.get('Subtype') or node.get('SubtypeId') or node.findtext('SubtypeId') or '').strip()
+            yield ti, si
+        elif t == 'WeaponDefinitionId':
+            ti = strip_ob(node.get('Type') or node.get('TypeId') or node.findtext('TypeId') or 'WeaponDefinition')
+            si = (node.get('Subtype') or node.get('SubtypeId') or node.findtext('SubtypeId') or '').strip()
+            yield ti, si
+        elif (parent_tag in ('Prerequisites', 'Results') and t == 'Item') or (parent_tag == 'Blueprint' and t == 'Result'):
+            ti = strip_ob(node.get('TypeId') or node.get('Type') or node.findtext('TypeId') or '')
+            si = (node.get('SubtypeId') or node.get('Subtype') or node.findtext('SubtypeId') or '').strip()
+            yield ti, si
+        elif t in ('DeconstructId', 'StoredGasId', 'FuelId', 'PhysicalItemId'):
+            ti = strip_ob(node.get('TypeId') or node.get('Type') or node.findtext('TypeId') or '')
+            si = (node.get('SubtypeId') or node.get('Subtype') or node.findtext('SubtypeId') or '').strip()
+            yield ti, si
+        elif parent_tag in ('FuelInfo', 'GasInfo', 'ProducedGas') and t == 'Id':
+            ti = strip_ob(node.get('Type') or node.get('TypeId') or node.findtext('TypeId') or '')
+            si = (node.get('Subtype') or node.get('SubtypeId') or node.findtext('SubtypeId') or '').strip()
+            yield ti, si
+        for child in node:
+            yield from walk(child, t)
+
+    yield from walk(el, '')
+
+
+def lint_references(trees, known, where):
+    """Flag references to components, items, ammo, magazines, weapons or gases that do not exist."""
+    seen = set()
+    for rel, root in trees:
+        for el, ident in definitions(root):
+            if is_disabled(el):
+                continue
+            owner = ident[1] or ident[0] or local(el.tag)
+            for ti, si in _ref_pairs(el):
+                if not ti or not si or si in known.get(ti, ()):
+                    continue
+                key = (rel, owner, ti, si)
+                if key in seen:
+                    continue
+                seen.add(key)
+                near = closest_names(ti, si, known)
+                hint = '; close to it: ' + ', '.join(near) if near else ''
+                error(rel, "%s: unknown %s '%s' (not in %s)%s" % (owner, ti, si, where, hint))
+
+
+def lint_definitions(content, game_content, fs, dep_roots=()):
     defs = {}          # id -> first file
     pairs = {}         # (pair name, cube size) -> (subtype, file)
+    mod_defs = {}      # TypeId -> set(SubtypeId)
     subtypes = set()
     registered_guids = set()
-    sbc_files = sorted(glob.glob(os.path.join(glob.escape(str(inside(Path(content), 'Data'))), '**', '*.sbc'), recursive=True))
+    trees = []
+    sbc_files = _sbc_files(content)
     for path in sbc_files:
         rel = os.path.relpath(path, content)
         try:
@@ -121,7 +340,12 @@ def lint_definitions(content, game_content, fs):
         except ET.ParseError as e:
             error(rel, 'not well-formed XML (%s); the game skips the whole file' % e)
             continue
-        for el, ident in definitions(tree.getroot()):
+        root = tree.getroot()
+        trees.append((rel, root))
+        ident = None
+        for el, ident in definitions(root):
+            if ident[0]:
+                mod_defs.setdefault(ident[0], set()).add(ident[1])
             subtypes.add(ident[1])
             # a block, its entity container and its component may share an id: key by kind too
             key = (local(el.tag),) + ident
@@ -153,7 +377,17 @@ def lint_definitions(content, game_content, fs):
                     continue
                 where = 'the mod' + (' or the game' if game_content else ' (game not checked: --no-game or no binarypath)')
                 error(rel, '%s <%s> %s is not in %s' % (ident[1] if ident else local(el.tag), local(el.tag), v, where))
-    return sbc_files, subtypes, registered_guids
+    known = None
+    if game_content and trees:
+        known = {t: set(s) for t, s in game_definitions(game_content).items()}
+        for dep in dep_roots:
+            for t, s in index_definitions(dep).items():
+                known.setdefault(t, set()).update(s)
+        for t, s in mod_defs.items():
+            known.setdefault(t, set()).update(s)
+        where = 'the mod, its dependencies or the game' if dep_roots else 'the mod or the game'
+        lint_references(trees, known, where)
+    return sbc_files, subtypes, registered_guids, known
 
 
 def lint_models(content, game_content, fs):
@@ -198,21 +432,13 @@ def lint_models(content, game_content, fs):
 
 
 def game_subtypes(game_content):
-    found = set()
-    for path in glob.glob(os.path.join(game_content, 'Data', '**', '*.sbc'), recursive=True):
-        try:
-            text = read_text(path)
-        except OSError:
-            continue
-        found.update(m.strip() for m in re.findall(r'<SubtypeId>([^<]*)</SubtypeId>', text))
-        found.update(re.findall(r'<Id\s+Type="[^"]*"\s+Subtype="([^"]*)"', text))
-    return found
+    return {s for subs in game_definitions(game_content).values() for s in subs}
 
 
 DESCRIPTOR = re.compile(r'\[\s*MyEntityComponentDescriptor\s*\(\s*typeof\s*\(\s*([\w.]+)\s*\)\s*,\s*(?:true|false)\s*((?:,\s*"[^"]*"\s*)*)\)', re.S)
 
 
-def lint_scripts(root, content, scripts, assemblies, sbc_subtypes, registered_guids, game_content):
+def lint_scripts(root, content, scripts, assemblies, sbc_subtypes, registered_guids, game_content, known_defs=None):
     skip = re.compile(r'[\\/](bin|obj|out|tests?|tools|\.git)[\\/]')
     cs = sorted(f for f in glob.glob(os.path.join(glob.escape(scripts), '**', '*.cs'), recursive=True)
                 if not skip.search('/' + os.path.relpath(f, scripts)))
@@ -238,7 +464,7 @@ def lint_scripts(root, content, scripts, assemblies, sbc_subtypes, registered_gu
                 guids.setdefault(g.lower(), rel)
     unknown = [s for s in wanted if s not in sbc_subtypes]
     if unknown and game_content:
-        vanilla = game_subtypes(game_content)
+        vanilla = {s for subs in known_defs.values() for s in subs} if known_defs is not None else game_subtypes(game_content)
         unknown = [s for s in unknown if s not in vanilla]
     for s in unknown:
         warn(wanted[s], 'component descriptor names subtype "%s", which no definition %s declares: the component never attaches'
@@ -287,9 +513,10 @@ def main(argv):
     game_content = None if args.no_game else ctx.game_content
 
     fs = CaseInsensitiveFs()
-    sbc, subtypes, guids = lint_definitions(content, game_content, fs)
+    deps = dependency_roots(ctx) if game_content else []
+    sbc, subtypes, guids, known = lint_definitions(content, game_content, fs, deps)
     models = lint_models(content, game_content, fs)
-    cs = lint_scripts(root, content, scripts, None if project else ctx.assemblies(), subtypes, guids, game_content)
+    cs = lint_scripts(root, content, scripts, None if project else ctx.assemblies(), subtypes, guids, game_content, known)
     lint_storage_folder(bool(project), project, scripts, ctx.cfg('mod', 'workshop'), ctx.bin64)
     if not os.path.isfile(os.path.join(content, 'metadata.mod')):
         warn(os.path.relpath(content, root), 'no metadata.mod (the game writes one on publish; commit it)')
