@@ -16,7 +16,7 @@ Needs Space Engineers, Python 3.8+ and the .NET SDK 9+. To test in the real game
     cd SETestKit
     ./setk doctor          what is missing on this machine (Windows: setk doctor)
 
-Put `setk` on your PATH: on Linux link it into `~/.local/bin`, on Windows add this folder.
+Put `setk` on your PATH: on Linux link it into `~/.local/bin`, on Windows add this folder. PowerShell then runs `setk.ps1`, which needs scripts allowed (`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, already the default in PowerShell 7); cmd.exe runs `setk.cmd`.
 
 ## Use
 
