@@ -778,6 +778,7 @@ def main(argv):
     test_mods_folder(work)
     test_knowledge()
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
+                        ('Doctor', 'doctor warns when PowerShell execution policy blocks setk.ps1'),
                         ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
                         ('Workspaces', 'workspace layouts, local props, and init edge cases work'),

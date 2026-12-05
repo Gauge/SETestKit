@@ -7,7 +7,27 @@ import sys
 from pathlib import Path
 
 from . import update, version
-from .common import KIT, Context, heavy, load_average, write_text
+from .common import KIT, WINDOWS, Context, heavy, load_average, write_text
+
+if WINDOWS:
+    from .game_windows import powershell_policy
+else:
+    from .game_linux import powershell_policy
+
+BLOCKED_POLICIES = {'restricted', 'allsigned'}
+
+
+def check_powershell(ok, warn, read_policy=None):
+    policy = (read_policy or powershell_policy)()
+    if not policy:
+        return
+    if policy.lower() in BLOCKED_POLICIES:
+        kit_setk = str(KIT / 'setk')
+        if ' ' in kit_setk:
+            kit_setk = '"%s"' % kit_setk
+        warn('PowerShell', '%s blocks setk.ps1; run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned, use cmd.exe, or run py -3 %s' % (policy, kit_setk))
+    else:
+        ok('PowerShell', policy)
 
 
 def main(argv):
@@ -25,6 +45,7 @@ def main(argv):
     print('SETestKit ' + version.headline())
     print('offline (setk check, lint, test, new)')
     ok('python', '%s, %s' % (sys.version.split()[0], sys.platform))
+    check_powershell(ok, warn)
     code, sdks = heavy(['dotnet', '--list-sdks'])
     versions = [l.split()[0] for l in sdks.splitlines() if l[:1].isdigit()] if not code else []
     if any(int(v.split('.')[0]) >= 9 for v in versions):

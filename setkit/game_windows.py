@@ -8,6 +8,7 @@ the frame rate follows the monitor.
 """
 import ctypes
 import os
+import shutil
 import subprocess
 import time
 import zlib
@@ -146,6 +147,28 @@ def flush_native_output():
 
 def steam_api_paths(bin64, libraries):
     yield Path(bin64) / 'steam_api64.dll'
+
+
+def powershell_policy():
+    """Windows PowerShell's effective execution policy, or '' when PowerShell is missing or fails."""
+    exe = shutil.which('powershell.exe')
+    if not exe:
+        candidate = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'
+        exe = str(candidate) if candidate.is_file() else None
+    if not exe:
+        return ''
+    try:
+        done = subprocess.run(
+            [exe, '-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    if done.returncode != 0:
+        return ''
+    lines = [line.strip().lstrip('\ufeff') for line in done.stdout.decode('utf-8', 'replace').splitlines() if line.strip()]
+    return lines[-1] if lines else ''
 
 
 class WindowsGame(Game):

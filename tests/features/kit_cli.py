@@ -19,7 +19,7 @@ from unittest.mock import Mock, patch
 KIT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT))
-from setkit import publish, scenarios, version, workshop, workshop_posts
+from setkit import doctor, publish, scenarios, version, workshop, workshop_posts
 from setkit.common import Context, remove
 
 
@@ -136,6 +136,39 @@ class Report(unittest.TestCase):
         self.assertIn('gh issue list --repo Gauge/SETestKit', out)
         self.assertIn('gh issue create --repo Gauge/SETestKit', out)
         self.assertIn('Post only with their approval.', out)
+
+
+class Doctor(unittest.TestCase):
+    def run_doctor(self, policy):
+        buf = io.StringIO()
+        with patch.object(doctor, 'powershell_policy', return_value=policy), redirect_stdout(buf):
+            code = doctor.main([])
+        return code, buf.getvalue()
+
+    def test_powershell_execution_policy(self):
+        for blocked in ('Restricted', 'AllSigned'):
+            with self.subTest(policy=blocked):
+                _, out = self.run_doctor(blocked)
+                ps_lines = [line for line in out.splitlines() if 'PowerShell' in line]
+                self.assertEqual(len(ps_lines), 1, out)
+                line = ps_lines[0]
+                self.assertIn('warn  PowerShell', line)
+                self.assertIn(blocked, line)
+                self.assertIn('Set-ExecutionPolicy -Scope CurrentUser RemoteSigned', line)
+                self.assertIn('cmd.exe', line)
+                self.assertIn('py -3 ', line)
+                self.assertIn(str(KIT / 'setk'), line)
+
+        for allowed in ('RemoteSigned', 'Unrestricted', 'Bypass'):
+            with self.subTest(policy=allowed):
+                _, out = self.run_doctor(allowed)
+                ps_lines = [line for line in out.splitlines() if 'PowerShell' in line]
+                self.assertEqual(len(ps_lines), 1, out)
+                self.assertIn('ok    PowerShell', ps_lines[0])
+                self.assertIn(allowed, ps_lines[0])
+
+        _, out = self.run_doctor('')
+        self.assertNotIn('PowerShell', out)
 
 
 class Workshop(unittest.TestCase):

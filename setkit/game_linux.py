@@ -59,6 +59,10 @@ def steam_api_paths(bin64, libraries):
             yield from sorted((apps / 'common').glob(pattern))
 
 
+def powershell_policy():
+    return ''
+
+
 class LinuxGame(Game):
     defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
 

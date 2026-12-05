@@ -171,7 +171,7 @@ There is one game: setk commands take turns with it, whoever runs them.
 It never touches other saves, puts the player's settings and last session back, and takes test code out of the Mods folder when it stops.
 
 ## this machine | install, local.ini, paths, Windows, Linux
-Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH. PowerShell runs setk.ps1 (Windows PowerShell 5.1 needs Set-ExecutionPolicy -Scope CurrentUser RemoteSigned), cmd.exe runs setk.cmd.
+Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH. PowerShell runs setk.ps1 (Windows PowerShell 5.1 needs Set-ExecutionPolicy -Scope CurrentUser RemoteSigned; setk doctor warns when blocked), cmd.exe runs setk.cmd.
 Windows: all commands and engine scenarios have been tried under Wine, except that the setk publish preview failed there. Controlling the real game has not been tested on Windows itself.
 
 ## game updates | new game version, patch, engine broke, keeps working
