@@ -172,7 +172,7 @@ It never touches other saves, puts the player's settings and last session back, 
 
 ## this machine | install, local.ini, paths, Windows, Linux
 Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH. PowerShell runs setk.ps1 (Windows PowerShell 5.1 needs Set-ExecutionPolicy -Scope CurrentUser RemoteSigned; setk doctor warns when blocked), cmd.exe runs setk.cmd.
-Windows: all commands and engine scenarios have been tried under Wine, except that the setk publish preview failed there. Controlling the real game has not been tested on Windows itself.
+Windows: all commands and engine scenarios have been tried under Wine, except that the setk publish preview failed there. On Windows 11 itself, setk live runs every live feature scenario (tests/features), with shots and looks; the game window comes forward for each click, key and shot, so keep typing elsewhere out of those moments.
 
 ## game updates | new game version, patch, engine broke, keeps working
 Tests always run on the installed game. `setk version` and `setk doctor` show the game version this kit was last tested on (`GAME_VERSION` in `setkit/version.py`) and warn when the installed game differs; `setk guide` and test runs print one line when the installed game is newer. The first setk sim command after an update checks the engine on it, once; that takes minutes. Each start then says what the engine itself fails there; when it does not run at all, commands fail and setk live is left. To repair it: setk update help.
