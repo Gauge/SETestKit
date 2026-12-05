@@ -270,7 +270,14 @@ class WindowsGame(Game):
         hwnd, before, cursor = self.window(), user32.GetForegroundWindow(), w.POINT()
         user32.GetCursorPos(ctypes.byref(cursor))
         self._front(hwnd)
-        if user32.GetForegroundWindow() != hwnd:
+        # The switch completes when the game's thread next reads its messages: a busy frame later.
+        for _ in range(60):
+            if user32.GetForegroundWindow() == hwnd:
+                break
+            time.sleep(.05)
+        else:
+            if before:
+                self._front(before)
             raise Fail('Windows would not bring the game to the front')
         time.sleep(.4)  # the game takes the mouse and keyboard on its next frames
         try:
