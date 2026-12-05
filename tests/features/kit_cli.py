@@ -990,6 +990,7 @@ class EffectTools(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn('Effect: RailGunTrail', out)
             self.assertIn('DistanceMax=3000m', out)
+            self.assertIn('Sprites: setk effect sprites RailGunTrail', out)
             self.assertIn('RADIANS over whole life', out)
             self.assertIn('(disabled; pass --all to inspect)', out)
             self.assertNotIn('Target coverage', out)
@@ -1038,6 +1039,15 @@ class EffectTools(unittest.TestCase):
             pw, ph, _ = png.load(str(out_png))
             self.assertEqual(pw, 512)
             self.assertEqual(ph, 512 + 34)
+
+            # sprites with an effect name builds its exact grids and marks its cells
+            eff_sp = root / 'warp-sprites'
+            code, out = setk('effect', 'sprites', 'Warp', '--size', '512', '--out', str(eff_sp), cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('Atlas_E_01 (4x4, cells 6..7)', out)
+            self.assertIn('Stars: 7', out)
+            self.assertTrue((eff_sp / 'Warp_Atlas_E_01_4x4.png').is_file())
+            self.assertTrue((eff_sp / 'Warp_Atlas_E_01_8x8.png').is_file())
 
 
 if __name__ == '__main__':

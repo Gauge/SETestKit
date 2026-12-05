@@ -1105,6 +1105,7 @@ def format_effect_show(pe, source, file_path, show_disabled=False):
     if not enabled:
         meta.append('Enabled=false')
     lines.append('  ' + '  '.join(meta))
+    lines.append('  Sprites: setk effect sprites %s' % name)
 
     gens_el = _child(pe, 'ParticleGenerations')
     gens = _children(gens_el, 'ParticleGeneration') if gens_el is not None else []

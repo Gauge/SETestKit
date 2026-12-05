@@ -372,8 +372,19 @@ def _composite_checker(width, height, rgba):
     return bytes(out)
 
 
-def render_sprite_sheet(dds_path, out_path, atlas_name, cols=16, rows=16, target_size=1024):
-    """Decodes `dds_path` and writes a numbered sprite sheet PNG to `out_path`."""
+def _draw_rect_border(canvas, cw, ch, x, y, rw, rh, color, thickness=2):
+    """Draws a crisp rectangular outline inside (x, y, rw, rh)."""
+    t = max(1, min(thickness, rw // 2, rh // 2))
+    png.fill_rect(canvas, cw, ch, x, y, rw, t, color)
+    png.fill_rect(canvas, cw, ch, x, y + rh - t, rw, t, color)
+    png.fill_rect(canvas, cw, ch, x, y, t, rh, color)
+    png.fill_rect(canvas, cw, ch, x + rw - t, y, t, rh, color)
+
+
+def render_sprite_sheet(dds_path, out_path, atlas_name, cols=16, rows=16, target_size=1024,
+                        marked_cells=None, title_extra=''):
+    """Decodes `dds_path` and writes a numbered sprite sheet PNG to `out_path`.
+    If `marked_cells` (set of cell indices) is given, highlights those cells with a bright border."""
     mw, mh, rgba = read_dds_bc7_mip(dds_path, target_size=target_size)
     rgb = _composite_checker(mw, mh, rgba)
 
@@ -382,7 +393,8 @@ def render_sprite_sheet(dds_path, out_path, atlas_name, cols=16, rows=16, target
     ch = header_h + mh
     canvas = bytearray(cw * ch * 3)
     png.fill_rect(canvas, cw, ch, 0, 0, cw, header_h, (22, 26, 34))
-    title = '%s  (%dx%d grid, Array offset 0..%d)' % (atlas_name, cols, rows, cols * rows - 1)
+    title = '%s  (%dx%d grid, Array offset 0..%d)%s' % (
+        atlas_name, cols, rows, cols * rows - 1, ('  ' + title_extra) if title_extra else '')
     png.draw_text(canvas, cw, ch, 10, 10, title[:140], (240, 245, 255), scale=2)
     png.paste(canvas, cw, ch, rgb, mw, mh, 0, header_h)
 
@@ -397,16 +409,28 @@ def render_sprite_sheet(dds_path, out_path, atlas_name, cols=16, rows=16, target
         gy = header_h + int(round(r * cell_h))
         png.fill_rect(canvas, cw, ch, 0, gy, mw, 1, grid_col)
 
+    marked = set(marked_cells) if marked_cells else set()
+    border_t = 3 if cell_w >= 120 else 2
+
     for r in range(rows):
         for c in range(cols):
             idx = r * cols + c
             x0 = int(round(c * cell_w))
             y0 = header_h + int(round(r * cell_h))
+            x1 = int(round((c + 1) * cell_w))
+            y1 = header_h + int(round((r + 1) * cell_h))
+            is_marked = idx in marked
+            if is_marked:
+                _draw_rect_border(canvas, cw, ch, x0 + 1, y0 + 1, max(2, x1 - x0 - 1), max(2, y1 - y0 - 1),
+                                  (60, 235, 255), thickness=border_t)
             label = str(idx)
             lw = len(label) * 6 + 4
             if cell_w >= lw + 2 and cell_h >= 12:
-                png.fill_rect(canvas, cw, ch, x0 + 1, y0 + 1, lw, 10, (10, 12, 16))
-                png.draw_text(canvas, cw, ch, x0 + 3, y0 + 2, label, (255, 225, 110), scale=1)
+                pill_bg = (15, 70, 95) if is_marked else (10, 12, 16)
+                pill_fg = (255, 255, 255) if is_marked else (255, 225, 110)
+                ox = border_t + 1 if is_marked else 1
+                png.fill_rect(canvas, cw, ch, x0 + ox, y0 + ox, lw, 10, pill_bg)
+                png.draw_text(canvas, cw, ch, x0 + ox + 2, y0 + ox + 1, label, pill_fg, scale=1)
 
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     png.save(str(out_path), cw, ch, bytes(canvas))
@@ -484,14 +508,69 @@ def _find_atlas_files(ctx, wanted=None):
 
 
 def _render_job(args):
-    dds_path, out_path, name, cols, rows, target_size = args
-    render_sprite_sheet(dds_path, out_path, name, cols=cols, rows=rows, target_size=target_size)
-    return name, str(out_path)
+    dds_path, out_path, name, cols, rows, target_size, marked, title_extra = args
+    render_sprite_sheet(dds_path, out_path, name, cols=cols, rows=rows, target_size=target_size,
+                        marked_cells=marked, title_extra=title_extra)
+    return name, cols, rows, str(out_path)
+
+
+def _format_cell_ranges(cells):
+    """Formats sorted cell ints compactly, e.g. [0,1,2,3,7] -> '0..3, 7'."""
+    nums = sorted(set(cells))
+    if not nums:
+        return ''
+    ranges = []
+    start = prev = nums[0]
+    for n in nums[1:]:
+        if n == prev + 1:
+            prev = n
+        else:
+            ranges.append(str(start) if start == prev else '%d..%d' % (start, prev))
+            start = prev = n
+    ranges.append(str(start) if start == prev else '%d..%d' % (start, prev))
+    return ', '.join(ranges)
+
+
+def _effect_sprite_groups(pe):
+    """Extracts enabled GPU emitter sprite usage from a <ParticleEffect> element.
+    Returns ordered dict: (material, cols, rows) -> list of (emitter_name, offset, modulo)."""
+    from . import particles
+    groups = {}
+    gens_el = particles._child(pe, 'ParticleGenerations')
+    if gens_el is None:
+        return groups
+    for idx, g in enumerate(particles._children(gens_el, 'ParticleGeneration'), 1):
+        if (particles._text(g, 'GenerationType') or 'CPU') != 'GPU':
+            continue
+        props_el = particles._child(g, 'Properties')
+        pmap = {}
+        if props_el is not None:
+            for p in particles._children(props_el, 'Property'):
+                pn = p.get('Name') or ''
+                if pn in ('Enabled', 'Material', 'Array size', 'Array offset', 'Array modulo'):
+                    pmap[pn] = particles.parse_property(p, particles.GPU_PROPS)
+
+        def _val(pn):
+            pr = pmap.get(pn)
+            return pr['value'] if (pr and not pr['malformed']) else particles.GPU_DEFAULTS[pn]
+
+        if not _val('Enabled'):
+            continue
+        gname = (g.get('Name') or ('Emitter_%d' % idx)).strip()
+        mat = _val('Material')
+        asize = _val('Array size')
+        cols = max(1, min(63, int(round(asize[0]))))
+        rows = max(1, min(63, int(round(asize[1]))))
+        offset = max(0, int(_val('Array offset')))
+        modulo = max(1, int(_val('Array modulo')))
+        groups.setdefault((mat, cols, rows), []).append((gname, offset, modulo))
+    return groups
 
 
 def cmd_sprites(argv):
-    atlas = None
+    target = None
     cols, rows = 16, 16
+    grid_forced = False
     out_dir = None
     size = 1024
     i = 0
@@ -508,6 +587,7 @@ def cmd_sprites(argv):
                 cols, rows = int(parts[0]), int(parts[1])
                 if not (1 <= cols <= 63 and 1 <= rows <= 63):
                     raise Fail('--grid dimensions must be 1..63')
+                grid_forced = True
             elif a == '--out':
                 out_dir = Path(val)
             elif a == '--size':
@@ -518,34 +598,80 @@ def cmd_sprites(argv):
             i += 2
         elif a.startswith('-'):
             raise Fail('unknown option %s (see setk effect help)' % a)
-        elif atlas is None:
-            atlas = a
+        elif target is None:
+            target = a
             i += 1
         else:
             raise Fail('unexpected argument %s' % a)
 
     ctx = Context().need_game()
-    atlases = _find_atlas_files(ctx, wanted=atlas)
     if out_dir is None:
         out_dir = (ctx.root / 'out' / 'effect-sprites') if ctx.config else (kit_out() / 'effect-sprites')
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Use 2048px when user requests a 32-cell grid so cell numbers remain legible
-    if max(cols, rows) > 16 and size < 2048:
-        size = 2048
+    # Check if target is an effect name (when not matching a TransparentMaterial atlas)
+    effect_mode = False
+    if target is not None:
+        try:
+            atlases = _find_atlas_files(ctx, wanted=target)
+        except Fail:
+            from . import particles
+            pe, _, _ = particles.load_effect_element(ctx, target)
+            if pe is None:
+                near = particles._suggest_effects(ctx, target)
+                hint = ' (close effects: %s)' % ', '.join(near) if near else ''
+                raise Fail("'%s' is neither an atlas material (Atlas_D_01..G_01) nor a particle effect%s" % (target, hint))
+            effect_mode = True
+            ename = particles._effect_subtype(pe)
+            groups = _effect_sprite_groups(pe)
+            if not groups:
+                print("effect '%s' has no enabled GPU emitters" % ename)
+                return 0
+            safe_ename = ''.join(ch if ch.isalnum() or ch in '._-' else '_' for ch in ename)
+            jobs = []
+            meta = []
+            for (mat, gc, gr), items in groups.items():
+                _, dds_path = _find_atlas_files(ctx, wanted=mat)[0]
+                marked = set()
+                desc_parts = []
+                for gname, off, mod in items:
+                    cells = [c for c in range(off, off + mod) if 0 <= c < gc * gr]
+                    marked.update(cells)
+                    cstr = str(off) if mod <= 1 else '%d..%d' % (off, off + mod - 1)
+                    desc_parts.append('%s: %s' % (gname, cstr))
+                sheet_size = max(size, 2048) if max(gc, gr) > 16 else size
+                out_path = str(out_dir / ('%s_%s_%dx%d.png' % (safe_ename, mat, gc, gr)))
+                jobs.append((dds_path, out_path, mat, gc, gr, sheet_size, marked, '[%s]' % ename))
+                meta.append((mat, gc, gr, out_path, _format_cell_ranges(marked), '; '.join(desc_parts)))
 
-    jobs = [
-        (dds_path, str(out_dir / ('%s_%dx%d.png' % (name, cols, rows))), name, cols, rows, size)
-        for name, dds_path in atlases
-    ]
+            if len(jobs) == 1:
+                _render_job(jobs[0])
+            else:
+                workers = min(len(jobs), max(1, (os.cpu_count() or 2) // 2))
+                with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+                    list(pool.map(_render_job, jobs))
 
-    if len(jobs) == 1:
-        results = [_render_job(jobs[0])]
+            for mat, gc, gr, path, cell_summary, desc in meta:
+                print('%s (%dx%d, cells %s): %s' % (mat, gc, gr, cell_summary, path))
+                print('  %s' % desc)
+            return 0
     else:
-        workers = min(len(jobs), max(1, (os.cpu_count() or 2) // 2))
-        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(_render_job, jobs))
+        atlases = _find_atlas_files(ctx, wanted=None)
 
-    for name, path in results:
-        print('%s (%dx%d): %s' % (name, cols, rows, path))
-    return 0
+    if not effect_mode:
+        # Use 2048px when user requests a 32-cell grid so cell numbers remain legible
+        if max(cols, rows) > 16 and size < 2048:
+            size = 2048
+        jobs = [
+            (dds_path, str(out_dir / ('%s_%dx%d.png' % (name, cols, rows))), name, cols, rows, size, None, '')
+            for name, dds_path in atlases
+        ]
+        if len(jobs) == 1:
+            results = [_render_job(jobs[0])]
+        else:
+            workers = min(len(jobs), max(1, (os.cpu_count() or 2) // 2))
+            with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(_render_job, jobs))
+        for name, gc, gr, path in results:
+            print('%s (%dx%d): %s' % (name, gc, gr, path))
+        return 0

@@ -4,7 +4,7 @@ usage:
   setk effect find <words> [options]         search game and mod effects (best first, one line each)
   setk effect show <effect> [--all]          show only non-default properties with what they really do
   setk effect copy <effect> <new name>       write a trimmed copy into the mod's Data folder
-  setk effect sprites [atlas] [options]      build numbered sprite sheets from the installed game's atlases
+  setk effect sprites [atlas|effect] [opts]  build numbered sprite sheets (or mark an effect's cells)
   setk effect film <effect> [options]        film a vanilla or mod particle effect in the real game
   setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
 
