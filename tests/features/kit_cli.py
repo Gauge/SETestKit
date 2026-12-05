@@ -923,5 +923,122 @@ class EffectFilm(unittest.TestCase):
             self.assertGreater(info['duration_max'], 5.0)
 
 
+class EffectTools(unittest.TestCase):
+    def test_find_show_copy_and_bc7_sprites(self):
+        import struct
+        from setkit import bc7, particles, png
+        from setkit.common import Context
+
+        # 1. Pure-Python BC7 decoder: all 8 modes (0..7) + reserved 0-byte block
+        self.assertEqual(bc7.decode_bc7_block(bytes(16)), bytes(64))
+        for mode in range(8):
+            # Construct a valid 16-byte block with mode bit set at bit `mode` and solid non-zero payload
+            val = (1 << mode) | (0x55AA33CC112233445566778899AABBCC << (mode + 1))
+            blk = (val & ((1 << 128) - 1)).to_bytes(16, 'little')
+            rgba = bc7.decode_bc7_block(blk)
+            self.assertEqual(len(rgba), 64)
+
+        # Mode 6 solid color test: 7-bit endpoints + 1 p-bit = exact 8-bit color (128, 64, 32, 255)
+        # Mode 6 layout: 7 mode bits (0b1000000), R0(7), R1(7), G0(7), G1(7), B0(7), B1(7), A0(7), A1(7), P0(1), P1(1), indices(63)
+        bits = 1 << 6
+        shift = 7
+        for v7 in (64, 64, 32, 32, 16, 16, 127, 127):
+            bits |= (v7 << shift)
+            shift += 7
+        bits |= (1 << shift) | (1 << (shift + 1))  # p0=1, p1=1 -> R=129, G=65, B=33, A=255
+        solid = bc7.decode_bc7_block(bits.to_bytes(16, 'little'))
+        self.assertEqual(tuple(solid[:4]), (129, 65, 33, 255))
+        self.assertEqual(solid, bytes([129, 65, 33, 255]) * 16)
+
+        # 2. Synthetic DX10 BC7 DDS -> sprite sheet PNG with numbered cells
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dds = root / 'Atlas_Test_01_ca.dds'
+            w, h = 64, 64
+            hdr = bytearray(148)
+            hdr[0:4] = b'DDS '
+            struct.pack_into('<I', hdr, 4, 124)
+            struct.pack_into('<II', hdr, 12, h, w)
+            struct.pack_into('<I', hdr, 28, 1)  # 1 mip
+            hdr[84:88] = b'DX10'
+            struct.pack_into('<I', hdr, 128, 99)  # DXGI_FORMAT_BC7_UNORM_SRGB
+            dds.write_bytes(bytes(hdr) + bits.to_bytes(16, 'little') * ((w // 4) * (h // 4)))
+            sheet = root / 'Atlas_Test_01_4x4.png'
+            bc7.render_sprite_sheet(str(dds), str(sheet), 'Atlas_Test_01', cols=4, rows=4, target_size=64)
+            sw, sh, _ = png.load(str(sheet))
+            self.assertEqual(sw, 64)
+            self.assertEqual(sh, 64 + 34)
+
+            # 3. CLI find, show, copy on real game effects + a synthetic mod
+            mod = root / 'MyMod'
+            (mod / 'Data').mkdir(parents=True)
+            (mod / 'setk.ini').write_text('[mod]\nname = MyMod\nfolder = MyMod\n', encoding='utf-8')
+            (mod / 'metadata.mod').write_text('<ModMetadata />', encoding='utf-8')
+
+            # find returns ranked single-line results for descriptive wishes
+            code, out = setk('effect', 'find', 'blue', 'ring', '--limit', '5', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('RailGunTrail', out)
+            self.assertIn('Explosion_Prototech_Microwave_Large', out)
+
+            code, out = setk('effect', 'find', 'electric', 'arc', '--limit', '5', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('ShipWelderArc', out)
+
+            # show omits defaults and prints verified descriptions
+            code, out = setk('effect', 'show', 'RailGunTrail', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('Effect: RailGunTrail', out)
+            self.assertIn('DistanceMax=3000m', out)
+            self.assertIn('RADIANS over whole life', out)
+            self.assertIn('(disabled; pass --all to inspect)', out)
+            self.assertNotIn('Target coverage', out)
+
+            # copy refuses to reuse a game effect name (case-insensitive)
+            code, out = setk('effect', 'copy', 'RailGunTrail', 'warp', cwd=mod)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn('already a game effect', out)
+
+            # copy writes a trimmed effect that passes setk lint cleanly
+            code, out = setk('effect', 'copy', 'RailGunTrail', 'MyMod_BlueRing', cwd=mod)
+            self.assertEqual(code, 0, out)
+            copied = mod / 'Data' / 'Particles_MyMod_BlueRing.sbc'
+            self.assertTrue(copied.is_file())
+            self.assertIn('trimmed', out)
+
+            # copy refuses to overwrite an existing file or duplicate mod effect
+            code, out = setk('effect', 'copy', 'RailGunTrail', 'MyMod_BlueRing', cwd=mod)
+            self.assertNotEqual(code, 0, out)
+            code, out = setk('effect', 'copy', 'RailGunTrail', 'MyMod_Other', '--out', str(copied), cwd=mod)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn('refusing to overwrite', out)
+
+            # Copied effect passes full setk lint
+            code, out = setk('lint', cwd=mod)
+            self.assertEqual(code, 0, out)
+
+            # find sees the new mod effect too
+            code, out = setk('effect', 'find', 'MyMod_BlueRing', '--mod', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn('MyMod_BlueRing', out)
+            self.assertIn(' mod ', out)
+
+            # copy on a game effect with known original lint errors reports them
+            code, out = setk('effect', 'copy', 'WM_AlienSpores', 'MyMod_Spores', cwd=mod)
+            self.assertEqual(code, 0, out)
+            self.assertIn("original 'WM_AlienSpores' has 1 lint error", out)
+            self.assertIn('Const property has <Keys>', out)
+
+            # sprites builds a numbered sheet from the installed game's Atlas_D_01
+            sp_dir = root / 'sprites'
+            code, out = setk('effect', 'sprites', 'Atlas_D_01', '--size', '512', '--out', str(sp_dir), cwd=mod)
+            self.assertEqual(code, 0, out)
+            out_png = sp_dir / 'Atlas_D_01_16x16.png'
+            self.assertTrue(out_png.is_file())
+            pw, ph, _ = png.load(str(out_png))
+            self.assertEqual(pw, 512)
+            self.assertEqual(ph, 512 + 34)
+
+
 if __name__ == '__main__':
     unittest.main()

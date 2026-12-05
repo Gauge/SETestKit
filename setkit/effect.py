@@ -1,8 +1,26 @@
-"""setk effect <command>: film and inspect Space Engineers particle effects in the real game.
+"""setk effect <command>: find, inspect, copy, view sprites, and film Space Engineers particle effects.
 
 usage:
-  setk effect film <effect> [options]        film a vanilla or mod particle effect
+  setk effect find <words> [options]         search game and mod effects (best first, one line each)
+  setk effect show <effect> [--all]          show only non-default properties with what they really do
+  setk effect copy <effect> <new name>       write a trimmed copy into the mod's Data folder
+  setk effect sprites [atlas] [options]      build numbered sprite sheets from the installed game's atlases
+  setk effect film <effect> [options]        film a vanilla or mod particle effect in the real game
   setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
+
+options for find:
+  --limit <n>           max results to print (default: 15)
+  --all                 print every matching effect
+  --mod / --game        search only mod or only game effects
+
+options for copy:
+  --out <file.sbc>      target path (default: Data/Particles_<new name>.sbc; never overwrites)
+  --root <mod root>     mod folder (default: nearest setk.ini)
+
+options for sprites:
+  --grid <cols>x<rows>  cell grid numbering (default: 16x16)
+  --size <px>           decoded mip size in pixels (default: 1024; 2048 for >16 grids)
+  --out <dir>           output folder (default: out/effect-sprites)
 
 options for film:
   --do "<cmds>"         run setk do commands at t=0 instead of play <effect>
@@ -31,7 +49,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import control, png
+from . import bc7, control, particles, png
 from .common import Context, Fail, alone, kit_out, read_text, remove, write_text
 from .live import Live
 
@@ -1003,6 +1021,15 @@ def main(argv):
     if not argv or argv[0] in ('-h', '--help', 'help'):
         print(__doc__.strip())
         return 0
-    if argv[0] == 'film':
-        return film(argv[1:])
-    raise Fail('usage: setk effect film <effect> [options] (see setk effect help)')
+    cmd, rest = argv[0], argv[1:]
+    if cmd == 'find':
+        return particles.cmd_find(rest)
+    if cmd == 'show':
+        return particles.cmd_show(rest)
+    if cmd == 'copy':
+        return particles.cmd_copy(rest)
+    if cmd == 'sprites':
+        return bc7.cmd_sprites(rest)
+    if cmd == 'film':
+        return film(rest)
+    raise Fail('usage: setk effect <find|show|copy|sprites|film> ... (see setk effect help)')
