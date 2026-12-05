@@ -354,9 +354,21 @@ def _analyze_frame(w, h, rgb, base_rgb, diff_thresh=16, step=2):
     }
 
 
+def _bbox_iou(a, b):
+    if not a or not b:
+        return 0.0
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    inter = (ix1 - ix0) * (iy1 - iy0)
+    area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+    area_b = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+    return inter / float(area_a + area_b - inter)
+
+
 def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, fps=60.0):
-    """Analyzes a filmed sequence and returns metrics, flicker/jump findings, and key moments."""
-    # Minimum active pixels to count as visible (scaled to resolution)
+    """Analyzes a filmed sequence and returns metrics, clipping, flicker/jump findings, and key moments."""
     vis_thresh = max(16, (width * height) // 25000)
     series = []
     for rel_f in ordered_rel:
@@ -369,7 +381,7 @@ def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, 
     active_pts = [s for s in series if s['active_px'] >= vis_thresh]
     if not active_pts:
         return {
-            'visible': False,
+            'visible': False, 'clipped': False,
             'series': series,
             't_start': None, 't_peak': None, 't_end': None,
             'looping': False, 'width_m': 0.0, 'height_m': 0.0,
@@ -379,67 +391,74 @@ def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, 
             'start_idx': 0, 'peak_idx': len(series) // 2 if series else 0, 'end_idx': max(0, len(series) - 1),
         }
 
-    t_start = active_pts[0]['t']
-    start_idx = series.index(active_pts[0])
     peak_pt = max(active_pts, key=lambda s: s['energy'])
     peak_idx = series.index(peak_pt)
+    peak_energy = max(1, peak_pt['energy'])
+
+    # Trim to frames where the effect is meaningfully visible (not faint residual noise)
+    vis_pts = [s for s in active_pts if s['energy'] >= peak_energy * 0.015] or active_pts
+    t_start = vis_pts[0]['t']
+    start_idx = series.index(vis_pts[0])
     t_peak = peak_pt['t']
-    last_active = active_pts[-1]
-    end_idx = series.index(last_active)
-    t_end = last_active['t']
-    looping = (end_idx >= len(series) - 2) and (last_active['energy'] >= peak_pt['energy'] * 0.15)
+    last_vis = vis_pts[-1]
+    end_idx = series.index(last_vis)
+    t_end = last_vis['t']
+    looping = (end_idx >= len(series) - 2) and (last_vis['energy'] >= peak_energy * 0.12)
 
     # Spatial extent in metres (calibrated from camera vertical FOV 70 deg at distance dist_m)
-    # Use bounding boxes of frames with meaningful energy (>=15% of peak) so stray background shifts
-    # or single-pixel sparkles don't inflate the crop or reported size.
     m_per_px = (2.0 * dist_m * math.tan(FOV_Y_RAD / 2.0)) / float(height)
-    sig_pts = [s for s in active_pts if s['bbox'] and s['energy'] >= peak_pt['energy'] * 0.10] or active_pts
+    sig_pts = [s for s in vis_pts if s['bbox'] and s['energy'] >= peak_energy * 0.10] or vis_pts
     ux0 = min(s['bbox'][0] for s in sig_pts if s['bbox'])
     uy0 = min(s['bbox'][1] for s in sig_pts if s['bbox'])
     ux1 = max(s['bbox'][2] for s in sig_pts if s['bbox'])
     uy1 = max(s['bbox'][3] for s in sig_pts if s['bbox'])
+    edge = max(2, min(width, height) // 80)
+    clipped = (ux0 <= edge or uy0 <= edge or ux1 >= width - 1 - edge or uy1 >= height - 1 - edge)
     width_m = max(0.0, (ux1 - ux0) * m_per_px)
     height_m = max(0.0, (uy1 - uy0) * m_per_px)
 
-    bright_luma = max(s['p99_luma'] for s in active_pts)
+    bright_luma = max(s['p99_luma'] for s in vis_pts)
     bright_pct = round(100.0 * bright_luma / 255.0, 1)
-    brightest = max(active_pts, key=lambda s: s['max_luma'])
+    brightest = max(vis_pts, key=lambda s: s['max_luma'])
 
-    # Flicker, jump, and pop-out detection
+    # Flicker, jump, and pop-out detection (calibrated to avoid false alarms on smooth periodic pulses)
     issues = []
-    peak_energy = max(1, peak_pt['energy'])
     span_px = max(20.0, math.hypot(ux1 - ux0, uy1 - uy0))
 
-    # 1. Sudden energy dropout/rebound (flicker)
+    # 1. Sudden energy dropout/rebound or rapid high-frequency strobing (<= 0.20s per reversal)
     flicker_times = []
     osc_count = 0
     prev_sign = 0
+    prev_rev_t = None
     for i in range(start_idx + 1, end_idx):
         e_prev = series[i - 1]['energy']
         e_cur = series[i]['energy']
         e_next = series[i + 1]['energy']
         if e_prev > peak_energy * 0.15 and e_next > peak_energy * 0.15:
-            if e_cur < min(e_prev, e_next) * 0.55:
+            if e_cur < min(e_prev, e_next) * 0.45:
                 flicker_times.append(series[i]['t'])
         delta = e_cur - e_prev
-        if abs(delta) > peak_energy * 0.22:
+        if abs(delta) > peak_energy * 0.25:
             sign = 1 if delta > 0 else -1
             if prev_sign and sign != prev_sign:
-                osc_count += 1
+                if prev_rev_t is None or (series[i]['t'] - prev_rev_t) <= 0.20:
+                    osc_count += 1
+                prev_rev_t = series[i]['t']
             prev_sign = sign
     if flicker_times:
         issues.append('flicker/dropout at %s' % ', '.join('%.2fs' % t for t in flicker_times[:4]))
     elif osc_count >= 3:
         issues.append('brightness flicker (%d rapid swings)' % osc_count)
 
-    # 2. Centroid jump
+    # 2. Centroid jump (genuine spatial teleport: large shift AND low bounding-box overlap)
     jump_times = []
     for i in range(start_idx + 2, end_idx + 1):
         c0 = series[i - 1]['centroid']
         c1 = series[i]['centroid']
         if c0 and c1 and series[i]['energy'] > peak_energy * 0.12 and series[i - 1]['energy'] > peak_energy * 0.12:
             shift = math.hypot(c1[0] - c0[0], c1[1] - c0[1])
-            if shift > max(width * 0.025, span_px * 0.18):
+            iou = _bbox_iou(series[i - 1]['bbox'], series[i]['bbox'])
+            if shift > max(width * 0.04, span_px * 0.22) and iou < 0.35:
                 jump_times.append(series[i]['t'])
     if jump_times:
         issues.append('position jump at %s' % ', '.join('%.2fs' % t for t in jump_times[:4]))
@@ -451,6 +470,7 @@ def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, 
 
     return {
         'visible': True,
+        'clipped': clipped,
         'series': series,
         't_start': t_start,
         't_peak': t_peak,
@@ -469,32 +489,66 @@ def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, 
 
 
 def pick_moments(stats, count=8):
-    """Picks `count` distinct indices into stats['series'], guaranteeing start, peak, and end."""
+    """Picks `count` distinct visible indices in [start_idx..end_idx], guaranteeing start, peak, and end."""
     series = stats['series']
     n = len(series)
     if n <= count:
         return list(range(n))
     s_i, p_i, e_i = stats['start_idx'], stats['peak_idx'], stats['end_idx']
-    if not stats['looping'] and e_i + 1 < n:
-        end_show = e_i  # last visible moment (or right at end)
+    active_range = list(range(s_i, e_i + 1))
+    if len(active_range) <= count:
+        chosen = set(active_range)
+        for cand in range(n):
+            if len(chosen) >= count:
+                break
+            chosen.add(cand)
+        return sorted(chosen)[:count]
+
+    chosen = {s_i, p_i, e_i}
+
+    def _fill_by_energy(lo, hi, slots):
+        if slots <= 0 or hi <= lo + 1:
+            return
+        pool = [idx for idx in range(lo + 1, hi) if idx not in chosen]
+        if not pool:
+            return
+        # Weight by sqrt(energy) so both quiet buildup and bright bursts get represented
+        weights = [math.sqrt(max(1.0, series[idx]['energy'])) for idx in pool]
+        total_w = sum(weights)
+        for k in range(1, slots + 1):
+            target = total_w * k / (slots + 1)
+            acc = 0.0
+            best = pool[0]
+            for idx, w_ in zip(pool, weights):
+                acc += w_
+                if acc >= target:
+                    best = idx
+                    break
+            chosen.add(best)
+
+    rem = count - len(chosen)
+    left_span = max(0, p_i - s_i)
+    right_span = max(0, e_i - p_i)
+    if left_span + right_span > 0:
+        left_slots = int(round(rem * left_span / float(left_span + right_span)))
+        if left_span > 1 and left_slots == 0 and rem > 1:
+            left_slots = 1
+        right_slots = rem - left_slots
     else:
-        end_show = n - 1
-    chosen = {s_i, p_i, end_show}
-    # Fill evenly between s_i..p_i and p_i..end_show
-    left_slots = max(1, (count - len(chosen)) // 2)
-    right_slots = count - len(chosen) - left_slots
-    for k in range(1, left_slots + 1):
-        chosen.add(int(round(s_i + (p_i - s_i) * k / (left_slots + 1))))
-    for k in range(1, right_slots + 1):
-        chosen.add(int(round(p_i + (end_show - p_i) * k / (right_slots + 1))))
-    # Fill any remaining slots across full active range
-    lo, hi = min(s_i, 0), max(end_show, n - 1)
-    step = max(1, (hi - lo) // (count + 1))
-    cand = lo
-    while len(chosen) < count and cand <= hi:
-        chosen.add(cand)
-        cand += step
-    for cand in range(n):
+        left_slots, right_slots = 0, 0
+
+    _fill_by_energy(s_i, p_i, left_slots)
+    _fill_by_energy(p_i, e_i, right_slots)
+
+    # Fill any remaining slots evenly across [s_i..e_i]
+    span = max(1, e_i - s_i)
+    for k in range(1, count * 2):
+        if len(chosen) >= count:
+            break
+        cand = s_i + int(round(span * (k % count) / float(count)))
+        if s_i <= cand <= e_i:
+            chosen.add(cand)
+    for cand in range(s_i, e_i + 1):
         if len(chosen) >= count:
             break
         chosen.add(cand)
@@ -583,11 +637,53 @@ def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=400,
 def format_summary(name, gfx, block_label, stats):
     if not stats['visible']:
         return '%s (%s, %s): not visible' % (name, gfx, block_label)
-    end_str = 'looping(>=%.2fs)' % stats['t_end'] if stats['looping'] else '%.2fs' % stats['t_end']
+    end_str = 'still visible at %.2fs (film longer)' % stats['t_end'] if stats['looping'] else '%.2fs' % stats['t_end']
+    size_str = 'cut off' if stats.get('clipped') else '%.1fx%.1fm' % (stats['width_m'], stats['height_m'])
     issue_str = '; '.join(stats['issues']) if stats['issues'] else 'no flicker/jump'
-    return '%s (%s, %s): start=%.2fs peak=%.2fs end=%s size=%.1fx%.1fm bright=%.0f%% %s' % (
+    return '%s (%s, %s): start=%.2fs peak=%.2fs end=%s size=%s bright=%.0f%% %s' % (
         name, gfx, block_label, stats['t_start'], stats['t_peak'], end_str,
-        stats['width_m'], stats['height_m'], stats['bright_pct'], issue_str)
+        size_str, stats['bright_pct'], issue_str)
+
+
+def _quantize_6bit(rgb):
+    """Rounds each 8-bit channel to 6 bits (262k colors) for much smaller lossless APNGs with no visible banding."""
+    return bytes(b & 0xFC for b in rgb)
+
+
+def save_compact_apng(path, dark_imgs, dark_rel, stats, crop_box, max_bytes=2_900_000):
+    """Saves a smooth, browser-ready APNG under max_bytes, trimmed to the active window."""
+    if not dark_rel:
+        return
+    lo = stats['start_idx'] if stats['visible'] else 0
+    hi = min(len(dark_rel) - 1, (stats['end_idx'] + 2) if stats['visible'] else len(dark_rel) - 1)
+    active_rel = dark_rel[lo:hi + 1] or dark_rel
+    # Cap frame count at 64 while preserving real-time playback speed
+    if len(active_rel) > 64:
+        stride = max(1, int(math.ceil(len(active_rel) / 64.0)))
+        active_rel = active_rel[::stride]
+    if len(active_rel) > 1:
+        avg_df = (active_rel[-1] - active_rel[0]) / float(len(active_rel) - 1)
+        delay_den = max(1, int(round(60.0 / max(1.0, avg_df))))
+    else:
+        delay_den = 15
+
+    cropped = []
+    for rel in active_rel:
+        fw, fh, frgb = dark_imgs[rel]
+        cropped.append(png.crop(fw, fh, frgb, *crop_box))
+
+    # Progressive size budget: 384x216 full -> 384x216 6-bit -> 320x180 6-bit -> 256x144 6-bit
+    presets = [(384, 216, False), (384, 216, True), (320, 180, True), (256, 144, True)]
+    data = None
+    for aw, ah, quant in presets:
+        frames = []
+        for cw, ch, crgb in cropped:
+            _, _, resized = png.resize(cw, ch, crgb, aw, ah)
+            frames.append(_quantize_6bit(resized) if quant else resized)
+        data = png.encode_apng(aw, ah, frames, delay_num=1, delay_den=delay_den, compress_level=9, sub_filter=True)
+        if len(data) <= max_bytes:
+            break
+    Path(path).write_bytes(data)
 
 
 # --- filming workflow ----------------------------------------------------------------------------
@@ -754,29 +850,61 @@ def film(argv):
                 # (from=0,0,-1) puts the sun behind the camera: the reference block and bright wall
                 # are evenly sunlit and the sun never glares into the lens.
                 if opts['effect']:
-                    gap = block_size * 0.9 + min(extent * 0.35, 2.2)
-                    play_cmd = 'play %s ref+%.2f,0,0 scale=%.3f' % (opts['effect'], gap, opts['scale'])
-                    if opts['vel']:
-                        play_cmd += ' vel=%s' % opts['vel']
-                    dark_setup = [
-                        'clear',
-                        'build ref %s at=space station noplate' % block_type,
-                        'set ref/@0,0,0 color=0,-1,-0.35',
-                        'mark stage ref+%.2f,0,0' % (gap * 0.5),
-                        'view stage from=0,0,-1 dist=%.2f' % dist,
-                    ]
-                    dark_base_p, dark_picked = _film_pass(ctrl, rec_dir, dark_setup, [play_cmd], duration)
-                    dark_imgs = _decode_frames([(-1, dark_base_p)] + dark_picked)
-                    base_w, base_h, dark_base_rgb = dark_imgs.pop(-1)
-                    dark_rel = [rel for rel, _ in dark_picked]
-                    stats = analyze_sequence(dark_imgs, dark_rel, dark_base_rgb, base_w, base_h, dist)
+                    def _run_dark(d_m, b_kind):
+                        b_type = 'SmallBlockArmorBlock' if b_kind == 'small' else 'LargeBlockArmorBlock'
+                        b_sz = 0.5 if b_kind == 'small' else 2.5
+                        g = b_sz * 0.85 + min(d_m * 0.14, 2.5)
+                        p_cmd = 'play %s ref+%.2f,0,0 scale=%.3f' % (opts['effect'], g, opts['scale'])
+                        if opts['vel']:
+                            p_cmd += ' vel=%s' % opts['vel']
+                        setup = [
+                            'clear',
+                            'build ref %s at=space station noplate' % b_type,
+                            'set ref/@0,0,0 color=0,-1,-0.35',
+                            'mark stage ref+%.2f,0,0' % (g * 0.5),
+                            'view stage from=0,0,-1 dist=%.2f' % d_m,
+                        ]
+                        bp, pk = _film_pass(ctrl, rec_dir, setup, [p_cmd], duration)
+                        imgs = _decode_frames([(-1, bp)] + pk)
+                        bw, bh, brgb = imgs.pop(-1)
+                        rel = [r for r, _ in pk]
+                        st = analyze_sequence(imgs, rel, brgb, bw, bh, d_m)
+                        return imgs, rel, bw, bh, st, g, p_cmd
+
+                    dark_imgs, dark_rel, base_w, base_h, stats, gap, play_cmd = _run_dark(dist, block_kind)
+
+                    # Measure first and refine camera distance & reference block when --dist was not forced
+                    if opts['dist'] is None and stats['visible']:
+                        for _ in range(2):
+                            ub = stats['union_bbox']
+                            span_h = (ub[3] - ub[1]) if ub else 0
+                            span_w = (ub[2] - ub[0]) if ub else 0
+                            new_dist = dist
+                            new_block = block_kind
+                            if stats['clipped'] and dist < 85.0:
+                                new_dist = min(dist * 2.2, 90.0)
+                                if not opts['block']:
+                                    new_block = 'large'
+                            elif not stats['clipped'] and max(span_h / float(base_h), span_w / float(base_w)) < 0.24 and dist > 1.2:
+                                frac = max(0.06, max(span_h / float(base_h), span_w / float(base_w)))
+                                new_dist = max(1.1, min(dist * (frac / 0.45), dist * 0.6))
+                                if not opts['block'] and extent >= 1.5:
+                                    est_m = max(stats['width_m'], stats['height_m'])
+                                    new_block = 'small' if est_m < 1.8 else 'large'
+                            if abs(new_dist - dist) < 0.25 and new_block == block_kind:
+                                break
+                            dist, block_kind = new_dist, new_block
+                            block_type = 'SmallBlockArmorBlock' if block_kind == 'small' else 'LargeBlockArmorBlock'
+                            block_size = 0.5 if block_kind == 'small' else 2.5
+                            block_label = '%.1fm block' % block_size
+                            dark_imgs, dark_rel, base_w, base_h, stats, gap, play_cmd = _run_dark(dist, block_kind)
 
                     bright_panels = []
                     if not opts['no_bright']:
-                        wall_back = max(5.0, extent * 0.9 + 4.0)
+                        wall_back = max(2.5, min(18.0, dist * 0.45 + 2.0))
                         # Scale wall to fill the full 16:9 camera frustum behind the effect
-                        half_h = max(4, min(12, int(math.ceil((dist + wall_back) * 0.78 / 2.5))))
-                        half_w = max(7, min(18, int(math.ceil(half_h * 1.85))))
+                        half_h = max(3, min(16, int(math.ceil((dist + wall_back) * 0.78 / 2.5))))
+                        half_w = max(5, min(28, int(math.ceil(half_h * 1.85))))
                         wall_cells = ' '.join('LargeBlockArmorBlock@%d,%d,0' % (x, y)
                                               for x in range(-half_w, half_w + 1) for y in range(-half_h, half_h + 1))
                         bright_setup = [
@@ -794,7 +922,7 @@ def film(argv):
                         # Pick 4 bright moments spanning the most active part of the effect
                         m_idx = pick_moments(stats, count=8)
                         pick4 = sorted({m_idx[min(1, len(m_idx) - 1)], stats['peak_idx'],
-                                        m_idx[min(3, len(m_idx) - 1)], m_idx[min(5, len(m_idx) - 1)]})
+                                        m_idx[min(4, len(m_idx) - 1)], m_idx[min(6, len(m_idx) - 1)]})
                         for cand in m_idx:
                             if len(pick4) >= 4:
                                 break
@@ -847,17 +975,8 @@ def film(argv):
                 build_sheet(sheet_path, '%s (%s, %s)' % (label, gfx, block_label if opts['effect'] else 'mod'),
                             summary, dark_panels, bright_panels)
 
-                # Build browser-compatible 24-bit APNG animation (20 fps, compact 480x270)
-                anim_w, anim_h = 480, 270
-                anim_frames = []
-                for rel in dark_rel:
-                    fw, fh, frgb = dark_imgs[rel]
-                    cw, ch, crgb = png.crop(fw, fh, frgb, *crop_box)
-                    _, _, resized = png.resize(cw, ch, crgb, anim_w, anim_h)
-                    anim_frames.append(resized)
-                if anim_frames:
-                    delay_den = max(1, int(round(60.0 / max(1, (dark_rel[1] - dark_rel[0]) if len(dark_rel) > 1 else 3))))
-                    png.save_apng(str(anim_path), anim_w, anim_h, anim_frames, delay_num=1, delay_den=delay_den)
+                # Build compact browser-compatible APNG animation (< 3 MB, smooth real-time playback)
+                save_compact_apng(anim_path, dark_imgs, dark_rel, stats, crop_box)
 
                 _clear_recording(rec_dir)
                 clean_exit = True

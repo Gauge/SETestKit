@@ -840,11 +840,12 @@ class EffectFilm(unittest.TestCase):
                 6: (w, h, make_frame(32, 18, 10, (255, 255, 255))),
                 9: (w, h, make_frame(32, 18, 2, (80, 80, 80))),     # sudden dropout -> flicker
                 12: (w, h, make_frame(32, 18, 10, (255, 255, 255))),
-                15: (w, h, make_frame(54, 18, 6, (200, 200, 200))),  # sudden centroid jump
+                15: (w, h, make_frame(52, 18, 4, (200, 200, 200))),  # disjoint teleport -> position jump
                 18: (w, h, black),
             }
             stats = effect.analyze_sequence(frames, sorted(frames), black, w, h, dist_m=10.0, fps=60.0)
             self.assertTrue(stats['visible'])
+            self.assertFalse(stats['clipped'])
             self.assertAlmostEqual(stats['t_start'], 0.05)
             self.assertAlmostEqual(stats['t_end'], 0.25)
             self.assertGreater(stats['width_m'], 0.0)
@@ -852,6 +853,33 @@ class EffectFilm(unittest.TestCase):
             joined = ' '.join(stats['issues'])
             self.assertIn('flicker', joined)
             self.assertIn('jump', joined)
+
+            # 2b. Clipped effect says "cut off" instead of reporting a bogus frame-width size
+            clipped_frames = {0: (w, h, black), 3: (w, h, make_frame(32, 18, 32, (255, 255, 255))), 6: (w, h, black)}
+            cstats = effect.analyze_sequence(clipped_frames, sorted(clipped_frames), black, w, h, dist_m=10.0, fps=60.0)
+            self.assertTrue(cstats['clipped'])
+            self.assertIn('size=cut off', effect.format_summary('Big', 'normal', '2.5m block', cstats))
+
+            # 2c. Smooth 1 Hz pulse does NOT trigger false-alarm flicker or position jump,
+            #     and still-visible end says "still visible at ... (film longer)" instead of "looping"
+            pulse_frames = {}
+            for k in range(25):
+                # 1 Hz smooth sine-like pulse centered at (32, 18)
+                t = k * 0.1
+                r = int(4 + 6 * (0.5 + 0.5 * __import__('math').sin(2 * __import__('math').pi * t)))
+                pulse_frames[k * 6] = (w, h, make_frame(32, 18, r, (220, 220, 220)))
+            pstats = effect.analyze_sequence(pulse_frames, sorted(pulse_frames), black, w, h, dist_m=10.0, fps=60.0)
+            self.assertEqual(pstats['issues'], [])
+            psummary = effect.format_summary('Pulse', 'normal', '2.5m block', pstats)
+            self.assertIn('still visible at', psummary)
+            self.assertIn('film longer', psummary)
+            self.assertNotIn('looping', psummary)
+
+            # 2d. Compact APNG stays under 3 MB
+            compact = root / 'compact.png'
+            effect.save_compact_apng(compact, pulse_frames, sorted(pulse_frames), pstats, (0, 0, w, h))
+            self.assertTrue(compact.is_file())
+            self.assertLess(compact.stat().st_size, 3_000_000)
 
             # 3. Contact sheet builds valid PNG with dark + bright panels
             sheet = root / 'sheet.png'

@@ -26,9 +26,20 @@ def _chunk(kind, data):
     return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
 
 
-def _scanlines(width, height, rgb):
+def _scanlines(width, height, rgb, sub_filter=False):
     stride = width * 3
-    return b''.join(b'\0' + rgb[y * stride:(y + 1) * stride] for y in range(height))
+    if not sub_filter:
+        return b''.join(b'\0' + rgb[y * stride:(y + 1) * stride] for y in range(height))
+    rows = []
+    for y in range(height):
+        row = rgb[y * stride:(y + 1) * stride]
+        filtered = bytearray(stride + 1)
+        filtered[0] = 1  # PNG Sub filter: much better zlib compression on smooth gradients
+        filtered[1:4] = row[0:3]
+        for i in range(3, stride):
+            filtered[i + 1] = (row[i] - row[i - 3]) & 255
+        rows.append(bytes(filtered))
+    return b''.join(rows)
 
 
 def save(path, width, height, rgb):
@@ -37,8 +48,8 @@ def save(path, width, height, rgb):
                 + _chunk(b'IDAT', zlib.compress(_scanlines(width, height, rgb), 6)) + _chunk(b'IEND', b''))
 
 
-def save_apng(path, width, height, frames, delay_num=1, delay_den=20, compress_level=6):
-    """Animated PNG (APNG) in 24-bit RGB, supported by every modern browser, stdlib only."""
+def encode_apng(width, height, frames, delay_num=1, delay_den=20, compress_level=9, sub_filter=True):
+    """Encodes an Animated PNG (APNG) in 24-bit RGB and returns bytes."""
     if not frames:
         raise ValueError('no frames for APNG')
     out = [
@@ -50,15 +61,20 @@ def save_apng(path, width, height, frames, delay_num=1, delay_den=20, compress_l
     for idx, rgb in enumerate(frames):
         out.append(_chunk(b'fcTL', struct.pack('>IIIIIHHBB', seq, width, height, 0, 0, delay_num, delay_den, 0, 0)))
         seq += 1
-        packed = zlib.compress(_scanlines(width, height, rgb), compress_level)
+        packed = zlib.compress(_scanlines(width, height, rgb, sub_filter=sub_filter), compress_level)
         if idx == 0:
             out.append(_chunk(b'IDAT', packed))
         else:
             out.append(_chunk(b'fdAT', struct.pack('>I', seq) + packed))
             seq += 1
     out.append(_chunk(b'IEND', b''))
+    return b''.join(out)
+
+
+def save_apng(path, width, height, frames, delay_num=1, delay_den=20, compress_level=9):
+    """Animated PNG (APNG) in 24-bit RGB, supported by every modern browser, stdlib only."""
     with open(path, 'wb') as f:
-        f.write(b''.join(out))
+        f.write(encode_apng(width, height, frames, delay_num=delay_num, delay_den=delay_den, compress_level=compress_level))
 
 
 def crop(width, height, rgb, x, y, cw, ch):
