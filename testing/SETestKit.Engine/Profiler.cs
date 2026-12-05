@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HarmonyLib;
 using Sandbox.Game.GameSystems.TextSurfaceScripts;
@@ -18,14 +19,16 @@ namespace SETestKit.Testing
 {
     /// <summary>
     /// Measures a mod's own code per tick while the world runs: CPU time, retired instructions (or thread cycles on
-    /// Windows), managed allocations, and the top methods/components. Nothing is patched when not measuring, so
-    /// normal ticks have zero overhead.
+    /// Windows), managed allocations, and the top methods/components.
+    ///
+    /// Uses native entry-point detours that call the original unmodified JITted code via a trampoline, never copying
+    /// or rewriting a mod's IL. Methods whose ABI cannot be forwarded safely by a static trampoline are left untouched
+    /// and counted with their caller. Everything is unpatched immediately after measuring (zero idle overhead).
     /// </summary>
     internal static class Profiler
     {
         const long CostId = 5354446978;
-        const string HarmonyId = "SETestKit.Profiler";
-        const int MinHelperIlBytes = 24;
+        const int MinHelperIlBytes = 32;
         const int MaxDepth = 64;
         const int TopCount = 5;
 
@@ -49,6 +52,7 @@ namespace SETestKit.Testing
             public long StartAlloc;
             public long ChildWatch;
             public long ChildAlloc;
+            public long ChildCalls;
             public long EntryWork;
             public long EntryCpuNs;
         }
@@ -58,6 +62,7 @@ namespace SETestKit.Testing
             public long Calls;
             public long SelfWatch;
             public long SelfAlloc;
+            public long ChildCalls;
         }
 
         sealed class ThreadState
@@ -67,10 +72,11 @@ namespace SETestKit.Testing
             public readonly int PerfFd;
             public int Depth;
             public int Overflow;
+            public long TopCalls;
+            public long NestedCalls;
             public long TotalWork;
             public long TotalCpuNs;
             public long TotalAlloc;
-            public long TotalWatch;
 
             public ThreadState(int methodCount)
             {
@@ -80,23 +86,39 @@ namespace SETestKit.Testing
 
             public void Clear()
             {
+                TopCalls = 0;
+                NestedCalls = 0;
                 TotalWork = 0;
                 TotalCpuNs = 0;
                 TotalAlloc = 0;
-                TotalWatch = 0;
                 Array.Clear(Stats, 0, Stats.Length);
             }
         }
 
         static bool registered;
         static volatile bool active;
-        static Harmony harmony;
+        static IntPtr[] trampolines = Array.Empty<IntPtr>();
         static string[] methodNames = Array.Empty<string>();
-        static Dictionary<MethodBase, int> methodIds = new Dictionary<MethodBase, int>();
+        static readonly List<IDisposable> activeDetours = new List<IDisposable>();
+        static readonly List<DynamicMethod> keepAlive = new List<DynamicMethod>();
         static ConcurrentBag<ThreadState> allThreads = new ConcurrentBag<ThreadState>();
         [ThreadStatic] static ThreadState threadState;
         static int generation;
         [ThreadStatic] static int threadGeneration;
+
+        // Calibrated per-call overhead of Enter + Leave + trampoline
+        static double topWorkOverhead, topCpuOverhead;
+        static double nestedWorkOverhead, nestedCpuOverhead, nestedWatchOverhead;
+
+        // MonoMod.Core reflection (bundled inside 0Harmony.dll)
+        static object platformTriple, detourFactory;
+        static MethodInfo ptCompile, ptGetBody, ptPin, dfCreateNative;
+        static PropertyInfo ndOrigEntrypoint;
+        static bool detourApiReady;
+
+        static readonly MethodInfo EnterMethod = typeof(Profiler).GetMethod(nameof(Enter), BindingFlags.Static | BindingFlags.NonPublic);
+        static readonly MethodInfo LeaveMethod = typeof(Profiler).GetMethod(nameof(Leave), BindingFlags.Static | BindingFlags.NonPublic);
+        static readonly FieldInfo TrampolinesField = typeof(Profiler).GetField(nameof(trampolines), BindingFlags.Static | BindingFlags.NonPublic);
 
         internal static void Register()
         {
@@ -109,15 +131,16 @@ namespace SETestKit.Testing
         internal static void Reset()
         {
             active = false;
-            if (harmony != null)
+            for (int i = activeDetours.Count - 1; i >= 0; i--)
             {
-                try { harmony.UnpatchAll(HarmonyId); }
+                try { activeDetours[i].Dispose(); }
                 catch (Exception) { }
-                harmony = null;
             }
+            activeDetours.Clear();
+            keepAlive.Clear();
             ClosePerfFds();
+            trampolines = Array.Empty<IntPtr>();
             methodNames = Array.Empty<string>();
-            methodIds = new Dictionary<MethodBase, int>();
             allThreads = new ConcurrentBag<ThreadState>();
             generation++;
         }
@@ -135,7 +158,7 @@ namespace SETestKit.Testing
             switch (cmd)
             {
                 case "start":
-                    Start();
+                    Start(string.Equals(arg, "all", StringComparison.OrdinalIgnoreCase));
                     break;
                 case "begin":
                     Begin();
@@ -152,97 +175,199 @@ namespace SETestKit.Testing
             }
         }
 
-        static void Start()
+        static bool InitDetourApi()
         {
-            Reset();
-            List<MethodInfo> methods = FindModMethods();
-            methodNames = methods.Select(FormatName).ToArray();
-            methodIds = new Dictionary<MethodBase, int>(methods.Count);
-            for (int i = 0; i < methods.Count; i++)
-                methodIds[methods[i]] = i;
-
-            harmony = new Harmony(HarmonyId);
-            var transpiler = new HarmonyMethod(typeof(Profiler), nameof(Transpile));
-            for (int i = 0; i < methods.Count; i++)
+            if (detourApiReady)
+                return true;
+            try
             {
-                try { harmony.Patch(methods[i], transpiler: transpiler); }
-                catch (Exception) { }
+                Assembly harmAsm = typeof(Harmony).Assembly;
+                Type ptType = harmAsm.GetType("MonoMod.Core.Platforms.PlatformTriple");
+                Type dfType = harmAsm.GetType("MonoMod.Core.DetourFactory");
+                Type idfType = harmAsm.GetType("MonoMod.Core.IDetourFactory");
+                Type ndType = harmAsm.GetType("MonoMod.Core.ICoreNativeDetour");
+                if (ptType == null || dfType == null || idfType == null || ndType == null)
+                    return false;
+                platformTriple = ptType.GetProperty("Current")?.GetValue(null);
+                detourFactory = dfType.GetProperty("Current")?.GetValue(null);
+                ptCompile = ptType.GetMethod("Compile");
+                ptGetBody = ptType.GetMethod("GetNativeMethodBody");
+                ptPin = ptType.GetMethod("PinMethodIfNeeded");
+                dfCreateNative = dfType.GetMethod("CreateNativeDetour", new[] { idfType, typeof(IntPtr), typeof(IntPtr), typeof(bool) });
+                ndOrigEntrypoint = ndType.GetProperty("OrigEntrypoint");
+                detourApiReady = platformTriple != null && detourFactory != null
+                    && ptCompile != null && ptGetBody != null && ptPin != null && dfCreateNative != null && ndOrigEntrypoint != null;
             }
-            active = true;
+            catch (Exception)
+            {
+                detourApiReady = false;
+            }
+            return detourApiReady;
         }
 
-        static readonly MethodInfo EnterMethod = typeof(Profiler).GetMethod(nameof(Enter), BindingFlags.Static | BindingFlags.NonPublic);
-        static readonly MethodInfo LeaveMethod = typeof(Profiler).GetMethod(nameof(Leave), BindingFlags.Static | BindingFlags.NonPublic);
+        static void Start(bool allMods)
+        {
+            Reset();
+            if (!InitDetourApi())
+                return;
+
+            List<MethodInfo> methods = FindModMethods(allMods);
+            // Reserve 2 extra slots at the end for calibration probes (never reported in top).
+            int modCount = methods.Count;
+            int probeLeafId = modCount;
+            int probeOuterId = modCount + 1;
+            MethodInfo probeLeaf = typeof(Profiler).GetMethod(nameof(CalibrationLeaf), BindingFlags.Static | BindingFlags.NonPublic);
+            MethodInfo probeOuter = typeof(Profiler).GetMethod(nameof(CalibrationOuter), BindingFlags.Static | BindingFlags.NonPublic);
+
+            methodNames = methods.Select(FormatName).ToArray();
+            trampolines = new IntPtr[modCount + 2];
+
+            var patchedAddrs = new HashSet<IntPtr>();
+            for (int i = 0; i < modCount; i++)
+                TryDetour(methods[i], i, patchedAddrs);
+
+            bool leafPatched = TryDetour(probeLeaf, probeLeafId, patchedAddrs);
+            bool outerPatched = TryDetour(probeOuter, probeOuterId, patchedAddrs);
+
+            active = true;
+            Calibrate(leafPatched, outerPatched);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void CalibrationLeaf() { }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void CalibrationOuter(int count)
+        {
+            for (int i = 0; i < count; i++)
+                CalibrationLeaf();
+        }
+
+        static void Calibrate(bool leafPatched, bool outerPatched)
+        {
+            topWorkOverhead = topCpuOverhead = nestedWorkOverhead = nestedCpuOverhead = nestedWatchOverhead = 0;
+            if (!leafPatched)
+                return;
+
+            // Warmup JIT and ThreadState
+            for (int i = 0; i < 64; i++)
+                CalibrationLeaf();
+            if (outerPatched)
+                CalibrationOuter(64);
+
+            ThreadState s = GetThreadState();
+            const int TopRuns = 200;
+            s.Clear();
+            for (int i = 0; i < TopRuns; i++)
+                CalibrationLeaf();
+            if (s.TopCalls >= TopRuns)
+            {
+                topWorkOverhead = s.TotalWork / (double)s.TopCalls;
+                topCpuOverhead = s.TotalCpuNs / (double)s.TopCalls;
+            }
+
+            if (outerPatched)
+            {
+                const int NestedRuns = 400;
+                s.Clear();
+                CalibrationOuter(NestedRuns);
+                if (s.NestedCalls >= NestedRuns)
+                {
+                    nestedWorkOverhead = Math.Max(0, (s.TotalWork - topWorkOverhead) / s.NestedCalls);
+                    nestedCpuOverhead = Math.Max(0, (s.TotalCpuNs - topCpuOverhead) / s.NestedCalls);
+                    int outerId = methodNames.Length + 1;
+                    if (outerId < s.Stats.Length && s.Stats[outerId].ChildCalls > 0)
+                        nestedWatchOverhead = s.Stats[outerId].SelfWatch / (double)s.Stats[outerId].ChildCalls;
+                }
+            }
+            s.Clear();
+        }
+
+        static bool TryDetour(MethodInfo m, int id, HashSet<IntPtr> patchedAddrs)
+        {
+            try
+            {
+                var pinOrig = ptPin.Invoke(platformTriple, new object[] { m }) as IDisposable;
+                ptCompile.Invoke(platformTriple, new object[] { m });
+                IntPtr origPtr = (IntPtr)ptGetBody.Invoke(platformTriple, new object[] { m });
+                if (origPtr == IntPtr.Zero || !patchedAddrs.Add(origPtr))
+                {
+                    pinOrig?.Dispose();
+                    return false;
+                }
+
+                DynamicMethod dm = BuildWrapper(m, id);
+                var pinWrap = ptPin.Invoke(platformTriple, new object[] { dm }) as IDisposable;
+                ptCompile.Invoke(platformTriple, new object[] { dm });
+                IntPtr wrapPtr = (IntPtr)ptGetBody.Invoke(platformTriple, new object[] { dm });
+                if (wrapPtr == IntPtr.Zero)
+                {
+                    pinWrap?.Dispose();
+                    pinOrig?.Dispose();
+                    return false;
+                }
+
+                var detour = (IDisposable)dfCreateNative.Invoke(null, new object[] { detourFactory, origPtr, wrapPtr, true });
+                IntPtr tramp = (IntPtr)ndOrigEntrypoint.GetValue(detour);
+                if (tramp == IntPtr.Zero)
+                {
+                    detour.Dispose();
+                    pinWrap?.Dispose();
+                    pinOrig?.Dispose();
+                    return false;
+                }
+
+                trampolines[id] = tramp;
+                keepAlive.Add(dm);
+                if (pinOrig != null) activeDetours.Add(pinOrig);
+                if (pinWrap != null) activeDetours.Add(pinWrap);
+                activeDetours.Add(detour);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         /// <summary>
-        /// Wraps the method body in Enter(id); try { body } finally { Leave(); } with zero heap allocations and no
-        /// MethodBase lookup per call.
+        /// Tiny static wrapper: Enter(id); try { calli trampolines[id](args...); } finally { Leave(); }.
+        /// Never inspects or copies the target method's IL.
         /// </summary>
-        static IEnumerable<CodeInstruction> Transpile(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator il)
+        static DynamicMethod BuildWrapper(MethodInfo m, int id)
         {
-            int id;
-            if (!methodIds.TryGetValue(original, out id))
-                return instructions;
-            var code = new List<CodeInstruction>(instructions);
-            if (code.Count == 0)
-                return code;
+            ParameterInfo[] ps = m.GetParameters();
+            var paramTypes = new Type[ps.Length + (m.IsStatic ? 0 : 1)];
+            int offset = 0;
+            if (!m.IsStatic)
+                paramTypes[offset++] = m.DeclaringType;
+            for (int i = 0; i < ps.Length; i++)
+                paramTypes[offset + i] = ps[i].ParameterType;
 
-            Type returnType = (original as MethodInfo)?.ReturnType ?? typeof(void);
-            bool hasValue = returnType != typeof(void);
-            LocalBuilder retLocal = hasValue ? il.DeclareLocal(returnType) : null;
-            Label retLabel = il.DefineLabel();
+            var dm = new DynamicMethod("setk_prof_" + id, m.ReturnType, paramTypes, typeof(Profiler).Module, true);
+            ILGenerator il = dm.GetILGenerator();
 
-            var result = new List<CodeInstruction>(code.Count + 8);
-            result.Add(new CodeInstruction(OpCodes.Ldc_I4, id));
-            result.Add(new CodeInstruction(OpCodes.Call, EnterMethod));
+            bool hasRet = m.ReturnType != typeof(void);
+            LocalBuilder retLocal = hasRet ? il.DeclareLocal(m.ReturnType) : null;
 
-            // First instruction of original body opens the outer try block.
-            code[0].blocks.Insert(0, new ExceptionBlock(ExceptionBlockType.BeginExceptionBlock));
-
-            for (int i = 0; i < code.Count; i++)
-            {
-                CodeInstruction ins = code[i];
-                if (ins.opcode == OpCodes.Ret)
-                {
-                    if (hasValue)
-                    {
-                        var store = new CodeInstruction(OpCodes.Stloc, retLocal);
-                        store.labels.AddRange(ins.labels);
-                        store.blocks.AddRange(ins.blocks);
-                        result.Add(store);
-                        result.Add(new CodeInstruction(OpCodes.Leave, retLabel));
-                    }
-                    else
-                    {
-                        var leave = new CodeInstruction(OpCodes.Leave, retLabel);
-                        leave.labels.AddRange(ins.labels);
-                        leave.blocks.AddRange(ins.blocks);
-                        result.Add(leave);
-                    }
-                }
-                else
-                    result.Add(ins);
-            }
-
-            var callLeave = new CodeInstruction(OpCodes.Call, LeaveMethod);
-            callLeave.blocks.Add(new ExceptionBlock(ExceptionBlockType.BeginFinallyBlock));
-            callLeave.blocks.Add(new ExceptionBlock(ExceptionBlockType.EndExceptionBlock));
-            result.Add(callLeave);
-
-            if (hasValue)
-            {
-                var load = new CodeInstruction(OpCodes.Ldloc, retLocal);
-                load.labels.Add(retLabel);
-                result.Add(load);
-                result.Add(new CodeInstruction(OpCodes.Ret));
-            }
-            else
-            {
-                var ret = new CodeInstruction(OpCodes.Ret);
-                ret.labels.Add(retLabel);
-                result.Add(ret);
-            }
-            return result;
+            il.Emit(OpCodes.Ldc_I4, id);
+            il.Emit(OpCodes.Call, EnterMethod);
+            il.BeginExceptionBlock();
+            for (int i = 0; i < paramTypes.Length; i++)
+                il.Emit(OpCodes.Ldarg, i);
+            il.Emit(OpCodes.Ldsfld, TrampolinesField);
+            il.Emit(OpCodes.Ldc_I4, id);
+            il.Emit(OpCodes.Ldelem_I);
+            il.EmitCalli(OpCodes.Calli, CallingConventions.Standard, m.ReturnType, paramTypes, null);
+            if (hasRet)
+                il.Emit(OpCodes.Stloc, retLocal);
+            il.BeginFinallyBlock();
+            il.Emit(OpCodes.Call, LeaveMethod);
+            il.EndExceptionBlock();
+            if (hasRet)
+                il.Emit(OpCodes.Ldloc, retLocal);
+            il.Emit(OpCodes.Ret);
+            return dm;
         }
 
         static void Begin()
@@ -254,15 +379,17 @@ namespace SETestKit.Testing
         static void Stop(int ticks, Dictionary<string, string> reply)
         {
             active = false;
-            if (harmony != null)
+            for (int i = activeDetours.Count - 1; i >= 0; i--)
             {
-                try { harmony.UnpatchAll(HarmonyId); }
+                try { activeDetours[i].Dispose(); }
                 catch (Exception) { }
-                harmony = null;
             }
+            activeDetours.Clear();
+            keepAlive.Clear();
 
-            long totalWork = 0, totalCpuNs = 0, totalAlloc = 0;
-            var merged = new MethodStat[methodNames.Length];
+            long totalWork = 0, totalCpuNs = 0, totalAlloc = 0, topCalls = 0, nestedCalls = 0;
+            int modCount = methodNames.Length;
+            var merged = new MethodStat[modCount];
             bool anyPerf = false;
 
             foreach (ThreadState s in allThreads)
@@ -272,51 +399,56 @@ namespace SETestKit.Testing
                 totalWork += s.TotalWork;
                 totalCpuNs += s.TotalCpuNs;
                 totalAlloc += s.TotalAlloc;
-                int count = Math.Min(merged.Length, s.Stats.Length);
+                topCalls += s.TopCalls;
+                nestedCalls += s.NestedCalls;
+                int count = Math.Min(modCount, s.Stats.Length);
                 for (int i = 0; i < count; i++)
                 {
                     merged[i].Calls += s.Stats[i].Calls;
                     merged[i].SelfWatch += s.Stats[i].SelfWatch;
                     merged[i].SelfAlloc += s.Stats[i].SelfAlloc;
+                    merged[i].ChildCalls += s.Stats[i].ChildCalls;
                 }
             }
 
+            // Subtract calibrated profiler overhead (Enter + Leave + trampoline).
+            double netWork = Math.Max(0, totalWork - topCalls * topWorkOverhead - nestedCalls * nestedWorkOverhead);
+            double netCpuNs = Math.Max(0, totalCpuNs - topCalls * topCpuOverhead - nestedCalls * nestedCpuOverhead);
+
             string workUnit = anyPerf ? "insn" : OperatingSystem.IsWindows() ? "cycles" : "ns";
-            double usPerTick = totalCpuNs / 1000.0 / ticks;
-            double workPerTick = totalWork / (double)ticks;
+            double usPerTick = netCpuNs / 1000.0 / ticks;
+            double workPerTick = netWork / ticks;
             double bytesPerTick = totalAlloc / (double)ticks;
 
             // Aggregate by display name (e.g. multiple lambdas in the same method)
-            var byName = new Dictionary<string, MethodStat>(StringComparer.Ordinal);
-            long sumSelfWatch = 0;
-            for (int i = 0; i < merged.Length; i++)
+            var byName = new Dictionary<string, (long calls, double selfWatch, long selfAlloc)>(StringComparer.Ordinal);
+            double sumSelfWatch = 0;
+            for (int i = 0; i < modCount; i++)
             {
                 if (merged[i].Calls == 0)
                     continue;
-                sumSelfWatch += merged[i].SelfWatch;
+                double netSelf = Math.Max(0, merged[i].SelfWatch - merged[i].ChildCalls * nestedWatchOverhead);
+                sumSelfWatch += netSelf;
                 string name = methodNames[i];
-                MethodStat cur;
+                (long calls, double selfWatch, long selfAlloc) cur;
                 byName.TryGetValue(name, out cur);
-                cur.Calls += merged[i].Calls;
-                cur.SelfWatch += merged[i].SelfWatch;
-                cur.SelfAlloc += merged[i].SelfAlloc;
-                byName[name] = cur;
+                byName[name] = (cur.calls + merged[i].Calls, cur.selfWatch + netSelf, cur.selfAlloc + merged[i].SelfAlloc);
             }
 
             var ranked = byName
-                .OrderByDescending(kv => sumSelfWatch > 0 ? kv.Value.SelfWatch : kv.Value.SelfAlloc)
-                .ThenByDescending(kv => kv.Value.SelfAlloc)
+                .OrderByDescending(kv => sumSelfWatch > 0 ? kv.Value.selfWatch : kv.Value.selfAlloc)
+                .ThenByDescending(kv => kv.Value.selfAlloc)
                 .ThenBy(kv => kv.Key, StringComparer.Ordinal)
                 .Take(TopCount)
                 .ToList();
 
             var topParts = new List<string>(ranked.Count);
-            foreach (KeyValuePair<string, MethodStat> kv in ranked)
+            foreach (var kv in ranked)
             {
-                double share = sumSelfWatch > 0 ? kv.Value.SelfWatch / (double)sumSelfWatch : 0;
+                double share = sumSelfWatch > 0 ? kv.Value.selfWatch / sumSelfWatch : 0;
                 double mWork = workPerTick * share;
                 double mUs = usPerTick * share;
-                double mBytes = kv.Value.SelfAlloc / (double)ticks;
+                double mBytes = kv.Value.selfAlloc / (double)ticks;
                 string detail = Compact(mWork) + " " + workUnit + ", " + FormatTime(mUs) + (mBytes >= 1 ? ", " + FormatBytes(mBytes) : "");
                 topParts.Add(kv.Key + " " + Math.Round(share * 100).ToString(CultureInfo.InvariantCulture) + "% (" + detail + ")");
             }
@@ -332,8 +464,8 @@ namespace SETestKit.Testing
             reply["summary"] = summary;
 
             ClosePerfFds();
+            trampolines = Array.Empty<IntPtr>();
             methodNames = Array.Empty<string>();
-            methodIds = new Dictionary<MethodBase, int>();
             allThreads = new ConcurrentBag<ThreadState>();
             generation++;
         }
@@ -342,7 +474,7 @@ namespace SETestKit.Testing
         {
             if (threadState == null || threadGeneration != generation)
             {
-                threadState = new ThreadState(methodNames.Length);
+                threadState = new ThreadState(methodNames.Length + 2);
                 threadGeneration = generation;
                 allThreads.Add(threadState);
             }
@@ -363,13 +495,13 @@ namespace SETestKit.Testing
             f.MethodId = id;
             f.ChildWatch = 0;
             f.ChildAlloc = 0;
-            if (s.Depth == 1)
-            {
-                f.EntryWork = ReadWork(s.PerfFd);
-                f.EntryCpuNs = ReadCpuNs();
-            }
+            f.ChildCalls = 0;
             f.StartAlloc = GC.GetAllocatedBytesForCurrentThread();
+            if (s.Depth == 1)
+                f.EntryCpuNs = ReadCpuNs();
             f.StartWatch = Stopwatch.GetTimestamp();
+            if (s.Depth == 1)
+                f.EntryWork = ReadWork(s.PerfFd);
         }
 
         static void Leave()
@@ -386,24 +518,28 @@ namespace SETestKit.Testing
             }
             if (s.Depth <= 0)
                 return;
+            bool isTop = s.Depth == 1;
+            long endWork = isTop ? ReadWork(s.PerfFd) : 0;
             long endWatch = Stopwatch.GetTimestamp();
+            long endCpu = isTop ? ReadCpuNs() : 0;
             long endAlloc = GC.GetAllocatedBytesForCurrentThread();
             ref Frame f = ref s.Stack[--s.Depth];
             long dWatch = Math.Max(0, endWatch - f.StartWatch);
             long dAlloc = Math.Max(0, endAlloc - f.StartAlloc);
-            if (s.Depth == 0)
+            if (isTop)
             {
-                long dCpu = Math.Max(0, ReadCpuNs() - f.EntryCpuNs);
-                long dWork = Math.Max(0, ReadWork(s.PerfFd) - f.EntryWork);
-                s.TotalCpuNs += dCpu;
-                s.TotalWork += dWork;
+                s.TopCalls++;
+                s.TotalWork += Math.Max(0, endWork - f.EntryWork);
+                s.TotalCpuNs += Math.Max(0, endCpu - f.EntryCpuNs);
                 s.TotalAlloc += dAlloc;
-                s.TotalWatch += dWatch;
             }
             else
             {
-                s.Stack[s.Depth - 1].ChildWatch += dWatch;
-                s.Stack[s.Depth - 1].ChildAlloc += dAlloc;
+                s.NestedCalls++;
+                ref Frame parent = ref s.Stack[s.Depth - 1];
+                parent.ChildWatch += dWatch;
+                parent.ChildAlloc += dAlloc;
+                parent.ChildCalls++;
             }
             if (f.MethodId >= 0 && f.MethodId < s.Stats.Length)
             {
@@ -411,15 +547,32 @@ namespace SETestKit.Testing
                 ms.Calls++;
                 ms.SelfWatch += Math.Max(0, dWatch - f.ChildWatch);
                 ms.SelfAlloc += Math.Max(0, dAlloc - f.ChildAlloc);
+                ms.ChildCalls += f.ChildCalls;
             }
         }
 
-        static List<MethodInfo> FindModMethods()
+        static List<MethodInfo> FindModMethods(bool allMods)
         {
             var found = new List<MethodInfo>();
-            var scripts = MySession.Static?.ScriptManager?.Scripts;
+            MySession session = MySession.Static;
+            var scripts = session?.ScriptManager?.Scripts;
             if (scripts == null)
                 return found;
+
+            // Default: only the mod under test (the first non-bridge mod in the world).
+            string primaryMod = null;
+            if (!allMods && session.Mods != null)
+            {
+                foreach (var mod in session.Mods)
+                {
+                    if (!string.IsNullOrEmpty(mod.Name) && mod.Name.IndexOf("SETestKitBridge", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        primaryMod = mod.Name;
+                        break;
+                    }
+                }
+            }
+
             var seenAssemblies = new HashSet<Assembly>();
             foreach (KeyValuePair<MyStringId, Assembly> entry in scripts)
             {
@@ -431,35 +584,67 @@ namespace SETestKit.Testing
                 if (key.IndexOf("SETestKitBridge", StringComparison.OrdinalIgnoreCase) >= 0
                     || asmName.IndexOf("SETestKitBridge", StringComparison.OrdinalIgnoreCase) >= 0)
                     continue;
+                if (primaryMod != null)
+                {
+                    string ownerMod;
+                    if (Scripting.AssemblyMods.TryGetValue(assembly, out ownerMod))
+                    {
+                        if (!string.Equals(ownerMod, primaryMod, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                    }
+                    else if (!key.StartsWith(primaryMod + "_", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(key, primaryMod, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                }
+
                 Type[] types;
                 try { types = assembly.GetTypes(); }
                 catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
                 foreach (Type type in types)
                 {
-                    if (type.IsInterface || type.IsEnum || type.IsGenericTypeDefinition || typeof(Delegate).IsAssignableFrom(type))
-                        continue;
-                    if (IsModCommands(type))
+                    if (type.IsInterface || type.IsEnum || type.IsValueType || type.IsGenericType
+                        || typeof(Delegate).IsAssignableFrom(type) || IsModCommands(type))
                         continue;
                     bool component = typeof(MySessionComponentBase).IsAssignableFrom(type)
                         || typeof(MyGameLogicComponent).IsAssignableFrom(type)
                         || typeof(MyTextSurfaceScriptBase).IsAssignableFrom(type);
                     foreach (MethodInfo m in type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                     {
-                        if (m.IsAbstract || m.IsGenericMethodDefinition || m.IsSpecialName || IgnoredMethods.Contains(m.Name))
-                            continue;
-                        MethodBody body;
-                        try { body = m.GetMethodBody(); }
-                        catch (Exception) { continue; }
-                        if (body == null)
-                            continue;
-                        bool lifecycle = component && LifecycleMethods.Contains(m.Name);
-                        if (!lifecycle && (body.GetILAsByteArray()?.Length ?? 0) < MinHelperIlBytes)
+                        if (!CanDetourSafely(m, component))
                             continue;
                         found.Add(m);
                     }
                 }
             }
             return found;
+        }
+
+        static bool CanDetourSafely(MethodInfo m, bool component)
+        {
+            if (m.IsAbstract || m.IsGenericMethod || m.IsSpecialName || IgnoredMethods.Contains(m.Name))
+                return false;
+            if ((m.CallingConvention & CallingConventions.VarArgs) != 0)
+                return false;
+            // Instance methods returning a struct use a hidden retbuf parameter whose register order differs
+            // from static methods; leave them unpatched so they are counted with their caller.
+            Type ret = m.ReturnType;
+            if (ret.IsByRef || ret.IsByRefLike || ret.IsPointer)
+                return false;
+            if (!m.IsStatic && ret != typeof(void) && ret.IsValueType && !ret.IsPrimitive && !ret.IsEnum)
+                return false;
+            foreach (ParameterInfo p in m.GetParameters())
+            {
+                Type pt = p.ParameterType;
+                if (pt.IsByRef || pt.IsByRefLike || pt.IsPointer)
+                    return false;
+            }
+            MethodBody body;
+            try { body = m.GetMethodBody(); }
+            catch (Exception) { return false; }
+            if (body == null)
+                return false;
+            bool lifecycle = component && LifecycleMethods.Contains(m.Name);
+            return lifecycle || (body.GetILAsByteArray()?.Length ?? 0) >= MinHelperIlBytes;
         }
 
         static bool IsModCommands(Type type)
@@ -476,7 +661,6 @@ namespace SETestKit.Testing
             string name = m.Name;
             if (type == null)
                 return name;
-            // Compiler-generated closure / display class: "<Outer>b__0" inside "<>c" or "<>c__DisplayClass..."
             if (type.Name.StartsWith("<>", StringComparison.Ordinal) && type.DeclaringType != null)
             {
                 type = type.DeclaringType;

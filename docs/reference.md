@@ -95,7 +95,7 @@ Use `Cost.Check` in unit tests for fast offline regression checks on isolated lo
 Fails a unit test when mod code takes over 3% more instructions than before; a busy machine does not matter.
     Cost.Check("a tick with 100 stores", () => core.Tick());
 The first run records it in tests/costs.json: commit that. Accept a new cost with SETK_ACCEPT=1.
-In a scenario or `setk do` (engine only), `cost [ticks]` (default 100) profiles only the mod's own code and sets `world cost.us`, `cost.insn` (steady on a busy machine; cycles on Windows), `cost.bytes` and `cost.top`; nothing is patched when not measuring.
+In a scenario or `setk do` (engine only), `cost [ticks] [all]` (default 100 ticks, mod under test only; `all` includes dependency mods) profiles the mod's own code and sets `world cost.us`, `cost.insn` (steady on a busy machine; cycles on Windows), `cost.bytes` and `cost.top`; nothing is patched when not measuring.
 
 ## KnownDefect | known bug
     KnownDefect.Expect("R01", () => Assert.Equal(3, store.Count));

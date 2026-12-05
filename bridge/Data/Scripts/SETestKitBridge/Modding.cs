@@ -551,12 +551,13 @@ namespace SETestKitBridge
 				WaitFor(() => Terminal.Shown.ContainsKey(block.EntityId), 3, "the terminal of " + block.CustomName + " opening");
 			});
 
-			On("cost", "cost [ticks]", "measures the mod's own time, instructions, allocations per tick and top methods (default 100 ticks, setk sim only)", args =>
+			On("cost", "cost [ticks] [all]", "measures the mod's own time, instructions, allocations per tick and top methods (default 100 ticks; all includes dependency mods, setk sim only)", args =>
 			{
+				bool allMods = args.Flag("all");
 				int ticks = args.Count > 0 ? (int)Long(args[0]) : 100;
 				if (ticks < 1 || ticks > 60000)
 					throw new Mistake("cost takes 1 to 60000 ticks");
-				CostCall("start");
+				CostCall("start", allMods ? "all" : "");
 				costActive = true;
 				int beginAt = tick + 10, endAt = beginAt + ticks;
 				bool begun = false;
