@@ -160,6 +160,9 @@ A mod can bend space behind any custom 3D .mwm mesh using draw technique SHIELD 
     - GPU particles (both behind and in front) and overlapping distortions are not bent (SHIELD samples the pre-transparent opaque buffer m_lastFrameSrv).
     - Single refraction sample per pixel: no blur, no colour fringes, no per-frame procedural noise, no full-screen warp (code only).
     - UV scrolling is U-axis only; no V scrolling (code only).
+    - It shows only what is behind it: in front of black sky, or beyond about 500 m, players hardly notice it. Let glow (particles) carry the effect and the distortion add to it.
+    - A wide band at a large radius copies pieces of what is behind it into open space; thin bands (--band 0.85) or fast rings hide this.
+    - The entity exists only on the machine that spawns it: spawn it on every client (not on a dedicated server), like particle effects.
 
 ## live options | environment, LT_MOD, SETK_MAX_LOAD, LIVE_LOW, resources, load
 LT_MOD=workshop the published version, none no mod. LT_COLD=1 restarts on reload. LT_IDLE=30 minutes until an unused game stops. setk how live lists the rest.
