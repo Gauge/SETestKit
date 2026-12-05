@@ -4,6 +4,7 @@ using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces.Terminal;
 using SETestKitFeatures;
+using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.Entity;
 using VRage.Game.GUI.TextPanel;
@@ -20,6 +21,7 @@ namespace SETestKit
 		string memory = "none";
 		DateTime started;
 		volatile int worked;
+		MyParticleEffect activeParticle;
 
 		public override void LoadData()
 		{
@@ -32,6 +34,7 @@ namespace SETestKit
 
 		protected override void UnloadData()
 		{
+			if (activeParticle != null) { activeParticle.Stop(); activeParticle = null; }
 			MyAPIGateway.Utilities.MessageEntered -= Heard;
 			base.UnloadData();
 		}
@@ -50,6 +53,7 @@ namespace SETestKit
 		{
 			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
+			Adds<IMySession>("fixture.load", "synthetic per-tick workload scale in Fixture (0 = off)", world => Fixture.Workload, (world, text) => Fixture.Workload = int.Parse(text));
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
 			Adds<MyCubeBlock>("ownerrelation", "the game's relation from the local player to the block owner",
 				block => block.GetPlayerRelationToOwner().ToString());
@@ -125,6 +129,17 @@ namespace SETestKit
 				return null;
 			});
 			On("shout", "shout <word>", "prints it in capitals", words => words[0].ToUpper());
+			On("particle", "particle <name|stop>", "starts a particle effect at the camera or stops it", words =>
+			{
+				if (activeParticle != null) { activeParticle.Stop(); activeParticle = null; }
+				if (words[0] == "stop") return null;
+				MatrixD m = MyAPIGateway.Session.Camera.WorldMatrix;
+				Vector3D pos = m.Translation + m.Forward * 5;
+				m.Translation = pos;
+				if (!MyParticlesManager.TryCreateParticleEffect(words[0], ref m, ref pos, uint.MaxValue, out activeParticle))
+					throw new Exception("could not create particle " + words[0]);
+				return null;
+			});
 		}
 	}
 }

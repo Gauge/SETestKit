@@ -12,4 +12,9 @@ build pg LargeBlockArmorBlock
 view pg
 explode pg radius=5
 expect world particles.count>0 particles!=none within=2
+particle Smoke_Missile
+wait 0.5
+expect world particles~Smoke_Missile
+particle stop
+expect world particles!~Smoke_Missile within=1
 view player

@@ -90,10 +90,12 @@ For many cases at once, in a unit test: a server and its players, each with its 
     var player = net.Join(); player.Do(() => Core.Ask()); net.Deliver(); net.Server.Get(() => Core.Asked)
 The rules: a player's SendMessageToOthers reaches the others as if from the server (fromServer=true proves nothing). A player cannot message another player directly: SendMessageTo goes nowhere. The server's messages to itself arrive at once, with sender 0 on a dedicated server. Unreliable messages over 1024 bytes are refused. Blocks and grids are not synced: a scenario with a joined player does that.
 
-## Cost | performance, slow, speed
+## Cost | performance, slow, speed, profile, memory, allocation
+Use `Cost.Check` in unit tests for fast offline regression checks on isolated logic with `FakeGame`, and `cost` in `setk sim` to measure a mod's real per-tick CPU time, instructions, allocations and hotspots with real grids and blocks.
 Fails a unit test when mod code takes over 3% more instructions than before; a busy machine does not matter.
     Cost.Check("a tick with 100 stores", () => core.Tick());
 The first run records it in tests/costs.json: commit that. Accept a new cost with SETK_ACCEPT=1.
+In a scenario or `setk do` (engine only), `cost [ticks] [all]` (default 100 ticks, mod under test only; `all` includes dependency mods) profiles the mod's own code and sets `world cost.us`, `cost.insn` (steady on a busy machine; cycles on Windows), `cost.bytes` and `cost.top`; nothing is patched when not measuring.
 
 ## KnownDefect | known bug
     KnownDefect.Expect("R01", () => Assert.Equal(3, store.Count));

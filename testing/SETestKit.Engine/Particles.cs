@@ -24,7 +24,9 @@ namespace SETestKit.Testing
                 int age;
                 Age.TryGetValue(effect.Id, out age);
                 Age[effect.Id] = age + 1;
-                if (effect.Autodelete && (effect.IsStopped || !effect.Loop && effect.DurationMax > 0 && age > effect.DurationMax * 60))
+                float duration = effect.Data != null && effect.Data.DurationMin > effect.DurationMax
+                    ? effect.Data.DurationMin : effect.DurationMax;
+                if (effect.Autodelete && (effect.IsStopped || !effect.Loop && duration > 0f && age > duration * 60))
                     Over.Add(effect.Id);
             }
             Over.ForEach(Remove);

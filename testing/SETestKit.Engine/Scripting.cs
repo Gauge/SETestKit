@@ -37,6 +37,7 @@ namespace SETestKit.Testing
         const int CacheFormatVersion = 2;
 
         static readonly ConcurrentDictionary<string, (byte[] code, byte[] symbols)> MemoryCache = new ConcurrentDictionary<string, (byte[] code, byte[] symbols)>(StringComparer.Ordinal);
+        internal static readonly Dictionary<Assembly, string> AssemblyMods = new Dictionary<Assembly, string>();
         static string binaryStamp;
 
         IVRageScripting real;
@@ -288,6 +289,7 @@ namespace SETestKit.Testing
         /// <summary>What MyScriptManager.LoadScripts does for each mod; that one only understands Windows paths.</summary>
         internal static void LoadMods(MySession session)
         {
+            AssemblyMods.Clear();
             var manager = session.ScriptManager;
             foreach (MyObjectBuilder_Checkpoint.ModItem mod in session.Mods)
             {
@@ -299,8 +301,16 @@ namespace SETestKit.Testing
                 var assemblies = Directory.GetFiles(scripts, "*.cs").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(f => (place: f, files: new[] { f }))
                     .Concat(Directory.GetDirectories(scripts).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(f => (place: f, files: Directory.GetFiles(f, "*.cs", SearchOption.AllDirectories))));
                 foreach (var (place, files) in assemblies)
-                    if (files.Length > 0)
-                        manager.Compile(files, Path.Combine(MyFileSystem.ModsPath, MyScriptManager.GetAssemblyName(context, Path.GetFileName(place))), false, context);
+                {
+                    if (files.Length == 0)
+                        continue;
+                    int before = manager.Scripts.Count;
+                    manager.Compile(files, Path.Combine(MyFileSystem.ModsPath, MyScriptManager.GetAssemblyName(context, Path.GetFileName(place))), false, context);
+                    if (manager.Scripts.Count > before)
+                        foreach (Assembly loaded in manager.Scripts.Values)
+                            if (!AssemblyMods.ContainsKey(loaded))
+                                AssemblyMods[loaded] = mod.Name;
+                }
             }
             foreach (Assembly assembly in manager.Scripts.Values)
             {

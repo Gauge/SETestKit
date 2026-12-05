@@ -54,6 +54,7 @@ namespace SETestKitBridge
 			{
 				pilotTick = null;
 				StopPlayedEffects();
+				ClearCost();
 				StopWatching();
 				watched.Clear();
 				eventRecording.Clear();

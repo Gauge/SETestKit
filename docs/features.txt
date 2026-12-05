@@ -138,9 +138,10 @@ model, make a model, modelling, Blender, SEUT, mwm, LOD, collision | | setk lint
 subparts, animation, rotation, model, emissive | modding/subparts modding/perceived | Emissive colours: setk sim, expect <block> glow:Emissive=0,255,0; in the game looks. Subpart matrices reset when the model changes.
 billboards, draw, lines, transparent geometry | modding/shown basics/screen | setk sim counts what was drawn, by material, when it is in front of the camera (view <target>). How it looks: looks.
 clock, DateTime, cooldown, timer, thread, Parallel, background work | modding/time | setk sim runs faster than real time: DateTime.Now and UtcNow keep up, Stopwatch does not. A tick waits for background work started in it, up to 2 s.
+cost, profile, profiling, performance, memory, allocation, hotspot | modding/cost | setk sim only: cost [ticks] measures the mod's own time, instructions, allocations per tick and top methods. Use cost in a running world with real grids and blocks; use Cost.Check in unit tests for fast offline regressions on isolated logic.
 keyboard, mouse, input handling | basics/keys basics/screen | key, click and type reach the game as real input.
 sound | modding/perceived | setk sim only. What the player is near enough to hear, for as long as the file lasts. Missing files and 3D sounds in stereo: world def.errors.
-particles, play, effect film, reloaddefs | modding/particles | Not created when the camera is further away than DistanceMax. Play one with play <effect> <place>; film it in the real game with setk effect film <effect> (sheet, APNG animation, size, brightness, flicker/jump).
+particles, play, effect film, reloaddefs | modding/particles | Not created when the camera is further away than DistanceMax. Play one with play <effect> <place>; film it in the real game with setk effect film <effect> (sheet, APNG animation, size, brightness, flicker/jump). setk lint finds silent mistakes in ParticleEffect .sbc definitions.
 localisation, translation | modding/localisation | MyTexts.GetString returns a missing key itself.
 sandbox variables | basics/settings | Shared by all mods, saved with the world.
 LCD app, text surface script | modding/screens modding/perceived | Runs only while the LCD is near the camera: view <lcd>. setk sim: expect <lcd> screen.drawn~text.
