@@ -189,6 +189,7 @@ namespace SETestKitBridge
 			Terminal.Shown.Clear();
 			Terminal.ShownActions.Clear();
 			settingsWere.Clear();
+			ClearCost();
 			AddBasics();
 			AddGrids();
 			AddIndustry();
@@ -298,6 +299,7 @@ namespace SETestKitBridge
 			Result("err", message + (pending.Count > 0 ? " (" + pending.Count + " later commands not run)" : ""));
 			pending.Clear();
 			waiting = null;
+			CancelCost();
 			pilotTick = null;
 			resumeAt = 0;
 		}

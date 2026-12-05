@@ -50,6 +50,7 @@ namespace SETestKit
 		{
 			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
+			Adds<IMySession>("fixture.load", "synthetic per-tick workload scale in Fixture (0 = off)", world => Fixture.Workload, (world, text) => Fixture.Workload = int.Parse(text));
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
 			Adds<MyCubeBlock>("ownerrelation", "the game's relation from the local player to the block owner",
 				block => block.GetPlayerRelationToOwner().ToString());
