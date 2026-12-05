@@ -24,7 +24,8 @@ LT_IDLE (30)         minutes without a command after which a game left up is sto
 LT_SETTLE (10)       seconds a world without the bridge gets to settle
 LIVE_CONTINUE_Y (5139)   the height of the menu's Continue button, in ten-thousandths of the screen
 LT_PROFILE, LT_SOURCE, LT_SAVES, LT_OFFLINE_ID   the save profile and source world
-LIVE_*               the top of game_linux.py and game_windows.py
+LT_NO_PLANET=1       build a space world without adding Earth (used by setk effect film)
+LIVE_*               the top of game_linux.py and game_windows.py; LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_GFX for filming
 """
 import hashlib
 import os
@@ -255,7 +256,7 @@ class Live:
         sector = read_text(self.sector())
         if 'MyObjectBuilder_Character"' not in sector:
             raise Fail('nobody stands in %s: save it with the player out of any seat' % self.source)
-        if 'MyObjectBuilder_Planet"' not in sector:
+        if 'MyObjectBuilder_Planet"' not in sector and env('LT_NO_PLANET', '0') != '1':
             self.add_planet()
         cached = self.binary_sector()
         if cached.is_file():

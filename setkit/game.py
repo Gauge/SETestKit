@@ -46,6 +46,8 @@ class Game:
         launch does when Pulsar is installed; the default starts the game bare, for a quicker boot."""
         exe = str(self.bin64 / 'SpaceEngineers.exe')
         full = ['-skipintro'] + ([] if self.low else ['-useallavailablecores'])
+        if env('LIVE_VIDEO_RECORD', '0') == '1':
+            full.append('-video_record')
         if env('LIVE_PULSAR', '0') != '0' and (self.bin64.parent / 'Pulsar' / 'Legacy.exe').is_file():
             return [os.path.join('..', 'Pulsar', 'Legacy.exe'), exe] + full
         return [exe] + full
@@ -74,10 +76,16 @@ class Game:
         self.require_lasting_state()
         if self.played():
             raise Fail('the game is running outside this harness; close it first')
-        if self.low:
+        sync = env('LIVE_SYNC_RENDERING', '0') == '1'
+        gfx = env('LIVE_GFX', '')
+        if self.low or sync or gfx:
             if not self.cfg.is_file():
                 raise Fail('no %s; run the game once first' % self.cfg)
-            lowcfg.apply(str(self.cfg), str(self.cfg_backup), self.low_settings())
+            extra = dict(self.low_settings())
+            if sync:
+                extra['SyncRendering'] = 'True'
+            base = lowcfg.NORMAL if gfx == 'normal' else (lowcfg.LOW if (gfx == 'low' or self.low) else {})
+            lowcfg.apply(str(self.cfg), str(self.cfg_backup), extra, base=base, insert=sync)
         self.launch()
 
     def stop(self):

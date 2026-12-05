@@ -1,8 +1,15 @@
-# Particle effect observation, HUD objective line, and campaign state
-expect world campaign=none hud.objective=hidden
+# Particle effect observation, play, frame counter, definition reload, HUD objective line, and campaign state
+expect world campaign=none hud.objective=hidden frame>0
 build pg LargeBlockArmorBlock
 view pg
 expect world particles.count=0 particles=none
+play Warp pg+0,2,0 scale=1 vel=0,0,0
+expect world particles.count>0 particles~Warp
+clear
+expect world particles.count=0 particles=none
+reloaddefs
+build pg LargeBlockArmorBlock
+view pg
 explode pg radius=5
 expect world particles.count>0 particles!=none within=2
 view player

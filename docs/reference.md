@@ -102,6 +102,10 @@ The correct behaviour, as an assertion. It passes while the bug exists and fails
 ## looks | screenshot, picture, compare, visual, HUD, rendering
 looks <name> [part] compares the screen with tests/live/scenarios/looks/<name>.png. The first run saves the picture: look at it, then commit it. SETK_ACCEPT=1 accepts a new one. Compare a part, not the whole screen: the sky moves.
 
+## effect | particles, film, animation, contact sheet, play, reloaddefs
+setk effect film <effect> films a particle effect in the real game (HUD-free, exact 1/60 s frames, normal graphics, or --low) beside a known-size reference block on dark space and a sunlit bright wall. Writes a labelled contact sheet PNG, a 24-bit APNG animation for browsers, and start/peak/end, size, brightness, and flicker/jump findings. Raw frames are deleted afterwards.
+setk effect film --setup "<cmds>" --do "<cmds>" films what a mod does while setk do commands run. With --keep, edited .sbc effect files reload in-world (reloaddefs) without restarting the game or reloading the world. In scenarios, play <effect> <place> [scale=1] [vel=x,y,z] starts an effect in both the engine and the game.
+
 ## live options | environment, LT_MOD, SETK_MAX_LOAD, LIVE_LOW, resources, load
 LT_MOD=workshop the published version, none no mod. LT_COLD=1 restarts on reload. LT_IDLE=30 minutes until an unused game stops. setk how live lists the rest.
 The game runs hidden (Linux: gamescope, Windows: a small window behind yours) at the lowest settings and priority on 8 cores, so it starts on a busy machine too. LIVE_LOW=0 runs it full size, and waits up to SETK_LOAD_WAIT seconds (3600) for the load to drop under SETK_MAX_LOAD (40). Builds run at SETK_NICE (10).

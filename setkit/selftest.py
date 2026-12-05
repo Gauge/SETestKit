@@ -608,7 +608,8 @@ def main(argv):
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
                         ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
-                        ('Workspaces', 'workspace layouts, local props, and init edge cases work')):
+                        ('Workspaces', 'workspace layouts, local props, and init edge cases work'),
+                        ('EffectFilm', 'effect film analysis, APNG, contact sheets, and cfg restore work')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)
     if '--quick' not in argv:

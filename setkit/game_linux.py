@@ -79,7 +79,8 @@ class LinuxGame(Game):
         return [pid for pid, line in processes() if test(line)]
 
     def _gamescope(self):
-        return self._pids(lambda line: re.match(r'(\S*/)?gamescope --backend headless ', line))
+        return self._pids(lambda line: re.match(r'(\S*/)?gamescope --backend headless ', line)
+                          and ('SpaceEngineers.exe' in line or 'Pulsar/Legacy.exe' in line))
 
     def running(self):
         return bool(self._gamescope()) and bool(self._pids(GAME.match))

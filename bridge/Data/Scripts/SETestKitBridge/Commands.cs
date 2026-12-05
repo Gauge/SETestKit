@@ -53,6 +53,7 @@ namespace SETestKitBridge
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
 				pilotTick = null;
+				StopPlayedEffects();
 				StopWatching();
 				watched.Clear();
 				eventRecording.Clear();
@@ -450,6 +451,14 @@ namespace SETestKitBridge
 			}
 		}
 
+		void StopPlayedEffects()
+		{
+			foreach (MyParticleEffect fx in playedEffects)
+				if (fx != null && !fx.IsStopped)
+					fx.Stop(true);
+			playedEffects.Clear();
+		}
+
 		/// <summary>Points the spectator camera at something, for a screenshot.</summary>
 		void View(string name, string from, double dist)
 		{
@@ -461,21 +470,46 @@ namespace SETestKitBridge
 				MyAPIGateway.Session.SetCameraController(VRage.Game.MyCameraControllerEnum.Entity, player.Character);
 				return;
 			}
-			Target target = Find(name);
-			IMyEntity entity = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock : target.Entity;
-			if (entity == null)
-				throw new Exception("'" + name + "' cannot be viewed");
-			Vector3D center = entity.WorldAABB.Center;
-			MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(center);
-			Vector3D up = planet != null ? Vector3D.Normalize(center - planet.PositionComp.GetPosition()) : entity.WorldMatrix.Up;
+			Vector3D center, up;
+			MatrixD frame;
+			double defaultDist;
+			MatrixD marked;
+			if (marks.TryGetValue(name, out marked))
+			{
+				frame = marked;
+				center = marked.Translation;
+				MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(center);
+				up = planet != null ? Vector3D.Normalize(center - planet.PositionComp.GetPosition()) : marked.Up;
+				defaultDist = 8;
+			}
+			else
+			{
+				Target target = Find(name);
+				IMyEntity entity = target.Blocks != null && target.Blocks[0].FatBlock != null ? target.Blocks[0].FatBlock : target.Entity;
+				if (entity == null)
+					throw new Exception("'" + name + "' cannot be viewed");
+				frame = entity.WorldMatrix;
+				center = entity.WorldAABB.Center;
+				MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(center);
+				up = planet != null ? Vector3D.Normalize(center - planet.PositionComp.GetPosition()) : frame.Up;
+				defaultDist = entity.WorldAABB.HalfExtents.Length() * 2.5 + 3;
+			}
 			if (dist <= 0)
-				dist = entity.WorldAABB.HalfExtents.Length() * 2.5 + 3;
-			Vector3D side = entity.WorldMatrix.Backward + entity.WorldMatrix.Right * 0.6 + up * 0.5;
+				dist = defaultDist;
+			Vector3D side = frame.Backward + frame.Right * 0.6 + up * 0.5;
 			if (from != "")
 			{
-				Base6Directions.Direction face = ParseDirection(from);
-				side = entity.WorldMatrix.GetDirectionVector(face);
-				up = entity.WorldMatrix.GetDirectionVector(Base6Directions.GetAxis(face) == Base6Directions.Axis.UpDown ? Base6Directions.Direction.Forward : Base6Directions.Direction.Up);
+				if (from.Contains(","))
+				{
+					Vector3D v = Vector(from);
+					side = frame.Right * v.X + frame.Up * v.Y + frame.Backward * v.Z;
+				}
+				else
+				{
+					Base6Directions.Direction face = ParseDirection(from);
+					side = frame.GetDirectionVector(face);
+					up = frame.GetDirectionVector(Base6Directions.GetAxis(face) == Base6Directions.Axis.UpDown ? Base6Directions.Direction.Forward : Base6Directions.Direction.Up);
+				}
 			}
 			Vector3D eye = center + Vector3D.Normalize(side) * dist;
 			MyAPIGateway.Session.SetCameraController(VRage.Game.MyCameraControllerEnum.Spectator, null, eye);

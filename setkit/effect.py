@@ -1,0 +1,889 @@
+"""setk effect <command>: film and inspect Space Engineers particle effects in the real game.
+
+usage:
+  setk effect film <effect> [options]        film a vanilla or mod particle effect
+  setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
+
+options for film:
+  --do "<cmds>"         run setk do commands at t=0 instead of play <effect>
+  --setup "<cmds>"      setk do commands to run before filming starts (with --do)
+  --duration <sec>      clip length in game seconds (default: auto from .sbc, else 3.0)
+  --dist <m>            camera distance in metres (default: auto from .sbc)
+  --scale <n>           effect UserScale (default: 1)
+  --vel <x,y,z>         effect velocity in m/s (default: 0,0,0)
+  --block <large|small> reference block size: large (2.5m) or small (0.5m)
+  --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
+  --no-bright           skip the bright-background pass (dark space only)
+  --out <dir>           output folder (default: out/effect-film)
+  --name <label>        output filename stem (default: effect name or mod_effect)
+  --keep                keep the game running after filming for fast .sbc reload
+
+Environment: LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_GFX, LT_NO_PLANET, LIVE_WIDTH, LIVE_HEIGHT (set automatically).
+"""
+import concurrent.futures
+import math
+import os
+import re
+import shutil
+import signal
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from . import control, png
+from .common import Context, Fail, alone, kit_out, read_text, remove, write_text
+from .live import Live
+
+FOV_Y_RAD = math.radians(70.0)
+FRAME_RE = re.compile(r'^img_(\d+)\.png$')
+
+
+# --- effect definition lookup (auto duration & framing) ------------------------------------------
+
+def _iter_particle_sbcs(ctx):
+    """Yields particle .sbc files: mod's Data/ first (overrides), then the game's Content/Data/Particles."""
+    if ctx.root:
+        _, content = ctx.scripts_and_content()
+        data = content / 'Data'
+        if data.is_dir():
+            for p in sorted(data.rglob('*.sbc')):
+                yield p
+    if ctx.game_content:
+        data_dir = Path(ctx.game_content) / 'Data'
+        if data_dir.is_dir():
+            for p in sorted(data_dir.glob('*Particle*.sbc')):
+                yield p
+        pdir = data_dir / 'Particles'
+        if pdir.is_dir():
+            for p in sorted(pdir.glob('*.sbc')):
+                yield p
+
+
+def _max_float_in(elem, tag_names):
+    vals = []
+    for node in elem.iter():
+        if node.tag in tag_names:
+            for attr in ('ValueFloat', 'Value'):
+                v = node.attrib.get(attr)
+                if v:
+                    try:
+                        vals.append(abs(float(v)))
+                    except ValueError:
+                        pass
+            if node.text and node.text.strip():
+                try:
+                    vals.append(abs(float(node.text.strip())))
+                except ValueError:
+                    pass
+    return max(vals) if vals else 0.0
+
+
+def _prop_max(emitter, prop_name):
+    for prop in emitter.findall('.//Property'):
+        if prop.attrib.get('Name') == prop_name:
+            vals = []
+            for k in ('ValueFloat', 'ValueInt'):
+                if k in prop.attrib:
+                    try:
+                        vals.append(abs(float(prop.attrib[k])))
+                    except ValueError:
+                        pass
+            for sub in prop.iter():
+                if sub.tag in ('ValueFloat', 'ValueVector3', 'X', 'Y', 'Z', 'Value'):
+                    if sub.text and sub.text.strip():
+                        try:
+                            vals.append(abs(float(sub.text.strip())))
+                        except ValueError:
+                            pass
+            if vals:
+                return max(vals)
+    return 0.0
+
+
+def find_effect_info(ctx, name):
+    """Reads DurationMax, Loop, and rough spatial extent (metres) from .sbc, or None if not found."""
+    target = name.lower()
+    pat = re.compile(
+        r'<ParticleEffect\b[^>]*>.*?(?:Subtype=["\']%s["\']|<SubtypeId>\s*%s\s*</SubtypeId>).*?</ParticleEffect>'
+        % (re.escape(name), re.escape(name)),
+        re.I | re.S,
+    )
+    for sbc in _iter_particle_sbcs(ctx):
+        try:
+            text = read_text(sbc)
+        except OSError:
+            continue
+        if target not in text.lower():
+            continue
+        # Fast targeted block extraction so 27 MB Particles_B.sbc parses in milliseconds
+        idx = text.lower().find(target)
+        block = None
+        while idx != -1:
+            start = text.rfind('<ParticleEffect', 0, idx)
+            end = text.find('</ParticleEffect>', idx)
+            if start != -1 and end != -1:
+                cand = text[start:end + len('</ParticleEffect>')]
+                if pat.search(cand):
+                    block = cand
+                    break
+            idx = text.lower().find(target, idx + len(target))
+        if not block:
+            continue
+        try:
+            # Strip xsi:type so standalone fragment parses without namespace declaration
+            eff = ET.fromstring(re.sub(r'\s+xsi:\w+="[^"]*"', '', block))
+        except ET.ParseError:
+            continue
+        id_el = eff.find('Id')
+        sub = (id_el.attrib.get('Subtype') if id_el is not None else None) or eff.findtext('Id/SubtypeId') or name
+        dur = float(eff.findtext('DurationMax') or 0.0)
+        length = float(eff.findtext('Length') or 0.0)
+        loop = (eff.findtext('Loop') or 'false').strip().lower() == 'true'
+        extent = 0.0
+        for gen in eff.findall('.//ParticleGeneration'):
+            r = _prop_max(gen, 'Radius')
+            vel = _prop_max(gen, 'Velocity')
+            life = _prop_max(gen, 'Life') or 1.0
+            off = _prop_max(gen, 'Offset')
+            spawn_r = _prop_max(gen, 'SpawnRadius')
+            extent = max(extent, r * 2.0 + spawn_r + off + min(vel * min(life, 1.5), 14.0))
+        extent = max(1.0, min(extent or 3.0, 22.0))
+        return {'name': sub, 'duration_max': dur or length, 'loop': loop, 'extent': extent, 'file': str(sbc)}
+    return None
+
+
+# --- Live wrapper (works with or without a mod setk.ini) -----------------------------------------
+
+class _BareLive(Live):
+    """Live session without a mod setk.ini, for filming vanilla game effects from anywhere."""
+
+    def __init__(self, ctx):
+        self._bare_ctx = ctx
+        super().__init__()
+
+    def context(self):
+        return self._bare_ctx
+
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+
+
+def _make_live():
+    ctx = Context()
+    if ctx.config:
+        return Live()
+    ctx = Context(root=kit_out() / 'film-workspace').need_game(mods=True)
+    ctx.root.mkdir(parents=True, exist_ok=True)
+    ctx.ini = {'mod': {'name': 'SETestKitFilm', 'folder': 'SETestKitFilm', 'load': 'none'},
+               'world': {'name': 'SETestKitFilm'}}
+    return _BareLive(ctx)
+
+
+def _wait_if_played(live):
+    """If a player is running Space Engineers outside setk, say so and wait until they close it."""
+    told = False
+    while live.game.played():
+        if not told:
+            print('setk: Space Engineers is being played; waiting for it to close...', file=sys.stderr, flush=True)
+            told = True
+        time.sleep(5)
+
+
+# --- recording & frame mapping -------------------------------------------------------------------
+
+def _recording_dir(live):
+    return live.game.roaming / 'Recording'
+
+
+def _recorded_frames(rec_dir):
+    """Sorted list of (frame_index, Path) for non-empty PNGs in Recording/."""
+    if not rec_dir.is_dir():
+        return []
+    found = []
+    for p in rec_dir.iterdir():
+        m = FRAME_RE.match(p.name)
+        if m:
+            try:
+                if p.stat().st_size > 64:
+                    found.append((int(m.group(1)), p))
+            except OSError:
+                pass
+    found.sort()
+    return found
+
+
+def _clear_recording(rec_dir):
+    """Deletes raw recorded frames so disk space is never wasted."""
+    if not rec_dir.is_dir():
+        return
+    for p in list(rec_dir.iterdir()):
+        if FRAME_RE.match(p.name):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+
+def _do(ctrl, lines):
+    """Runs setk do lines and returns (results, outputs_by_say); raises Fail on any error."""
+    results = ctrl.run(lines)
+    errors = [text for kind, _, text in results if kind in ('err', 'fail')]
+    if errors:
+        raise Fail('; '.join(errors))
+    says = [text for kind, _, text in results if kind == 'say']
+    return results, says
+
+
+def _get_frame(ctrl):
+    _, says = _do(ctrl, ['get world frame'])
+    for s in says:
+        m = re.search(r'frame=(\d+)', s)
+        if m:
+            return int(m.group(1))
+    raise Fail('bridge did not return world frame')
+
+
+def _wait_chunks(ctrl, seconds, chunk=2.0):
+    """Advances game time in <=2s chunks so slow -video_record PNG writes never hit bridge timeout."""
+    rem = float(seconds)
+    while rem > 0.001:
+        step = min(rem, chunk)
+        _do(ctrl, ['wait %.3f' % step])
+        rem -= step
+
+
+def _calibrate_offset(ctrl, rec_dir):
+    """Returns (gameplay_frame, png_offset) where png_index == gameplay_frame + png_offset."""
+    gf = _get_frame(ctrl)
+    frames = _recorded_frames(rec_dir)
+    if not frames:
+        time.sleep(0.3)
+        frames = _recorded_frames(rec_dir)
+    if not frames:
+        raise Fail('no recorded frames in %s (did -video_record + SyncRendering start?)' % rec_dir)
+    return gf, frames[-1][0] - gf
+
+
+# --- pure-Python frame analysis & rendering ------------------------------------------------------
+
+def _decode_one(item):
+    idx, path_str = item
+    w, h, rgb = png.load(path_str)
+    return idx, w, h, rgb
+
+
+def _decode_frames(frame_paths, max_workers=4):
+    """Decodes [(frame_idx, Path), ...] in parallel -> {frame_idx: (w, h, rgb)}."""
+    if not frame_paths:
+        return {}
+    items = [(idx, str(p)) for idx, p in frame_paths]
+    if len(items) <= 2:
+        return {idx: (w, h, rgb) for idx, w, h, rgb in map(_decode_one, items)}
+    workers = min(max_workers, len(items), max(1, (os.cpu_count() or 2) // 2))
+    out = {}
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+        for idx, w, h, rgb in pool.map(_decode_one, items):
+            out[idx] = (w, h, rgb)
+    return out
+
+
+def _analyze_frame(w, h, rgb, base_rgb, diff_thresh=16, step=2):
+    """Compares one frame to baseline (sampled at stride `step` for speed)."""
+    stride = w * 3
+    active = 0
+    energy = 0
+    sum_x = 0
+    sum_y = 0
+    xs = []
+    ys = []
+    max_luma = 0
+    peak_rgb = (0, 0, 0)
+    luma_hist = [0] * 256
+
+    for y in range(0, h, step):
+        row_off = y * stride
+        for x in range(0, w, step):
+            o = row_off + x * 3
+            r, g, b = rgb[o], rgb[o + 1], rgb[o + 2]
+            dr = abs(r - base_rgb[o])
+            dg = abs(g - base_rgb[o + 1])
+            db = abs(b - base_rgb[o + 2])
+            d = dr if dr >= dg and dr >= db else (dg if dg >= db else db)
+            if d > diff_thresh:
+                active += 1
+                energy += d
+                sum_x += x * d
+                sum_y += y * d
+                xs.append(x)
+                ys.append(y)
+                luma = (54 * r + 183 * g + 19 * b) >> 8
+                luma_hist[luma] += 1
+                if luma > max_luma:
+                    max_luma = luma
+                    peak_rgb = (r, g, b)
+
+    bbox = None
+    if xs:
+        xs.sort()
+        ys.sort()
+        lo = int(len(xs) * 0.01)
+        hi = max(lo, int(len(xs) * 0.99) - 1)
+        bbox = (xs[lo], ys[lo], xs[hi], ys[hi])
+
+    # 99th-percentile luma to ignore single-pixel specular noise while capturing HDR core brightness
+    p99_luma = 0
+    if active:
+        target = max(1, int(active * 0.99))
+        acc = 0
+        for lv in range(256):
+            acc += luma_hist[lv]
+            if acc >= target:
+                p99_luma = lv
+                break
+
+    scale_area = step * step
+    return {
+        'active_px': active * scale_area,
+        'energy': energy * scale_area,
+        'p99_luma': p99_luma,
+        'max_luma': max_luma,
+        'peak_rgb': peak_rgb,
+        'bbox': bbox,
+        'centroid': (sum_x / energy, sum_y / energy) if energy > 0 else None,
+    }
+
+
+def analyze_sequence(frames_dict, ordered_rel, base_rgb, width, height, dist_m, fps=60.0):
+    """Analyzes a filmed sequence and returns metrics, flicker/jump findings, and key moments."""
+    # Minimum active pixels to count as visible (scaled to resolution)
+    vis_thresh = max(16, (width * height) // 25000)
+    series = []
+    for rel_f in ordered_rel:
+        _, _, rgb = frames_dict[rel_f]
+        m = _analyze_frame(width, height, rgb, base_rgb)
+        m['rel_frame'] = rel_f
+        m['t'] = rel_f / fps
+        series.append(m)
+
+    active_pts = [s for s in series if s['active_px'] >= vis_thresh]
+    if not active_pts:
+        return {
+            'visible': False,
+            'series': series,
+            't_start': None, 't_peak': None, 't_end': None,
+            'looping': False, 'width_m': 0.0, 'height_m': 0.0,
+            'bright_pct': 0.0, 'peak_rgb': (0, 0, 0),
+            'issues': ['effect was not visible in any recorded frame'],
+            'union_bbox': None,
+            'start_idx': 0, 'peak_idx': len(series) // 2 if series else 0, 'end_idx': max(0, len(series) - 1),
+        }
+
+    t_start = active_pts[0]['t']
+    start_idx = series.index(active_pts[0])
+    peak_pt = max(active_pts, key=lambda s: s['energy'])
+    peak_idx = series.index(peak_pt)
+    t_peak = peak_pt['t']
+    last_active = active_pts[-1]
+    end_idx = series.index(last_active)
+    t_end = last_active['t']
+    looping = (end_idx >= len(series) - 2) and (last_active['energy'] >= peak_pt['energy'] * 0.15)
+
+    # Spatial extent in metres (calibrated from camera vertical FOV 70 deg at distance dist_m)
+    # Use bounding boxes of frames with meaningful energy (>=15% of peak) so stray background shifts
+    # or single-pixel sparkles don't inflate the crop or reported size.
+    m_per_px = (2.0 * dist_m * math.tan(FOV_Y_RAD / 2.0)) / float(height)
+    sig_pts = [s for s in active_pts if s['bbox'] and s['energy'] >= peak_pt['energy'] * 0.10] or active_pts
+    ux0 = min(s['bbox'][0] for s in sig_pts if s['bbox'])
+    uy0 = min(s['bbox'][1] for s in sig_pts if s['bbox'])
+    ux1 = max(s['bbox'][2] for s in sig_pts if s['bbox'])
+    uy1 = max(s['bbox'][3] for s in sig_pts if s['bbox'])
+    width_m = max(0.0, (ux1 - ux0) * m_per_px)
+    height_m = max(0.0, (uy1 - uy0) * m_per_px)
+
+    bright_luma = max(s['p99_luma'] for s in active_pts)
+    bright_pct = round(100.0 * bright_luma / 255.0, 1)
+    brightest = max(active_pts, key=lambda s: s['max_luma'])
+
+    # Flicker, jump, and pop-out detection
+    issues = []
+    peak_energy = max(1, peak_pt['energy'])
+    span_px = max(20.0, math.hypot(ux1 - ux0, uy1 - uy0))
+
+    # 1. Sudden energy dropout/rebound (flicker)
+    flicker_times = []
+    osc_count = 0
+    prev_sign = 0
+    for i in range(start_idx + 1, end_idx):
+        e_prev = series[i - 1]['energy']
+        e_cur = series[i]['energy']
+        e_next = series[i + 1]['energy']
+        if e_prev > peak_energy * 0.15 and e_next > peak_energy * 0.15:
+            if e_cur < min(e_prev, e_next) * 0.55:
+                flicker_times.append(series[i]['t'])
+        delta = e_cur - e_prev
+        if abs(delta) > peak_energy * 0.22:
+            sign = 1 if delta > 0 else -1
+            if prev_sign and sign != prev_sign:
+                osc_count += 1
+            prev_sign = sign
+    if flicker_times:
+        issues.append('flicker/dropout at %s' % ', '.join('%.2fs' % t for t in flicker_times[:4]))
+    elif osc_count >= 3:
+        issues.append('brightness flicker (%d rapid swings)' % osc_count)
+
+    # 2. Centroid jump
+    jump_times = []
+    for i in range(start_idx + 2, end_idx + 1):
+        c0 = series[i - 1]['centroid']
+        c1 = series[i]['centroid']
+        if c0 and c1 and series[i]['energy'] > peak_energy * 0.12 and series[i - 1]['energy'] > peak_energy * 0.12:
+            shift = math.hypot(c1[0] - c0[0], c1[1] - c0[1])
+            if shift > max(width * 0.025, span_px * 0.18):
+                jump_times.append(series[i]['t'])
+    if jump_times:
+        issues.append('position jump at %s' % ', '.join('%.2fs' % t for t in jump_times[:4]))
+
+    # 3. Abrupt pop-out at end (instead of smooth fade)
+    if not looping and end_idx < len(series) - 1:
+        if series[end_idx]['energy'] > peak_energy * 0.28 and series[end_idx + 1]['active_px'] < vis_thresh:
+            issues.append('abrupt pop-out at %.2fs' % series[end_idx]['t'])
+
+    return {
+        'visible': True,
+        'series': series,
+        't_start': t_start,
+        't_peak': t_peak,
+        't_end': t_end,
+        'looping': looping,
+        'width_m': width_m,
+        'height_m': height_m,
+        'bright_pct': bright_pct,
+        'peak_rgb': brightest['peak_rgb'],
+        'issues': issues,
+        'union_bbox': (ux0, uy0, ux1, uy1),
+        'start_idx': start_idx,
+        'peak_idx': peak_idx,
+        'end_idx': end_idx,
+    }
+
+
+def pick_moments(stats, count=8):
+    """Picks `count` distinct indices into stats['series'], guaranteeing start, peak, and end."""
+    series = stats['series']
+    n = len(series)
+    if n <= count:
+        return list(range(n))
+    s_i, p_i, e_i = stats['start_idx'], stats['peak_idx'], stats['end_idx']
+    if not stats['looping'] and e_i + 1 < n:
+        end_show = e_i  # last visible moment (or right at end)
+    else:
+        end_show = n - 1
+    chosen = {s_i, p_i, end_show}
+    # Fill evenly between s_i..p_i and p_i..end_show
+    left_slots = max(1, (count - len(chosen)) // 2)
+    right_slots = count - len(chosen) - left_slots
+    for k in range(1, left_slots + 1):
+        chosen.add(int(round(s_i + (p_i - s_i) * k / (left_slots + 1))))
+    for k in range(1, right_slots + 1):
+        chosen.add(int(round(p_i + (end_show - p_i) * k / (right_slots + 1))))
+    # Fill any remaining slots across full active range
+    lo, hi = min(s_i, 0), max(end_show, n - 1)
+    step = max(1, (hi - lo) // (count + 1))
+    cand = lo
+    while len(chosen) < count and cand <= hi:
+        chosen.add(cand)
+        cand += step
+    for cand in range(n):
+        if len(chosen) >= count:
+            break
+        chosen.add(cand)
+    return sorted(chosen)[:count]
+
+
+def _compute_crop(width, height, union_bbox, include_center=True):
+    """Computes a 16:9 crop box around the effect + reference block so the effect fills the frame well."""
+    if not union_bbox:
+        return 0, 0, width, height
+    x0, y0, x1, y1 = union_bbox
+    if include_center:
+        # Keep the center region where the reference block sits beside the effect
+        cx, cy = width // 2, height // 2
+        x0 = min(x0, int(cx - width * 0.16))
+        x1 = max(x1, int(cx + width * 0.16))
+        y0 = min(y0, int(cy - height * 0.16))
+        y1 = max(y1, int(cy + height * 0.16))
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    # Add 22% padding
+    pad_x, pad_y = int(bw * 0.22) + 16, int(bh * 0.22) + 16
+    x0 -= pad_x
+    x1 += pad_x
+    y0 -= pad_y
+    y1 += pad_y
+    cw = max(x1 - x0, width // 3)
+    ch = max(y1 - y0, height // 3)
+    # Enforce 16:9 aspect ratio
+    aspect = width / float(height)
+    if cw / float(ch) < aspect:
+        cw = int(round(ch * aspect))
+    else:
+        ch = int(round(cw / aspect))
+    if cw >= width or ch >= height:
+        return 0, 0, width, height
+    mid_x, mid_y = (x0 + x1) // 2, (y0 + y1) // 2
+    cx0 = max(0, min(width - cw, mid_x - cw // 2))
+    cy0 = max(0, min(height - ch, mid_y - ch // 2))
+    return cx0, cy0, cw, ch
+
+
+def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=400, panel_h=225):
+    """Renders a labelled contact sheet PNG (dark rows + optional bright row) using stdlib only."""
+    cols = 4
+    dark_rows = (len(dark_panels) + cols - 1) // cols
+    bright_rows = (len(bright_panels) + cols - 1) // cols if bright_panels else 0
+    header_h = 54
+    sep_h = 26 if bright_rows else 0
+    gap = 4
+    cw = cols * panel_w + (cols + 1) * gap
+    ch = header_h + dark_rows * (panel_h + gap) + sep_h + bright_rows * (panel_h + gap) + gap
+
+    canvas = bytearray(cw * ch * 3)
+    png.fill_rect(canvas, cw, ch, 0, 0, cw, ch, (18, 20, 24))
+    png.fill_rect(canvas, cw, ch, 0, 0, cw, header_h, (26, 30, 38))
+    png.draw_text(canvas, cw, ch, 12, 8, title[:120], (245, 248, 255), scale=2)
+    png.draw_text(canvas, cw, ch, 12, 32, meta_line[:250], (175, 210, 245), scale=1)
+
+    def _place_row(panels, y_start, bg_tag):
+        for idx, (label, tag, rgb, w, h) in enumerate(panels):
+            r, c = divmod(idx, cols)
+            px = gap + c * (panel_w + gap)
+            py = y_start + r * (panel_h + gap)
+            _, _, scaled = png.resize(w, h, rgb, panel_w, panel_h)
+            png.paste(canvas, cw, ch, scaled, panel_w, panel_h, px, py)
+            # Label pill at top-left of panel
+            pill_w = min(panel_w, max(120, len(label) * 7 + 16))
+            png.fill_rect(canvas, cw, ch, px, py, pill_w, 18, (10, 12, 16))
+            png.draw_text(canvas, cw, ch, px + 6, py + 5, label, (235, 240, 245), scale=1)
+            if tag:
+                tw = len(tag) * 7 + 12
+                tcol = (255, 210, 80) if tag == 'PEAK' else (120, 230, 150) if tag == 'START' else (230, 150, 120)
+                png.fill_rect(canvas, cw, ch, px + panel_w - tw, py, tw, 18, (15, 18, 24))
+                png.draw_text(canvas, cw, ch, px + panel_w - tw + 6, py + 5, tag, tcol, scale=1)
+
+    _place_row(dark_panels, header_h + gap, 'DARK')
+    if bright_rows:
+        y_sep = header_h + gap + dark_rows * (panel_h + gap)
+        png.fill_rect(canvas, cw, ch, 0, y_sep, cw, sep_h, (34, 38, 46))
+        png.draw_text(canvas, cw, ch, 12, y_sep + 8, 'BRIGHT BACKGROUND (SUNLIT ARMOR WALL)', (240, 240, 220), scale=1)
+        _place_row(bright_panels, y_sep + sep_h + gap, 'BRIGHT')
+
+    png.save(str(path), cw, ch, bytes(canvas))
+
+
+def format_summary(name, gfx, block_label, stats):
+    if not stats['visible']:
+        return '%s (%s, %s): not visible' % (name, gfx, block_label)
+    end_str = 'looping(>=%.2fs)' % stats['t_end'] if stats['looping'] else '%.2fs' % stats['t_end']
+    issue_str = '; '.join(stats['issues']) if stats['issues'] else 'no flicker/jump'
+    return '%s (%s, %s): start=%.2fs peak=%.2fs end=%s size=%.1fx%.1fm bright=%.0f%% %s' % (
+        name, gfx, block_label, stats['t_start'], stats['t_peak'], end_str,
+        stats['width_m'], stats['height_m'], stats['bright_pct'], issue_str)
+
+
+# --- filming workflow ----------------------------------------------------------------------------
+
+def _parse_film_args(argv):
+    opts = {
+        'effect': None, 'do': None, 'setup': None, 'duration': None, 'dist': None,
+        'scale': 1.0, 'vel': None, 'block': None, 'low': False, 'no_bright': False,
+        'out': None, 'name': None, 'keep': False,
+    }
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ('--low', '--no-bright', '--keep'):
+            opts[a[2:].replace('-', '_')] = True
+            i += 1
+        elif a in ('--do', '--setup', '--duration', '--dist', '--scale', '--vel', '--block', '--out', '--name'):
+            if i + 1 >= len(argv):
+                raise Fail('missing value for %s' % a)
+            key, val = a[2:], argv[i + 1]
+            if key in ('duration', 'dist', 'scale'):
+                try:
+                    val = float(val)
+                except ValueError:
+                    raise Fail('%s must be a number: %s' % (a, val))
+            opts[key] = val
+            i += 2
+        elif a.startswith('-'):
+            raise Fail('unknown option %s (see setk effect help)' % a)
+        elif opts['effect'] is None:
+            opts['effect'] = a
+            i += 1
+        else:
+            raise Fail('unexpected argument %s' % a)
+    if not opts['effect'] and not opts['do']:
+        raise Fail('usage: setk effect film <effect> [options]  or  setk effect film --do "<commands>"')
+    if opts['block'] and opts['block'] not in ('large', 'small'):
+        raise Fail('--block must be large or small')
+    return opts
+
+
+def _film_pass(ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0):
+    """Runs setup, calibrates frame offset, runs trigger_cmds, waits duration, returns (base_path, [(rel_f, Path)])."""
+    _clear_recording(rec_dir)
+    _do(ctrl, setup_cmds)
+    # Wait for eye adaptation to settle on the stage before capturing baseline
+    _wait_chunks(ctrl, 1.5)
+    f_base, offset = _calibrate_offset(ctrl, rec_dir)
+    # Run trigger and read frame in the SAME bridge batch so f_start is exact to the tick
+    _, says = _do(ctrl, list(trigger_cmds) + ['get world frame'])
+    f_start = None
+    for s in reversed(says):
+        m = re.search(r'frame=(\d+)', s)
+        if m:
+            f_start = int(m.group(1))
+            break
+    if f_start is None:
+        f_start = _get_frame(ctrl)
+    _wait_chunks(ctrl, duration)
+    f_end = _get_frame(ctrl)
+    time.sleep(0.35)  # let final PNG finish flushing
+
+    all_pngs = dict(_recorded_frames(rec_dir))
+    if not all_pngs:
+        raise Fail('no frames recorded in %s' % rec_dir)
+    base_idx = f_base + offset
+    if base_idx not in all_pngs:
+        base_idx = min(all_pngs.keys(), key=lambda k: abs(k - base_idx))
+    base_path = all_pngs[base_idx]
+
+    # Collect frames from f_start..f_end (sample every 3 frames = 20 fps for fast analysis + smooth APNG)
+    total = max(1, f_end - f_start)
+    step = 3 if total <= 300 else max(3, total // 100)
+    picked = []
+    for gf in range(f_start, f_end + 1, step):
+        idx = gf + offset
+        if idx in all_pngs:
+            picked.append((gf - f_start, all_pngs[idx]))
+    if not picked:
+        after = [(k - base_idx, p) for k, p in sorted(all_pngs.items()) if k > base_idx]
+        picked = after[::step]
+    return base_path, picked
+
+
+def film(argv):
+    opts = _parse_film_args(argv)
+    gfx = 'low' if opts['low'] else 'normal'
+    width = int(os.environ.get('LIVE_WIDTH') or '960')
+    height = int(os.environ.get('LIVE_HEIGHT') or '540')
+
+    # Set filming environment for Live / Game
+    saved_env = {k: os.environ.get(k) for k in ('LIVE_VIDEO_RECORD', 'LIVE_SYNC_RENDERING', 'LIVE_GFX', 'LT_NO_PLANET', 'LIVE_WIDTH', 'LIVE_HEIGHT')}
+    os.environ['LIVE_VIDEO_RECORD'] = '1'
+    os.environ['LIVE_SYNC_RENDERING'] = '1'
+    os.environ['LIVE_GFX'] = gfx
+    os.environ['LT_NO_PLANET'] = '1'
+    os.environ['LIVE_WIDTH'] = str(width)
+    os.environ['LIVE_HEIGHT'] = str(height)
+
+    live = _make_live()
+    info = find_effect_info(live.ctx, opts['effect']) if opts['effect'] else None
+
+    label = opts['name'] or (info['name'] if info else opts['effect'] or 'mod_effect')
+    safe_label = re.sub(r'[^A-Za-z0-9._-]+', '_', label)
+    suffix = '_low' if opts['low'] else ''
+    out_dir = Path(opts['out']) if opts['out'] else (live.ctx.root / 'out' / 'effect-film' if live.ctx.config else kit_out() / 'effect-film')
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    extent = info['extent'] if info else 3.0
+    if opts['duration'] is not None:
+        duration = opts['duration']
+    elif info and info['loop']:
+        duration = min(max(info['duration_max'] or 2.5, 2.0), 3.0)
+    elif info and info['duration_max'] > 0:
+        duration = min(max(info['duration_max'] + 0.4, 1.5), 11.5)
+    else:
+        duration = 2.5
+    if opts['dist'] is not None:
+        dist = opts['dist']
+    elif extent <= 1.5:
+        dist = max(2.2, extent * 1.6 + 1.0)
+    else:
+        dist = max(5.5, min(16.0, extent * 1.4 + 4.0))
+    block_kind = opts['block'] or ('small' if extent < 1.2 else 'large')
+    block_type = 'SmallBlockArmorBlock' if block_kind == 'small' else 'LargeBlockArmorBlock'
+    block_size = 0.5 if block_kind == 'small' else 2.5
+    block_label = '%.1fm block' % block_size
+
+    mode_sig = '%s|%s|%dx%d' % (live.world, gfx, width, height)
+    mode_file = live.game.state / 'film_mode'
+    rec_dir = _recording_dir(live)
+    started_here = False
+    clean_exit = False
+
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    def _on_term(signum, frame):
+        raise KeyboardInterrupt()
+    signal.signal(signal.SIGTERM, _on_term)
+
+    try:
+        with alone(live.busy, 'setk effect film %s' % label):
+            _wait_if_played(live)
+            try:
+                reusing = (live.game.running() and mode_file.is_file() and read_text(mode_file).strip() == mode_sig
+                           and (live.bridge_storage() / 'ready.txt').is_file())
+                if reusing:
+                    ctrl = control.Control(live)
+                    if live.outdated():
+                        live.deploy()
+                        _do(ctrl, ['reloaddefs'])
+                else:
+                    if live.game.running():
+                        live.stop()
+                    # Ensure planet-free world is freshly built if it doesn't exist or had a planet
+                    if live.world.is_dir() and 'MyObjectBuilder_Planet"' in read_text(live.sector()):
+                        remove(live.world)
+                    live.up()
+                    write_text(mode_file, mode_sig)
+                    started_here = True
+                    ctrl = control.Control(live)
+
+                # Build stage & film
+                # Empty World sun is at (+0.34, +0.71, -0.62), so placing the camera on the -Z side
+                # (from=0,0,-1) puts the sun behind the camera: the reference block and bright wall
+                # are evenly sunlit and the sun never glares into the lens.
+                if opts['effect']:
+                    gap = block_size * 0.9 + min(extent * 0.35, 2.2)
+                    play_cmd = 'play %s ref+%.2f,0,0 scale=%.3f' % (opts['effect'], gap, opts['scale'])
+                    if opts['vel']:
+                        play_cmd += ' vel=%s' % opts['vel']
+                    dark_setup = [
+                        'clear',
+                        'build ref %s at=space station noplate' % block_type,
+                        'set ref/@0,0,0 color=0,-1,-0.35',
+                        'mark stage ref+%.2f,0,0' % (gap * 0.5),
+                        'view stage from=0,0,-1 dist=%.2f' % dist,
+                    ]
+                    dark_base_p, dark_picked = _film_pass(ctrl, rec_dir, dark_setup, [play_cmd], duration)
+                    dark_imgs = _decode_frames([(-1, dark_base_p)] + dark_picked)
+                    base_w, base_h, dark_base_rgb = dark_imgs.pop(-1)
+                    dark_rel = [rel for rel, _ in dark_picked]
+                    stats = analyze_sequence(dark_imgs, dark_rel, dark_base_rgb, base_w, base_h, dist)
+
+                    bright_panels = []
+                    if not opts['no_bright']:
+                        wall_back = max(5.0, extent * 0.9 + 4.0)
+                        # Scale wall to fill the full 16:9 camera frustum behind the effect
+                        half_h = max(4, min(12, int(math.ceil((dist + wall_back) * 0.78 / 2.5))))
+                        half_w = max(7, min(18, int(math.ceil(half_h * 1.85))))
+                        wall_cells = ' '.join('LargeBlockArmorBlock@%d,%d,0' % (x, y)
+                                              for x in range(-half_w, half_w + 1) for y in range(-half_h, half_h + 1))
+                        bright_setup = [
+                            'clear',
+                            'build ref %s at=space station noplate' % block_type,
+                            'set ref/@0,0,0 color=0,-1,-0.35',
+                            'build wall %s at=ref+0,0,%.2f station noplate' % (wall_cells, wall_back),
+                            'set wall/* color=0,-1,0.45',
+                            'mark stage ref+%.2f,0,0' % (gap * 0.5),
+                            'view stage from=0,0,-1 dist=%.2f' % dist,
+                        ]
+                        bright_base_p, bright_picked = _film_pass(ctrl, rec_dir, bright_setup, [play_cmd], duration)
+                        bright_imgs = _decode_frames(bright_picked)
+                        bright_rel = [rel for rel, _ in bright_picked]
+                        # Pick 4 bright moments spanning the most active part of the effect
+                        m_idx = pick_moments(stats, count=8)
+                        pick4 = sorted({m_idx[min(1, len(m_idx) - 1)], stats['peak_idx'],
+                                        m_idx[min(3, len(m_idx) - 1)], m_idx[min(5, len(m_idx) - 1)]})
+                        for cand in m_idx:
+                            if len(pick4) >= 4:
+                                break
+                            if cand not in pick4:
+                                pick4.append(cand)
+                        pick4 = sorted(pick4)[:4]
+                        crop_box = _compute_crop(base_w, base_h, stats['union_bbox'])
+                        used_b = set()
+                        for mi in pick4:
+                            if not bright_rel:
+                                break
+                            t_want = stats['series'][mi]['t']
+                            tag = 'PEAK' if mi == stats['peak_idx'] else ('START' if mi == stats['start_idx'] else ('END' if mi == stats['end_idx'] and not stats['looping'] else ''))
+                            best = min(bright_rel, key=lambda r: (abs(r / 60.0 - t_want), r in used_b))
+                            used_b.add(best)
+                            bw, bh, brgb = bright_imgs[best]
+                            cw, ch, crgb = png.crop(bw, bh, brgb, *crop_box)
+                            bright_panels.append(('t=%.2fs (+%df)' % (best / 60.0, best), tag, crgb, cw, ch))
+                    else:
+                        crop_box = _compute_crop(base_w, base_h, stats['union_bbox'])
+                    _do(ctrl, ['clear'])
+                else:
+                    # Mod command mode (--do / --setup)
+                    setup_cmds = ['clear'] + (control.split(opts['setup']) if opts['setup'] else [])
+                    trigger_cmds = control.split(opts['do'])
+                    dark_base_p, dark_picked = _film_pass(ctrl, rec_dir, setup_cmds, trigger_cmds, duration)
+                    dark_imgs = _decode_frames([(-1, dark_base_p)] + dark_picked)
+                    base_w, base_h, dark_base_rgb = dark_imgs.pop(-1)
+                    dark_rel = [rel for rel, _ in dark_picked]
+                    stats = analyze_sequence(dark_imgs, dark_rel, dark_base_rgb, base_w, base_h, dist)
+                    crop_box = _compute_crop(base_w, base_h, stats['union_bbox'], include_center=False)
+                    bright_panels = []
+                    _do(ctrl, ['clear'])
+
+                # Build dark contact sheet panels
+                moment_indices = pick_moments(stats, count=8)
+                dark_panels = []
+                for mi in moment_indices:
+                    s = stats['series'][mi]
+                    rel = s['rel_frame']
+                    fw, fh, frgb = dark_imgs[rel]
+                    cw, ch, crgb = png.crop(fw, fh, frgb, *crop_box)
+                    tag = 'PEAK' if mi == stats['peak_idx'] else ('START' if mi == stats['start_idx'] else ('END' if mi == stats['end_idx'] and not stats['looping'] else ''))
+                    dark_panels.append(('t=%.2fs (+%df)' % (s['t'], rel), tag, crgb, cw, ch))
+
+                summary = format_summary(label, gfx, block_label if opts['effect'] else 'mod scene', stats)
+                sheet_path = out_dir / ('%s%s_sheet.png' % (safe_label, suffix))
+                anim_path = out_dir / ('%s%s_anim.png' % (safe_label, suffix))
+
+                build_sheet(sheet_path, '%s (%s, %s)' % (label, gfx, block_label if opts['effect'] else 'mod'),
+                            summary, dark_panels, bright_panels)
+
+                # Build browser-compatible 24-bit APNG animation (20 fps, compact 480x270)
+                anim_w, anim_h = 480, 270
+                anim_frames = []
+                for rel in dark_rel:
+                    fw, fh, frgb = dark_imgs[rel]
+                    cw, ch, crgb = png.crop(fw, fh, frgb, *crop_box)
+                    _, _, resized = png.resize(cw, ch, crgb, anim_w, anim_h)
+                    anim_frames.append(resized)
+                if anim_frames:
+                    delay_den = max(1, int(round(60.0 / max(1, (dark_rel[1] - dark_rel[0]) if len(dark_rel) > 1 else 3))))
+                    png.save_apng(str(anim_path), anim_w, anim_h, anim_frames, delay_num=1, delay_den=delay_den)
+
+                _clear_recording(rec_dir)
+                clean_exit = True
+                print(summary)
+                print('sheet: %s' % sheet_path)
+                print('anim:  %s' % anim_path)
+                return 0
+            finally:
+                if not (opts['keep'] and clean_exit):
+                    remove(mode_file)
+                    if live.game.running() or started_here:
+                        live.stop()
+                _clear_recording(rec_dir)
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def main(argv):
+    if not argv or argv[0] in ('-h', '--help', 'help'):
+        print(__doc__.strip())
+        return 0
+    if argv[0] == 'film':
+        return film(argv[1:])
+    raise Fail('usage: setk effect film <effect> [options] (see setk effect help)')

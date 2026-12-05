@@ -809,5 +809,91 @@ class Workspaces(unittest.TestCase):
         self.assertFalse(stray.exists())
 
 
+class EffectFilm(unittest.TestCase):
+    def test_apng_and_sheet_and_analysis(self):
+        from setkit import effect, lowcfg, png
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            w, h = 64, 36
+            black = bytes(w * h * 3)
+
+            def make_frame(cx, cy, r, col):
+                buf = bytearray(w * h * 3)
+                png.fill_rect(buf, w, h, cx - r, cy - r, r * 2, r * 2, col)
+                return bytes(buf)
+
+            # 1. APNG writes valid chunks (IHDR, acTL, fcTL, IDAT, fdAT, IEND)
+            f0 = make_frame(32, 18, 4, (200, 120, 40))
+            f1 = make_frame(32, 18, 8, (255, 220, 80))
+            apng = root / 'anim.png'
+            png.save_apng(str(apng), w, h, [f0, f1], delay_num=1, delay_den=20)
+            data = apng.read_bytes()
+            self.assertTrue(data.startswith(b'\x89PNG\r\n\x1a\n'))
+            for tag in (b'IHDR', b'acTL', b'fcTL', b'IDAT', b'fdAT', b'IEND'):
+                self.assertIn(tag, data)
+
+            # 2. Sequence analysis: start, peak, end, size, brightness, flicker & jump
+            frames = {
+                0: (w, h, black),
+                3: (w, h, make_frame(32, 18, 4, (180, 180, 180))),
+                6: (w, h, make_frame(32, 18, 10, (255, 255, 255))),
+                9: (w, h, make_frame(32, 18, 2, (80, 80, 80))),     # sudden dropout -> flicker
+                12: (w, h, make_frame(32, 18, 10, (255, 255, 255))),
+                15: (w, h, make_frame(54, 18, 6, (200, 200, 200))),  # sudden centroid jump
+                18: (w, h, black),
+            }
+            stats = effect.analyze_sequence(frames, sorted(frames), black, w, h, dist_m=10.0, fps=60.0)
+            self.assertTrue(stats['visible'])
+            self.assertAlmostEqual(stats['t_start'], 0.05)
+            self.assertAlmostEqual(stats['t_end'], 0.25)
+            self.assertGreater(stats['width_m'], 0.0)
+            self.assertGreater(stats['bright_pct'], 90.0)
+            joined = ' '.join(stats['issues'])
+            self.assertIn('flicker', joined)
+            self.assertIn('jump', joined)
+
+            # 3. Contact sheet builds valid PNG with dark + bright panels
+            sheet = root / 'sheet.png'
+            panels = [('t=0.05s (+3f)', 'START', f0, w, h), ('t=0.10s (+6f)', 'PEAK', f1, w, h)]
+            effect.build_sheet(sheet, 'TestEffect (normal, 2.5m block)', 'summary line', panels, panels, panel_w=80, panel_h=45)
+            sw, sh, _ = png.load(str(sheet))
+            self.assertGreater(sw, 300)
+            self.assertGreater(sh, 120)
+
+            # 4. lowcfg NORMAL + insert SyncRendering restores byte-for-byte
+            cfg = root / 'SpaceEngineers.cfg'
+            backup = root / 'SpaceEngineers.cfg.user'
+            orig = (
+                '<?xml version="1.0"?>\r\n<Data>\r\n    <dictionary>\r\n'
+                '      <item>\r\n        <Key>ShaderQuality</Key>\r\n        <Value>\r\n'
+                '          <Value xsi:type="xsd:string">2</Value>\r\n        </Value>\r\n      </item>\r\n'
+                '    </dictionary>\r\n  </Data>\r\n'
+            )
+            cfg.write_bytes(orig.encode('utf-8'))
+            lowcfg.apply(str(cfg), str(backup), {'SyncRendering': 'True'}, base=lowcfg.NORMAL, insert=True)
+            modified = cfg.read_text(encoding='utf-8')
+            self.assertIn('<Key>SyncRendering</Key>', modified)
+            self.assertIn('<Value xsi:type="xsd:string">1</Value>', modified)
+            lowcfg.restore(str(cfg), str(backup))
+            self.assertEqual(cfg.read_bytes(), orig.encode('utf-8'))
+            self.assertFalse(backup.exists())
+
+            # 5. _wait_if_played waits and prints a clear message when a player is in the game
+            calls = [True, False]
+            fake_live = SimpleNamespace(game=SimpleNamespace(played=lambda: calls.pop(0) if calls else False))
+            err = io.StringIO()
+            with patch.object(effect.time, 'sleep', lambda _: None), redirect_stderr(err):
+                effect._wait_if_played(fake_live)
+            self.assertIn('being played', err.getvalue())
+
+            # 6. find_effect_info locates vanilla effects in Content/Data/Particles_B.sbc
+            ctx = Context().need_game()
+            info = effect.find_effect_info(ctx, 'Warp')
+            self.assertIsNotNone(info)
+            self.assertEqual(info['name'], 'Warp')
+            self.assertGreater(info['duration_max'], 5.0)
+
+
 if __name__ == '__main__':
     unittest.main()

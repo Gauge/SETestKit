@@ -11,6 +11,7 @@ usage: setk <command> [args]        new here? setk guide
     publish                    compare the last commit with the live Steam Workshop version
     sim <cmd>                  the game's engine without the game: up down reload test errors log
     live <cmd>                 the real game: up down reload test errors log shot say
+    effect film <effect>       film a particle effect in the real game (labelled sheet + animation)
     do "<commands>"            build, change and check things in a running world (sim, or live when it is up)
     mdk [--yes]                make a plain mod an MDK2 project (recommended, not needed)
     mutate <file> <find> <replace> [-- cmd]
@@ -35,7 +36,7 @@ import traceback
 
 from .common import Fail
 
-COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'publish', 'selftest',
+COMMANDS = {c: (c, 'main') for c in ('init', 'check', 'lint', 'live', 'sim', 'effect', 'mutate', 'new', 'doctor', 'update', 'decompile', 'workshop', 'publish', 'selftest',
                                      'guide', 'how', 'mdk', 'version', 'search')}
 COMMANDS['test'] = ('tests', 'main')
 COMMANDS['do'] = ('control', 'main')

@@ -26,6 +26,7 @@ namespace SETestKitBridge
 	{
 		bool watching, damageHooked, terminalHooked, lastChatSent = true;
 		readonly List<string> watched = new List<string>();
+		readonly List<MyParticleEffect> playedEffects = new List<MyParticleEffect>();
 		ScreenManagerEvent watchScreenAdded, watchScreenRemoved;
 		readonly Dictionary<long, Action<object>> modWatchers = new Dictionary<long, Action<object>>();
 		readonly Dictionary<ushort, Action<ushort, byte[], ulong, bool>> netWatchers = new Dictionary<ushort, Action<ushort, byte[], ulong, bool>>();
@@ -432,6 +433,9 @@ namespace SETestKitBridge
 			Adds("particles.count", "number of active particle effects",
 				(item, arg) => item is IMySession ? (object)(double)MyParticlesManager.InstanceCount : null);
 
+			Adds("frame", "simulation frame counter (GameplayFrameCounter)",
+				(item, arg) => item is IMySession ? (object)(double)MyAPIGateway.Session.GameplayFrameCounter : null);
+
 			Adds("campaign", "active campaign name, or none",
 				(item, arg) => item is IMySession ? (MyCampaignManager.Static.IsCampaignRunning ? MyCampaignManager.Static.ActiveCampaignName : "none") : null);
 
@@ -448,6 +452,31 @@ namespace SETestKitBridge
 				(item, arg) => item is IMySession ? (object)MyAPIGateway.Utilities.IsDedicated : null);
 
 			// ---- commands ----------------------------------------------------------------------------
+
+			On("play", "play <effect> <place> [scale=1] [vel=0,0,0]", "starts a particle effect at a place", args =>
+			{
+				float scale = (float)Number(args.Option("scale", "1"));
+				string velText = args.Option("vel", "");
+				args.Need(2);
+				string name = args[0];
+				MatrixD matrix = Site(args[1], 1, false);
+				Vector3D pos = matrix.Translation;
+				MyParticleEffect fx;
+				if (!MyParticlesManager.TryCreateParticleEffect(name, ref matrix, ref pos, uint.MaxValue, out fx) || fx == null)
+					throw new Exception("particle effect '" + name + "' did not start (unknown name, camera further than DistanceMax, or limit reached)");
+				if (scale != 1f)
+					fx.UserScale = scale;
+				if (velText != "")
+					fx.Velocity = (Vector3)Vector(velText);
+				playedEffects.Add(fx);
+			});
+
+			On("reloaddefs", "reloaddefs", "reloads game and mod definitions in the running world without restarting", args =>
+			{
+				StopPlayedEffects();
+				MyDefinitionManager.Static.UnloadData(false);
+				MyDefinitionManager.Static.LoadData(MyAPIGateway.Session.Mods);
+			});
 
 			On("chat", "chat <text>", "says it as the player does: mods see it first (MessageEntered), then the other players unless a mod keeps it", args =>
 			{
