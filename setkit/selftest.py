@@ -341,6 +341,177 @@ def test_lint_refs(work):
     check(code_ng == 0, '--no-game skips definition reference checks', out_ng)
 
 
+def _dds_bytes(w, h, mips, dxgi=99):
+    hdr = bytearray(148)
+    hdr[0:4] = b'DDS '
+    struct.pack_into('<I', hdr, 4, 124)
+    struct.pack_into('<II', hdr, 12, h, w)
+    struct.pack_into('<I', hdr, 28, mips)
+    hdr[84:88] = b'DX10'
+    struct.pack_into('<I', hdr, 128, dxgi)
+    return bytes(hdr)
+
+
+def test_lint_particles(work):
+    print('lint: particle effects')
+    game = work / 'fake_particle_game'
+    (game / 'Bin64').mkdir(parents=True)
+    gcontent = game / 'Content'
+    (gcontent / 'Textures/Particles').mkdir(parents=True)
+    (gcontent / 'Textures/Particles/Atlas_D_01_ca.dds').write_bytes(_dds_bytes(8192, 8192, 14, 99))
+    write_text(gcontent / 'Data/TransparentMaterials.sbc', '''<Definitions><TransparentMaterials>
+      <TransparentMaterial><Id><TypeId>TransparentMaterialDefinition</TypeId><SubtypeId>Atlas_D_01</SubtypeId></Id>
+        <Texture>Textures\\Particles\\Atlas_D_01_ca.dds</Texture></TransparentMaterial>
+    </TransparentMaterials></Definitions>''')
+
+    m = work / 'particle_mod'
+    write_text(m / 'setk.ini', '[mod]\nname = Particles\nfolder = Particles\n')
+    write_text(m / 'metadata.mod', '<ModMetadata />')
+    (m / 'Textures/Particles').mkdir(parents=True)
+    (m / 'Textures/Particles/GoodAtlas.dds').write_bytes(_dds_bytes(8192, 8192, 14, 99))
+    (m / 'Textures/Particles/SmallIcon.dds').write_bytes(_dds_bytes(256, 256, 9, 99))
+    write_text(m / 'Data/Materials.sbc', '''<Definitions><TransparentMaterials>
+      <TransparentMaterial><Id><TypeId>TransparentMaterialDefinition</TypeId><SubtypeId>GoodAtlas</SubtypeId></Id>
+        <Texture>Textures\\Particles\\GoodAtlas.dds</Texture></TransparentMaterial>
+      <TransparentMaterial><Id><TypeId>TransparentMaterialDefinition</TypeId><SubtypeId>BadAtlas</SubtypeId></Id>
+        <Texture>Textures\\Particles\\SmallIcon.dds</Texture></TransparentMaterial>
+    </TransparentMaterials></Definitions>''')
+    # MaterialProperties uses <ParticleEffect> as a reference tag, not a definition: must not be flagged
+    write_text(m / 'Data/MaterialProperties.sbc', '''<Definitions><MaterialProperties>
+      <MaterialProperty><Id><TypeId>MaterialProperties</TypeId><SubtypeId>MatA</SubtypeId></Id>
+        <ParticleEffect>Collision_Sparks</ParticleEffect></MaterialProperty>
+    </MaterialProperties></Definitions>''')
+    write_text(m / 'Data/Particles.sbc', '''<?xml version="1.0"?>
+<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <ParticleEffects>
+    <ParticleEffect>
+      <Id Type="MyObjectBuilder_ParticleEffect" Subtype="GoodEffect" />
+      <DistanceMax>500</DistanceMax>
+      <ParticleGenerations>
+        <ParticleGeneration Name="Sparks">
+          <GenerationType>GPU</GenerationType>
+          <Properties>
+            <Property Name="Material" Type="MyTransparentMaterial" AnimationType="Const"><ValueString>GoodAtlas</ValueString></Property>
+            <Property Name="Rotation reference" Type="Enum" AnimationType="Const"><ValueInt>0</ValueInt></Property>
+            <Property Name="Direction" Type="Vector3" AnimationType="Const"><ValueVector3><X>1</X><Y>0</Y><Z>-1</Z></ValueVector3></Property>
+            <Property Name="Direction cone" Type="Float" AnimationType="Animated"><Keys><Key><Time>0</Time><ValueFloat>360</ValueFloat></Key></Keys></Property>
+            <Property Name="Radius" Type="Float" AnimationType="Animated2D"><Keys><Key><Time>0</Time><Value2D><Keys>
+              <Key><Time>0</Time><ValueFloat>0.1</ValueFloat></Key>
+              <Key><Time>0.3</Time><ValueFloat>0.2</ValueFloat></Key>
+              <Key><Time>0.7</Time><ValueFloat>0.2</ValueFloat></Key>
+              <Key><Time>1</Time><ValueFloat>0</ValueFloat></Key>
+            </Keys></Value2D></Key></Keys></Property>
+          </Properties>
+        </ParticleGeneration>
+      </ParticleGenerations>
+      <ParticleLights>
+        <ParticleLight Name="Glow"><Properties>
+          <Property Name="Intensity" Type="Float" AnimationType="Animated"><Keys><Key><Time>0</Time><ValueFloat>5</ValueFloat></Key></Keys></Property>
+        </Properties></ParticleLight>
+      </ParticleLights>
+    </ParticleEffect>
+    <ParticleEffect>
+      <Id Type="MyObjectBuilder_ParticleEffect" Subtype="TrapsA" />
+      <ParticleGenerations>
+        <ParticleGeneration Name="LowerGpu"><GenerationType>gpu</GenerationType></ParticleGeneration>
+        <ParticleGeneration Name="Main">
+          <GenerationType>GPU</GenerationType>
+          <Properties>
+            <Property Name="Velocitty" Type="Float" AnimationType="Animated"><Keys><Key><Time>0</Time><ValueFloat>5</ValueFloat></Key></Keys></Property>
+            <Property Name="Velocity" Type="Float" AnimationType="Const"><ValueFloat>8</ValueFloat></Property>
+            <Property Name="Radius" Type="Float" AnimationType="Const"><ValueFloat>0.8</ValueFloat></Property>
+            <Property Name="Color intensity" Type="Float" AnimationType="Animated2D"><Keys><Key><Time>0</Time><ValueFloat>2</ValueFloat></Key></Keys></Property>
+            <Property Name="Life" Type="Int" AnimationType="Const"><ValueInt>2</ValueInt></Property>
+            <Property Name="Acceleration" Type="Vector3" AnimationType="Const"><Keys><Key><Time>0</Time><ValueVector3><X>0</X><Y>1</Y><Z>0</Z></ValueVector3></Key></Keys></Property>
+            <Property Name="Material" Type="MyTransparentMaterial" AnimationType="Const"><ValueString>BadAtlas</ValueString></Property>
+            <Property Name="Direction" Type="Vector3" AnimationType="Const"><ValueVector3><X>1</X><Y>0</Y><Z>-1</Z></ValueVector3></Property>
+            <Property Name="Radius var" Type="Float" AnimationType="Const"><ValueFloat>2.0</ValueFloat></Property>
+            <Property Name="Color" Type="Vector4" AnimationType="Animated2D"><Keys><Key><Time>0</Time><Value2D><Keys>
+              <Key><Time>0</Time><ValueVector4><X>0.2</X><Y>0.9</Y><Z>1</Z><W>1</W></ValueVector4></Key>
+              <Key><Time>0.3</Time><ValueVector4><X>0.2</X><Y>0.9</Y><Z>1</Z><W>1</W></ValueVector4></Key>
+              <Key><Time>0.7</Time><ValueVector4><X>0.2</X><Y>0.9</Y><Z>1</Z><W>0.5</W></ValueVector4></Key>
+              <Key><Time>1</Time><ValueVector4><X>0.2</X><Y>0.9</Y><Z>1</Z><W>0</W></ValueVector4></Key>
+            </Keys></Value2D></Key></Keys></Property>
+            <Property Name="Streaks" Type="Bool" AnimationType="Const"><ValueBool>true</ValueBool></Property>
+            <Property Name="Rotation reference" Type="Int" AnimationType="Const"><ValueInt>1</ValueInt></Property>
+            <Property Name="Particles per second" Type="Float" AnimationType="Animated"><Keys><Key><Time>0</Time><ValueFloat>0</ValueFloat></Key></Keys></Property>
+          </Properties>
+        </ParticleGeneration>
+      </ParticleGenerations>
+      <ParticleLights>
+        <ParticleLight Name="BadLight"><Properties>
+          <Property Name="Intensitty" Type="Float" AnimationType="Animated"><Keys><Key><Time>0</Time><ValueFloat>1</ValueFloat></Key></Keys></Property>
+        </Properties></ParticleLight>
+      </ParticleLights>
+    </ParticleEffect>
+    <ParticleEffect>
+      <Id Type="MyObjectBuilder_ParticleEffect" Subtype="TrapsB" />
+      <DistanceMax>0</DistanceMax>
+      <ParticleGenerations>
+        <ParticleGeneration Name="Curves">
+          <GenerationType>GPU</GenerationType>
+          <Properties>
+            <Property Name="Material" Type="MyTransparentMaterial" AnimationType="Const"><ValueString>NoSuchMat</ValueString></Property>
+            <Property Name="Direction" Type="Vector3" AnimationType="Const"><ValueVector3><X>0</X><Y>0</Y><Z>0</Z></ValueVector3></Property>
+            <Property Name="Array size" Type="Vector3" AnimationType="Const"><ValueVector3><X>64</X><Y>16</Y><Z>0</Z></ValueVector3></Property>
+            <Property Name="Array modulo" Type="Int" AnimationType="Const"><ValueInt>4</ValueInt></Property>
+            <Property Name="Animation frame time" Type="Float" AnimationType="Const"><ValueFloat>0</ValueFloat></Property>
+            <Property Name="Life" Type="Float" AnimationType="Const"><ValueFloat>0</ValueFloat></Property>
+            <Property Name="Radius" Type="Float" AnimationType="Animated2D"><Keys><Key><Time>0</Time><Value2D><Keys>
+              <Key><Time>0</Time><ValueFloat>0.2</ValueFloat></Key>
+              <Key><Time>1</Time><ValueFloat>0.2</ValueFloat></Key>
+            </Keys></Value2D></Key></Keys></Property>
+            <Property Name="Thickness" Type="Float" AnimationType="Animated2D"><Keys><Key><Time>0</Time><Value2D><Keys>
+              <Key><Time>0</Time><ValueFloat>1</ValueFloat></Key>
+              <Key><Time>0.5</Time><ValueFloat>1</ValueFloat></Key>
+              <Key><Time>1</Time><ValueFloat>1</ValueFloat></Key>
+            </Keys></Value2D></Key></Keys></Property>
+            <Property Name="Emissivity" Type="Float" AnimationType="Animated2D"><Keys><Key><Time>0</Time><Value2D><Keys>
+              <Key><Time>0</Time><ValueFloat>0</ValueFloat></Key>
+              <Key><Time>0.4</Time><ValueFloat>1</ValueFloat></Key>
+              <Key><Time>0.2</Time><ValueFloat>1</ValueFloat></Key>
+              <Key><Time>0.8</Time><ValueFloat>1</ValueFloat></Key>
+              <Key><Time>1</Time><ValueFloat>0</ValueFloat></Key>
+            </Keys></Value2D></Key></Keys></Property>
+          </Properties>
+        </ParticleGeneration>
+      </ParticleGenerations>
+    </ParticleEffect>
+  </ParticleEffects>
+</Definitions>''')
+    code, out = setk('lint', cwd=m, SETK_BIN64=str(game / 'Bin64'))
+    check(code == 1, 'fails the mod with particle traps', out)
+    for want in (
+            'TrapsA: missing <DistanceMax>',
+            "TrapsA/LowerGpu: GenerationType 'gpu' is skipped",
+            "TrapsA/Main: unknown property 'Velocitty'", "write 'Velocity'",
+            'TrapsA/Main/Velocity: written without <Keys>',
+            'TrapsA/Main/Radius: written without <Keys>',
+            'TrapsA/Main/Color intensity: <Key> is missing <Value2D>',
+            "TrapsA/Main/Life: Type='Int' (expected \"Float\")",
+            'TrapsA/Main/Acceleration: Const property has <Keys>',
+            "TrapsA/Main/Material: 'BadAtlas' texture Textures\\Particles\\SmallIcon.dds is 256x256",
+            'TrapsA/Main/Direction: diagonal (1,0,-1) flips Z',
+            'TrapsA/Main/Radius var: 2 is not random variation',
+            'TrapsA/Main/Color: key has alpha 0 with non-zero RGB',
+            'TrapsA/Main/Streaks: ignored when Rotation reference is 1',
+            'TrapsA/Main: emits 0 particles',
+            "TrapsA/BadLight: unknown property 'Intensitty'",
+            'TrapsB: DistanceMax is 0',
+            "TrapsB/Curves/Material: unknown TransparentMaterial 'NoSuchMat'",
+            'TrapsB/Curves/Direction: (0,0,0) normalizes to NaN',
+            'TrapsB/Curves/Array size: (64,16) is out of 1..63',
+            'TrapsB/Curves/Animation frame time: 0 divides by zero',
+            'TrapsB/Curves/Life: 0 kills particles on birth',
+            'TrapsB/Curves/Radius: curve has 2 inner keys',
+            'TrapsB/Curves/Thickness: curve has 3 inner keys',
+            'TrapsB/Curves/Emissivity: curve has 5 inner keys',
+            'TrapsB/Curves/Emissivity: inner curve keys are not in time order'):
+        check(want in out, 'finds: ' + want, out)
+    check('GoodEffect' not in out and 'MaterialProperties' not in out, 'does not flag valid effect or MaterialProperties', out)
+    check(out.count('ERROR ') == 17 and out.count('WARN ') == 8, 'exactly the 17 errors and 8 warnings planted', out)
+
+
 LOG = """2026-12-02 10:00:00.100 - Thread:   1 ->  Loading
 2026-12-02 10:00:01.100 - Thread:   1 ->  Exception: System.NullReferenceException: Object reference 7
    at Sandbox.Game.World.MySession.Update()
@@ -601,6 +772,7 @@ def main(argv):
     test_world(work)
     test_lint(work)
     test_lint_refs(work)
+    test_lint_particles(work)
     test_models(work)
     test_control(work)
     test_mods_folder(work)

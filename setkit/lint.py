@@ -10,6 +10,7 @@ ERROR (exit 1), each a thing the game gets wrong at load or later:
   * a texture or subpart that a model in Models/ names and that is missing too, or a model the game cannot read
   * a component Count over 65535: the game skips the whole file
   * two blocks of one grid size sharing a BlockPairName: the G-menu pairs the wrong blocks
+  * a particle effect (.sbc, ParticleEffect) with missing/zero DistanceMax, non-GPU GenerationType, unknown property name, wrong Type or Const/Animated/Curve structure, <3 inner curve keys, zero Direction, bad atlas grid/Life, or a Material missing or not matching the 8192x8192 BC7 sRGB 14-mip atlas format
   * scripts outside Data/Scripts in a plain mod: never compiled
   * a session component in another than the first script folder: the game never starts it
   * the script folder changed from the published copy's: the game names every world's storage
@@ -19,6 +20,7 @@ WARN:
   * a highlight name that the model does not have: nothing lights up when a player looks at that part
   * a component descriptor's subtype that no definition (the mod's or the game's) declares
   * a Guid in code that uses ModStorage, not registered by a ModStorageComponent definition
+  * a particle effect with 3 or >4 inner curve keys, unsorted curve keys, diagonal Direction (Z-flip in Emit.hlsl), non-zero Radius var (uniform scaling), non-zero RGB at alpha 0 (premultiplied color), Streaks with non-Camera Rotation reference, or 0 emission
   * no metadata.mod at the content root
 
 The mod is the folder of the nearest setk.ini (or SETK_CONFIG, or --root). Its content root is
@@ -36,6 +38,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .common import APP, Context, inside, mdk_project, read_text, shared_state, steam_libraries, steamapps_of
+from .lint_particles import lint_particles
 from .mwm import Model
 
 ASSET_EXT = ('.mwm', '.dds', '.png', '.jpg', '.tga', '.xwm', '.wav', '.sbc')
@@ -387,6 +390,8 @@ def lint_definitions(content, game_content, fs, dep_roots=()):
             known.setdefault(t, set()).update(s)
         where = 'the mod, its dependencies or the game' if dep_roots else 'the mod or the game'
         lint_references(trees, known, where)
+    if trees:
+        lint_particles(trees, content, game_content, fs, dep_roots, error, warn)
     return sbc_files, subtypes, registered_guids, known
 
 
