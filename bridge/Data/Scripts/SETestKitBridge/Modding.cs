@@ -29,7 +29,7 @@ namespace SETestKitBridge
 		double costUs, costInsn, costBytes;
 		string costTop = "none";
 		readonly List<string> watched = new List<string>();
-		readonly List<MyParticleEffect> playedEffects = new List<MyParticleEffect>();
+		readonly HashSet<uint> playedEffects = new HashSet<uint>();
 		ScreenManagerEvent watchScreenAdded, watchScreenRemoved;
 		readonly Dictionary<long, Action<object>> modWatchers = new Dictionary<long, Action<object>>();
 		readonly Dictionary<ushort, Action<ushort, byte[], ulong, bool>> netWatchers = new Dictionary<ushort, Action<ushort, byte[], ulong, bool>>();
@@ -480,7 +480,7 @@ namespace SETestKitBridge
 					fx.UserScale = scale;
 				if (velText != "")
 					fx.Velocity = (Vector3)Vector(velText);
-				playedEffects.Add(fx);
+				playedEffects.Add(fx.Id);
 			});
 
 			On("reloaddefs", "reloaddefs", "reloads game and mod definitions in the running world without restarting", args =>

@@ -124,6 +124,30 @@ def test_basics(work):
 
     check(is_relative_to(work / 'a' / 'b', work) and not is_relative_to(work.parent, work), 'paths: is_relative_to works on Python 3.8+')
     check(steamapps_of(Path('/se/Bin64')).name in ('se', ''), 'paths: shallow Bin64 does not crash')
+    ctx_dir = work / 'path_mod'
+    ctx_dir.mkdir(exist_ok=True)
+    ctx = Context(ctx_dir, detect_output=False)
+    ctx.mods = str(work / 'GameMods')
+    check(ctx.path('mods:Deployed') == Path(os.path.normpath(work / 'GameMods' / 'Deployed')), 'paths: mods:<Name> resolves into the Mods folder')
+    check(ctx.path('mods:/Deployed/Data') == Path(os.path.normpath(work / 'GameMods' / 'Deployed' / 'Data')), 'paths: mods: strips leading slashes')
+    check(ctx.path('~/sub') == Path(os.path.normpath(Path.home() / 'sub')), 'paths: ~ expands to the home folder')
+    saved_env = os.environ.get('SETK_TEST_ENV_DIR')
+    os.environ['SETK_TEST_ENV_DIR'] = str(work / 'env_target')
+    try:
+        check(ctx.path('$SETK_TEST_ENV_DIR/Mod') == Path(os.path.normpath(work / 'env_target' / 'Mod')), 'paths: environment variables expand')
+        check(ctx.path('$SETK_NO_SUCH_VAR_XYZ/Mod') == Path(os.path.normpath(ctx_dir / '$SETK_NO_SUCH_VAR_XYZ' / 'Mod')), 'paths: unset variables stay literal')
+    finally:
+        if saved_env is None:
+            os.environ.pop('SETK_TEST_ENV_DIR', None)
+        else:
+            os.environ['SETK_TEST_ENV_DIR'] = saved_env
+    ctx.mods = ''
+    try:
+        ctx.path('mods:Deployed')
+        no_mods_err = ''
+    except Fail as e:
+        no_mods_err = str(e)
+    check('Mods folder' in no_mods_err, 'paths: mods: fails clearly when Mods is not configured', no_mods_err)
 
     code, out = run_configured('python -c "print(6*7)"', work)
     check(code == 0 and out.strip() == '42', 'commands: python in setk.ini is this Python', out)
@@ -151,16 +175,17 @@ def test_world(work):
     write_text(src / 'planet.vx2', 'planet')
     write_text(work / 'cfg.json', '{}')
 
-    def build(name, ids=False):
+    def build(name, ids=True):
         world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')], ids)
         return work / 'save' / name
     w = build('World')
     s, c = read_text(w / 'SANDBOX_0_0_0_.sbs'), read_text(w / 'Sandbox.sbc')
     check('PlayerShip' not in s, "drops the save's grids")
     check('<Name>ModA</Name>' in c and '<Name>LT.123</Name>' in c, 'loads exactly the given mods')
-    engine = read_text(build('Engine', ids=True) / 'Sandbox.sbc')
-    check('<PublishedFileId>' not in c and engine.count('<PublishedFileId>123</PublishedFileId>') == 1,
-          "names a dependency's Workshop item in the engine only")
+    no_ids = read_text(build('NoIds', ids=False) / 'Sandbox.sbc')
+    check(c.count('<PublishedFileId>123</PublishedFileId>') == 1 and c.count('<IsDependency>true</IsDependency>') == 1 and '<PublishedFileId>' not in no_ids and '<IsDependency>' not in no_ids,
+          "names a dependency's Workshop item with IsDependency=true in live and sim")
+    check(livegame.Live.workshop_ids is True, 'Live writes Workshop PublishedFileId by default')
     check('<SessionName>World</SessionName>' in c and '<EnableSpectator>true</EnableSpectator>' in c, 'sets existing settings')
     check('<TrashRemovalEnabled>false</TrashRemovalEnabled>' in c and '<AutoSaveInMinutes>0</AutoSaveInMinutes>' in c, 'adds missing settings')
     check((w / 'planet.vx2').is_file() and (w / 'Storage/x/cfg.json').is_file(), 'copies the planet and extra files')
@@ -599,6 +624,33 @@ def test_mods_folder(work):
     except Fail as e:
         said = str(e)
     check('MDK2' in said and not (mods / 'Dep').exists(), 'an extra with no Data folder is refused, naming MDK2', said)
+
+    write_text(mods / 'Deployed/Data/x.sbc', 'deployed')
+    write_text(work / 'OtherReal/Data/x.sbc', 'other')
+    write_text(work / 'LinkSrc/Data/x.sbc', 'linked')
+    dep_ctx = Context(work, detect_output=False)
+    dep_ctx.mods = str(mods)
+    dep_ctx.ini = {'mods': {'extra': 'Deployed=mods:Deployed, mods:Deployed'}}
+    run.ctx = dep_ctx
+    run.link_dependencies()
+    check(not is_link(mods / 'Deployed') and (mods / 'Deployed/Data/x.sbc').is_file() and not run.added.exists(),
+          'a real extra folder already in Mods is skipped without linking or noting')
+    run.take_out()
+    check((mods / 'Deployed/Data/x.sbc').is_file(), 'a skipped real extra folder survives take_out')
+
+    dep_ctx.ini = {'mods': {'extra': 'Deployed=OtherReal'}}
+    try:
+        run.link_dependencies()
+        said = 'linked'
+    except Fail as e:
+        said = str(e)
+    check('real folder' in said and not is_link(mods / 'Deployed'), 'a different folder with the same name as a real Mods folder is still refused', said)
+
+    link_folder(mods / 'Linked', work / 'LinkSrc')
+    dep_ctx.ini = {'mods': {'extra': 'Linked=LinkSrc'}}
+    run.link_dependencies()
+    check(is_link(mods / 'Linked'), 'an existing link in Mods is not treated as a real folder')
+    remove(mods / 'Linked')
 
     holder = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
                                'with alone(Path(%r), "a long test"):\n    print("held", flush=True); time.sleep(60)' % (str(KIT), str(work / 'busy'))],

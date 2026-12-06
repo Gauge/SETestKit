@@ -72,7 +72,7 @@ class Live:
     command, what = 'live', 'the game'    # setk <command>, and what it runs
     broke = ()    # what the last start or reload reported
     inbox = 'cmd.txt'   # where the bridge finds commands
-    workshop_ids = False    # whether LT.<id> mods name their Workshop item (world.with_mods): sim.py
+    workshop_ids = True     # LT.<id> mods carry their Workshop id (world.with_mods)
 
     def __init__(self):
         self.ctx = ctx = self.context()
@@ -136,8 +136,12 @@ class Live:
 
     def extras(self):
         for entry in self.ctx.cfg_list('mods', 'extra'):
-            name, _, path = entry.partition('=')
-            yield name.strip(), self.ctx.path(path.strip() or name.strip())
+            name, sep, path = entry.partition('=')
+            name, path = name.strip(), path.strip()
+            if not sep and name.startswith('mods:'):
+                path = name
+                name = name[5:].strip('/\\')
+            yield name, self.ctx.path(path or name)
 
     def world_mods(self):
         """Every mod the world loads, in load order: the mod, extras, dependencies."""
@@ -172,9 +176,12 @@ class Live:
         for name, path in links:
             if not path.is_dir():
                 raise Fail('%s is not at %s (a Workshop item: subscribe once)' % (name, path))
-            if name == BRIDGE or not os.path.lexists(self.mods / name):
-                self.note(self.mods / name, link=path)
-            link_folder(self.mods / name, path)
+            dest = self.mods / name
+            if name != BRIDGE and not is_link(dest) and dest.is_dir() and os.path.samefile(dest, path):
+                continue
+            if name == BRIDGE or not os.path.lexists(dest):
+                self.note(dest, link=path)
+            link_folder(dest, path)
 
     def note(self, place, text=b'', *, link=None, dir_hash=None):
         """Remembers a link (with target), a file (by its content) or a folder (by its tree hash), for take_out."""

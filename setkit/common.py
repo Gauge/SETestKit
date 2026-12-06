@@ -269,8 +269,17 @@ class Context:
         return self.ini.get(section, {}).get(key) or default
 
     def path(self, value):
-        """A setk.ini path made absolute against the mod root ('' stays None)."""
-        return Path(os.path.normpath(self.root / value)) if value else None
+        """A setk.ini path made absolute against the mod root ('' stays None).
+        Accepts mods:<Name> for the game's Mods folder on any OS, plus ~ and environment variables."""
+        if not value:
+            return None
+        if value.startswith('mods:'):
+            if not self.mods:
+                raise Fail("path %r needs the game's Mods folder (set output in %s or mdk.local.ini, or SETK_MODS)" % (value, KIT / 'local.ini'))
+            rest = os.path.expandvars(value[5:]).lstrip('/\\')
+            return Path(os.path.normpath(Path(self.mods) / rest)) if rest else Path(os.path.normpath(self.mods))
+        expanded = os.path.expanduser(os.path.expandvars(value))
+        return Path(os.path.normpath(self.root / expanded))
 
     def cfg_path(self, section, key, default=''):
         return self.path(self.cfg(section, key, default))
