@@ -255,6 +255,14 @@ namespace SETestKitBridge
 				var inv = (VRage.Game.ModAPI.IMyInventory)e.GetInventory(idx);
 				double delta = Number(val) - (double)inv.GetItemAmount(id);
 				var content = MyObjectBuilderSerializer.CreateNewObject(id) as MyObjectBuilder_PhysicalObject;
+				// AddItems adds all of them or none, and says nothing: a load that does not fit leaves the inventory unchanged.
+				// Only volume is compared: CanItemsBeAdded would also refuse what the inventory's constraint filters out, which AddItems accepts.
+				MyPhysicalItemDefinition def;
+				double each = MyDefinitionManager.Static.TryGetPhysicalItemDefinition(id, out def) ? def.Volume * 1000.0 : 0;
+				double free = ((double)inv.MaxVolume - (double)inv.CurrentVolume) * 1000.0;
+				if (delta > 0 && each > 0 && delta * each > free + 0.001)
+					throw new Exception("inv:" + arg + ": cannot add " + Num(delta) + " " + Short(id) + " (" + Num(each) + " L each, " + Num(delta * each) + " L); only "
+						+ Num(Math.Max(0, Math.Floor(free / each))) + " fit in " + Num(free) + " L free");
 				if (delta > 0) inv.AddItems((MyFixedPoint)delta, content);
 				else if (delta < 0) inv.RemoveItemsOfType((MyFixedPoint)(-delta), content);
 				return true;
