@@ -3,7 +3,6 @@ build far LargeBlockBatteryBlock at=here+0,0,-60 share=All
 client fails set far/Battery ChargeMode=2
 expect far/Battery ChargeMode=0
 move client far+0,3,3
-wait 1
 client expect player distance:far<15
 client set far/Battery ChargeMode=2
 expect far/Battery ChargeMode=2

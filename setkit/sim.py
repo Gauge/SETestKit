@@ -328,9 +328,16 @@ def main(argv):
         print(__doc__)
         return 0
     if argv[0] == 'do':
-        return control.main(argv[1:], Sim())
+        return control.main(argv[1:], None if not argv[1:] or argv[1] in ('help', '-h', '--help') else Sim())
     if argv[0] not in COMMANDS:
         raise Fail('usage: setk sim %s (setk sim help)' % '|'.join(COMMANDS))
+    if any(a in ('-h', '--help') for a in argv[1:]):
+        if argv[0] == 'test':
+            from . import scenarios
+            print(scenarios.__doc__.strip())
+        else:
+            print(__doc__.strip())
+        return 0
     sim = Sim()
     if argv[0] in ('errors', 'log', 'status'):
         return run(sim, argv[0], argv[1:])

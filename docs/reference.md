@@ -41,12 +41,22 @@ At the mod's root, paths relative to it (so git worktrees work independently). s
     [live]   scenarios, commands                  other folders than tests/live/scenarios and tests/live/commands
     [tests]  command = python tools/validate.py   the unit tests, for setk test and setk mutate
 
-## scenarios | keep a test, regression, live test, sim test
-tests/live/scenarios/<name>.txt: setk do commands, one per line, # for comments. setk test runs them in the engine (setk test <name>: just that one), setk live test in the game. Prints failures only. Each starts clean. One that checks nothing fails.
-Shots and looks need the game, so setk test leaves those scenarios to setk live test. A comment "# needs the game: <why>" does the same, "# needs the engine: <why>" the opposite.
+## scenarios | keep a test, regression, live test, sim test, changed
+tests/live/scenarios/<name>.txt: setk do commands, one per line, # for comments. setk test runs them in the engine (setk test <name>: just that one), setk live test in the game. Prints failures only, naming the scenario and line (FAIL <scenario> line N: ...), and failures of distance, pos, speed, altitude and gravity include the measured values and positions involved. Each starts clean. One that checks nothing fails.
+Shots and looks need the game, so setk test leaves those scenarios to setk live test. A comment "# needs the game: <why>" does the same, "# needs the engine: <why>" the opposite. A comment "# known defect: <text>" marks a scenario that fails on purpose until a known bug is fixed: it passes quietly while failing and fails once the scenario passes so you remove the marker.
     save; reload          does it survive a save?
     upgrade               the world so far was made by the published version, from here your code runs
+    setk test --changed   run only scenario files added or changed since git merge-base with the default branch (a fast loop while iterating, not a full run; same for setk live test --changed)
+    setk test --repeat N [name]   run each selected scenario N times and print pass counts (same for setk live test)
 Check the state before the action as well as after it, or the test cannot fail. Examples: tests/features in the kit.
+
+## flaky | flaky failures, repeat, intermittent
+To check whether a scenario is flaky, run it multiple times with --repeat N:
+    setk test --repeat 5 <name>
+    setk live test --repeat 5 <name>
+When runs disagree (some pass and some fail), the run fails and labels the scenario FLAKY with its pass count:
+    FLAKY <name>: 3/5 passed
+Common causes in Space Engineers: bare expect instead of until or within= (many blocks update every 100 ticks), background airtightness or projector loads, or unwaited multiplayer replication.
 
 ## commands of a mod's own | internals, ModCommands, every tick, in-game test code, probe, custom command, custom value
 For what only the mod knows. Classes in tests/live/commands/*.cs, compiled into the mod while the test game runs, so they can use its internal members. C# 6.
@@ -76,7 +86,7 @@ FakeGame.Server(), DedicatedServer() or Client() puts fakes behind MyAPIGateway:
 In the engine only: each player is a second engine, joined to the first by the game's own networking. Never start a real server.
     build a LargeBlockBatteryBlock share=All  at the server, shared with the joined player
     client until a/Battery exists             client before a command: on their machine, where the player joins with the first one
-    move client a+0,3,3                       client is also a target: the joined player. The server ignores what they change from over 15 m away
+    move client a+0,3,3                       client is also a target: the joined player. Waits until server and client agree on position before the next line (or fails if they never agree). The server ignores what they change from over 15 m away
     client set a/Battery ChargeMode=2         client2 is a second player
     expect a/Battery ChargeMode=2
     client leave                              client ... joins again, with nothing kept
@@ -97,9 +107,12 @@ Fails a unit test when mod code takes over 3% more instructions than before; a b
 The first run records it in tests/costs.json: commit that. Accept a new cost with SETK_ACCEPT=1.
 In a scenario or `setk do` (engine only), `cost [ticks] [all]` (default 100 ticks, mod under test only; `all` includes dependency mods) profiles the mod's own code and sets `world cost.us`, `cost.insn` (steady on a busy machine; cycles on Windows), `cost.bytes` and `cost.top`; nothing is patched when not measuring.
 
-## KnownDefect | known bug
+## KnownDefect | known bug, known defect
+In unit tests:
     KnownDefect.Expect("R01", () => Assert.Equal(3, store.Count));
-The correct behaviour, as an assertion. It passes while the bug exists and fails once it is fixed: then keep only the assertion.
+In scenarios, add a comment line:
+    # known defect: <why it fails>
+The correct behaviour, as an assertion or scenario. It passes while the bug exists (printing one quiet line in scenarios) and fails once it is fixed: then remove the KnownDefect wrapper or the known defect line.
 
 ## looks | screenshot, picture, compare, visual, review visuals, HUD, rendering
 looks <name> [part] compares the screen with tests/live/scenarios/looks/<name>.png. The first run saves the picture: look at it, then commit it. SETK_ACCEPT=1 accepts a new one. Compare a part, not the whole screen: the sky moves.
