@@ -234,7 +234,7 @@ namespace SETestKitBridge
 					throw new Exception("'" + invName + "' has no inventory");
 				inv = (IMyInventory)invEnt.GetInventory(0);
 			}
-			long owner = ResolveIdentity("player");
+			long owner = mode == "weld" ? Me("construct ... weld welds as the player: build the block finished, or use a player-hosted world") : 0;
 			foreach (IMySlimBlock slim in target.Blocks)
 			{
 				switch (mode)
@@ -471,7 +471,7 @@ namespace SETestKitBridge
 				}
 				else
 				{
-					grid.JumpSystem.Jump(dest, ResolveIdentity("player"), (float)delay);
+					grid.JumpSystem.Jump(dest, Me("a jump with a countdown needs one: gridop ... jump <place> without a delay"), (float)delay);
 					WaitFor(() => grid.JumpSystem.Jumped || !grid.JumpSystem.IsJumping, delay + 5, "jump");
 				}
 				return;
@@ -524,7 +524,7 @@ namespace SETestKitBridge
 					throw new Exception("projector has no active projection");
 				var blocks = new List<IMySlimBlock>();
 				proj.ProjectedGrid.GetBlocks(blocks);
-				long owner = ResolveIdentity("player");
+				long owner = Me("project ... build builds as the player: use a player-hosted world");
 				int built = 0;
 				foreach (IMySlimBlock b in blocks)
 					if (proj.CanBuild(b, true) == BuildCheckResult.OK)
@@ -681,7 +681,7 @@ namespace SETestKitBridge
 			var grid = item as IMyCubeGrid;
 			if (grid != null)
 			{
-				long id = grid.BigOwners.Count > 0 ? grid.BigOwners[0] : ResolveIdentity("player");
+				long id = grid.BigOwners.Count > 0 ? grid.BigOwners[0] : Me("the grid has no owner to share it: set owner=<a joined player's name>,All");
 				grid.ChangeGridOwnership(id, share);
 				return true;
 			}
