@@ -98,6 +98,8 @@ VALUE_TAGS = {
 
 # Game particle atlas DDS header: (width, height, mipmaps, fourcc, dxgi_format)
 DEFAULT_ATLAS_SPEC = (8192, 8192, 14, b'DX10', 99)
+# The game loads a non-sRGB texture as its sRGB twin (MyResourceUtils.MakeSrgb): BC7_UNORM -> BC7_UNORM_SRGB
+SRGB_TWIN = {98: 99}
 
 
 def _local(tag):
@@ -168,6 +170,14 @@ def _dds_header(path):
     fourcc = b[84:88]
     dxgi = struct.unpack_from('<I', b, 128)[0] if fourcc == b'DX10' and len(b) >= 148 else None
     return (w, h, mips, fourcc, dxgi)
+
+
+def _as_loaded(info):
+    """The DDS header as the game sees it once loaded: non-sRGB formats become their sRGB twin."""
+    if not isinstance(info, tuple):
+        return info
+    w, h, mips, fourcc, dxgi = info
+    return (w, h, mips, fourcc, SRGB_TWIN.get(dxgi, dxgi))
 
 
 def _describe_dds(info):
@@ -585,6 +595,6 @@ def _lint_material(rel, prefix, mat_name, materials, atlas_spec, content, game_c
         return  # missing file is already reported by lint_definitions
 
     hdr = _dds_header(found)
-    if hdr is not None and hdr != atlas_spec:
+    if hdr is not None and _as_loaded(hdr) != _as_loaded(atlas_spec):
         error(rel, "%s/Material: '%s' texture %s is %s, not %s; renders solid magenta placeholder — use a game atlas (Atlas_D_01..G_01) or export matching the atlas format"
               % (prefix, mat_name, tex, _describe_dds(hdr), _describe_dds(atlas_spec)))

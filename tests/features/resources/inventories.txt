@@ -5,3 +5,9 @@ expect iv/Refinery inv:0.volume=0 inv:1.volume=0 inv:0.mass=0
 set iv/Refinery inv:0.Ore/Iron=200 inv:1.Ingot/Iron=50
 expect iv/Refinery inv:0.Ore/Iron=200 inv:1.Ingot/Iron=50 inv:0.volume>0 inv:1.volume>0 inv:0.mass>0
 expect iv/Refinery inv:0.items~Ore/Iron inv:1.items~Ingot/Iron
+# More than fits is refused, and leaves the inventory as it was.
+fails set iv/Refinery inv:0.Ore/Iron=1000000
+expect iv/Refinery inv:0.Ore/Iron=200
+# An item the slot's constraint does not list is still put there (volume is all that is checked).
+set iv/Refinery inv:0.Ingot/Iron=50
+expect iv/Refinery inv:0.Ingot/Iron=50
