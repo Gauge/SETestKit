@@ -114,8 +114,8 @@ namespace SETestKitBridge
 			On("gridop", "gridop <grid> split <newName> <blocks> | merge <other> <dx,dy,dz> | jump <place> [delay=0] | deform <blocks> <offset> | force <x,y,z>",
 				"splits, merges, jumps, deforms or applies a physics impulse to a grid", args => RunGridOp(args));
 
-			On("project", "project <projector> <grid|blueprint|prefab|file.sbc> [offset=x,y,z] [rot=x,y,z] | project <projector> build [instant]",
-				"loads a grid or blueprint onto a projector, sets offset and rotation, or builds buildable blocks", args => RunProject(args));
+			On("project", "project <projector> <grid|blueprint|prefab|file.sbc> [offset=x,y,z] [rot=x,y,z] [keepids] | project <projector> build [instant]",
+				"loads a grid or blueprint onto a projector, sets offset and rotation, or builds buildable blocks; keepids loads it as the blueprint screen does, so the projected blocks keep their (remapped) EntityIds instead of 0", args => RunProject(args));
 
 			On("invoke", "invoke <block> [arg] [action=<id>]",
 				"runs a programmable block, camera raycast, broadcast message, transponder signal, laser antenna connect or parameterized action", args => RunInvoke(args));
@@ -965,7 +965,10 @@ namespace SETestKitBridge
 				throw new Mistake("no grid, blueprint or prefab '" + source + "' to project");
 			Vector3I? off = offText == null ? (Vector3I?)null : Vector3I.Round(Vector(offText));
 			Vector3I? rot = rotText == null ? (Vector3I?)null : Vector3I.Round(Vector(rotText));
-			proj.SetProjectedGrid(ob);
+			if (args.Flag("keepids"))
+				LoadProjectionKeepingIds(proj, ob);
+			else
+				proj.SetProjectedGrid(ob);
 			bool adjusted = false;
 			int settleAt = 0;
 			int maxSettleAt = 0;
@@ -984,6 +987,61 @@ namespace SETestKitBridge
 				}
 				return tick >= settleAt && (proj.RemainingBlocks > 0 || tick >= maxSettleAt);
 			}, 5, "projection");
+		}
+
+		/// <summary>
+		/// SetProjectedGrid runs ProcessCubeGrid on the clone it keeps, which zeroes every block's EntityId. The blueprint screen
+		/// (IMyProjector.LoadBlueprint) zeroes the originals and keeps the remapped clones, so the projected blocks have ids.
+		/// LoadBlueprint takes a file path, so the grid goes through a throwaway blueprint file in the mod's storage folder.
+		/// </summary>
+		void LoadProjectionKeepingIds(IMyProjector proj, MyObjectBuilder_CubeGrid ob)
+		{
+			if (!ob.PositionAndOrientation.HasValue)
+				ob.PositionAndOrientation = new MyPositionAndOrientation(Vector3D.Zero, Vector3.Forward, Vector3.Up);
+			var defs = new MyObjectBuilder_Definitions
+			{
+				ShipBlueprints = new[]
+				{
+					new MyObjectBuilder_ShipBlueprintDefinition
+					{
+						Id = new SerializableDefinitionId(typeof(MyObjectBuilder_ShipBlueprintDefinition), "setk-keepids"),
+						CubeGrids = new[] { ob }
+					}
+				}
+			};
+			const string file = "keepids.sbc";
+			string service = ModContext.ModServiceName;
+			string folder = (string.IsNullOrEmpty(service) || string.Equals(service, "steam", StringComparison.OrdinalIgnoreCase) ? "" : service + "_")
+				+ ModContext.ModId + "_SETestKitBridge";
+			try
+			{
+				// SerializeToXML declares utf-16 and the storage file is utf-8: the game's XML reader refuses that.
+				Write(file, MyAPIGateway.Utilities.SerializeToXML(defs).Replace("encoding=\"utf-16\"", "encoding=\"utf-8\""));
+				string path = System.IO.Path.Combine(MyAPIGateway.Utilities.GamePaths.UserDataPath, "Storage", folder, file);
+				bool hadScreen = !string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen);
+				bool loaded;
+				try
+				{
+					loaded = proj.LoadBlueprint(path);
+				}
+				catch (Exception e)
+				{
+					// LoadBlueprint ends by opening the projector's control panel, as when the blueprint screen closes. That throws in the
+					// engine, which has no panel to switch, but only after the projection was requested.
+					if (e.StackTrace == null || !e.StackTrace.Contains("MyTerminalControlPanel"))
+						throw;
+					loaded = true;
+				}
+				if (!hadScreen && !string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen))
+					MyAPIGateway.Gui.CloseTerminalScreen();
+				if (!loaded)
+					throw new Exception("the game could not load the projection from " + path);
+			}
+			finally
+			{
+				Delete(file);
+				Delete(file + "B5"); // the game caches a blueprint it loads in a binary copy beside it
+			}
 		}
 
 		void RunInvoke(Args args)
