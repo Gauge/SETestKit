@@ -50,7 +50,7 @@ from xml.sax.saxutils import escape
 from . import faults, screen, world
 from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, mdk_projects, read_text, remove,
                      replace_file, wait_for_load, write_text)
-from .game import (BRIDGE, check_lease, clean_recording as _clean_recording, clear_lease, dir_sha256, env, file_sha256,
+from .game import (BRIDGE, check_lease, clean_recording as _clean_recording, note_recording as _note_recording, clear_lease, dir_sha256, env, file_sha256,
                    finish_lease, game, lease_alive, recover, status_line, take_out_mods, write_lease)
 RENDER_CRASH = 'Exception in render!'
 CRASH = re.compile('MyInitializer\\.OnCrash|' + RENDER_CRASH)
@@ -361,7 +361,12 @@ class Live:
             shutil.copy2(self.kept, self.last)
 
     def stop(self, force=False):
+        ours = self.game.running()
+        if ours:  # its frames, up to the last one it writes as it stops
+            self.note_recording()
         self.game.stop()
+        if ours:
+            self.note_recording()
         self.restore_last()
         remove(self.kept)
         remove(self.game.state / 'LastSession.target')
@@ -393,8 +398,14 @@ class Live:
         existed = bool(lines and lines[0] == '1')
         return existed, set(lines[1:])
 
+    def note_recording(self):
+        _note_recording(self.game.roaming, self.game.state)
+
     def clean_recording(self, finish=False):
-        """Deletes only img_*.png frames created since snapshot_recording(); removes Recording/ on finish only if it did not exist before."""
+        """Deletes only the frames setk's own game recorded since snapshot_recording() (noted by name and hash, while it
+        runs); removes Recording/ on finish only if it did not exist before."""
+        if self.game.running():
+            self.note_recording()
         _clean_recording(self.game.roaming, self.game.state, finish=finish)
 
     def recording_progress(self):
@@ -705,7 +716,8 @@ def main(argv):
     if command == 'down' and set(args) - {'--force'}:
         raise Fail('usage: setk live down [--force]')
     check_lease(live.game.state, live.ctx.root)
-    recover(live.game, force=force)
+    if force:  # without it, main.py has already recovered, once per command
+        recover(live.game, force=True)
     with alone(live.busy, 'setk live %s in %s' % (' '.join(argv), live.ctx.root)):
         prev = check_lease(live.game.state, live.ctx.root)
         since = prev['since'] if lease_alive(prev) else time.time()

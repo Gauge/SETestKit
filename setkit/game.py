@@ -26,6 +26,7 @@ LEFTOVER_FILES = (
     'added',
     'film_mode',
     'recording_before',
+    'recording_ours',
     'null-sink',
     'display',
     'game.pid',
@@ -281,24 +282,60 @@ def restore_last_session(state, force=False):
     return 'changed'
 
 
+FRAME = re.compile(r'^img_\d+\.png$')
+RECORDED = 'recording_ours'  # name and sha256 of every frame setk's own game recorded
+
+
+def note_recording(roaming, state):
+    """Notes the frames in Recording/ that are new since snapshot_recording(), by name and hash. Called only while
+    (or right after) a game setk started records: then nobody else can have written them."""
+    snap, rec = Path(state) / 'recording_before', Path(roaming) / 'Recording'
+    if not snap.is_file() or not rec.is_dir():
+        return
+    keep = set(read_text(snap).splitlines()[1:])
+    noted_file = Path(state) / RECORDED
+    noted = {}
+    for line in (read_text(noted_file).splitlines() if noted_file.is_file() else []):
+        name, _, digest = line.partition('\t')
+        noted[name] = digest
+    new = []
+    for p in sorted(rec.iterdir()):
+        if FRAME.match(p.name) and p.name not in keep and p.is_file():
+            try:
+                digest = file_sha256(p)
+            except OSError:
+                continue
+            if noted.get(p.name) != digest:
+                new.append('%s\t%s\n' % (p.name, digest))
+    if new:
+        with open(noted_file, 'a', encoding='utf-8') as f:
+            f.writelines(new)
+
+
 def clean_recording(roaming, state, finish=False):
-    """Deletes img_*.png frames created since snapshot_recording(); removes Recording/ on finish if it did not exist before."""
-    snap = Path(state) / 'recording_before'
-    if not snap.is_file():
+    """Deletes only the frames note_recording() noted, while each still has the content noted: whatever else is in
+    Recording/ (the player's frames, from before or since) stays. Removes Recording/ on finish if setk made it and it
+    is empty."""
+    snap, noted_file = Path(state) / 'recording_before', Path(state) / RECORDED
+    if not snap.is_file() and not noted_file.is_file():
         return False
-    lines = read_text(snap).splitlines()
+    lines = read_text(snap).splitlines() if snap.is_file() else ['1']
     existed = bool(lines and lines[0] == '1')
-    keep = set(lines[1:])
+    noted = {}
+    for line in (read_text(noted_file).splitlines() if noted_file.is_file() else []):
+        name, _, digest = line.partition('\t')
+        noted.setdefault(name, set()).add(digest)
     rec = Path(roaming) / 'Recording'
     cleaned = False
     if rec.is_dir():
-        for p in list(rec.iterdir()):
-            if re.match(r'^img_\d+\.png$', p.name) and p.name not in keep:
-                try:
+        for name, digests in noted.items():
+            p = rec / name
+            try:
+                if FRAME.match(name) and p.is_file() and file_sha256(p) in digests:
                     p.unlink()
                     cleaned = True
-                except OSError:
-                    pass
+            except OSError:
+                pass
         if finish and not existed:
             try:
                 if not any(rec.iterdir()):
@@ -308,6 +345,7 @@ def clean_recording(roaming, state, finish=False):
                 pass
     if finish:
         remove(snap)
+    remove(noted_file)
     return cleaned
 
 
@@ -345,7 +383,7 @@ def leftovers(g):
         items.append('Mods/ notes')
     if (g.roaming / 'Storage' / ('%s_%s' % (BRIDGE, BRIDGE))).exists():
         items.append('bridge storage')
-    if (g.state / 'recording_before').is_file() or (g.state / 'film_mode').is_file():
+    if any((g.state / name).is_file() for name in ('recording_before', RECORDED, 'film_mode')):
         items.append('recording state')
     if (g.state / 'null-sink').is_file() or (g.state / 'display').is_file() or (g.state / 'game.pid').is_file():
         items.append('game state')
@@ -427,7 +465,9 @@ def recover(g, force=False):
             elif cfg_left_file.is_file():
                 cfg_matches = file_sha256(g.cfg) == read_text(cfg_left_file).strip()
         if was_running:  # only with force: setk live down --force
+            note_recording(g.roaming, g.state)
             g.kill()
+            note_recording(g.roaming, g.state)
             restored.append('stopped game')
         elif any((g.state / name).is_file() for name in ('null-sink', 'display', 'game.pid')):
             g.kill()  # no game runs (checked above, under the lock): clears what the last one left
@@ -461,7 +501,7 @@ def recover(g, force=False):
         if bridge_storage.exists():
             remove(bridge_storage)
         remove(g.state / 'film_mode')
-        if (g.state / 'recording_before').is_file():
+        if (g.state / 'recording_before').is_file() or (g.state / RECORDED).is_file():
             clean_recording(g.roaming, g.state, finish=True)
             restored.append('Recording/')
         if stale:

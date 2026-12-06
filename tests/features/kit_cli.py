@@ -838,6 +838,7 @@ class Workspaces(unittest.TestCase):
             g = FakeGame(ctx)
             g.kill = lambda: None
             g.played = lambda: False
+            g.running = lambda: False
             self.assertTrue((g.state / 'SpaceEngineers.cfg.user').is_file())
             self.assertFalse((legacy / 'SpaceEngineers.cfg.user').exists())
 
@@ -1020,9 +1021,11 @@ class EffectFilm(unittest.TestCase):
             fake_roaming.mkdir()
             fake_state.mkdir()
 
+            up = []  # whether the fake game setk started runs (and records)
+
             def _fake_live():
                 lv = Live.__new__(Live)
-                lv.game = SimpleNamespace(roaming=fake_roaming, state=fake_state, stop=lambda: None)
+                lv.game = SimpleNamespace(roaming=fake_roaming, state=fake_state, stop=up.clear, running=lambda: bool(up))
                 lv.kept = fake_state / 'LastSession.user.sbl'
                 lv.added = fake_state / 'added'
                 lv.mods = fake_roaming / 'Mods'
@@ -1035,6 +1038,7 @@ class EffectFilm(unittest.TestCase):
             lv = _fake_live()
             rec_dir = fake_roaming / 'Recording'
             lv.snapshot_recording()
+            up.append(1)
             rec_dir.mkdir()
             (rec_dir / 'img_00000010.png').write_bytes(b'x' * 100)
             lv.stop()  # simulates a later `setk live down` after a crash
@@ -1046,6 +1050,7 @@ class EffectFilm(unittest.TestCase):
             (rec_dir / 'img_00000001.png').write_bytes(b'player1' * 20)
             (rec_dir / 'img_00000002.png').write_bytes(b'player2' * 20)
             lv.snapshot_recording()
+            up.append(1)
             # Simulate our filming run adding new frames
             (rec_dir / 'img_00000050.png').write_bytes(b'ours50' * 20)
             (rec_dir / 'img_00000051.png').write_bytes(b'ours51' * 20)
@@ -1072,6 +1077,26 @@ class EffectFilm(unittest.TestCase):
             lv.stop()
             self.assertTrue((rec_dir / 'img_00000001.png').is_file())
             self.assertTrue((rec_dir / 'img_00000002.png').is_file())
+
+            # 10d. Filming interrupted, setk's game gone; the player records before setk live down: only frames setk's
+            # game recorded go, and a frame of ours the player's recording overwrote stays
+            lv.snapshot_recording()
+            up.append(1)
+            (rec_dir / 'img_00000200.png').write_bytes(b'ours200' * 20)
+            (rec_dir / 'img_00000201.png').write_bytes(b'ours201' * 20)
+            lv.clean_recording(finish=False)  # mid-run: notes and deletes them
+            (rec_dir / 'img_00000202.png').write_bytes(b'ours202' * 20)
+            (rec_dir / 'img_00000203.png').write_bytes(b'ours203' * 20)
+            lv.note_recording()
+            up.clear()  # setk and its game die
+            (rec_dir / 'img_00000203.png').write_bytes(b'player203' * 20)
+            (rec_dir / 'img_00000300.png').write_bytes(b'player300' * 20)
+            lv.stop()
+            self.assertFalse((rec_dir / 'img_00000202.png').exists())
+            self.assertEqual((rec_dir / 'img_00000203.png').read_bytes(), b'player203' * 20)
+            self.assertEqual((rec_dir / 'img_00000300.png').read_bytes(), b'player300' * 20)
+            self.assertTrue((rec_dir / 'img_00000001.png').is_file())
+            self.assertFalse((fake_state / 'recording_ours').exists())
 
             # 11. Control.patience scales when LIVE_VIDEO_RECORD=1 and restores normally
             from setkit import control
@@ -1379,6 +1404,8 @@ class LiveRecovery(unittest.TestCase):
         write_text(rec / 'user_keep.png', 'keep')
         write_text(rec / 'img_0001.png', 'frame')
         write_text(fx.state / 'recording_before', '1\nuser_keep.png\n')
+        write_text(fx.state / 'recording_ours', 'img_0001.png\t%s\n' % game_mod.file_sha256(rec / 'img_0001.png'))
+        write_text(rec / 'img_0002.png', 'the player recorded this since')
         write_text(fx.state / 'film_mode', 'x')
         # 5. Lease
         if pid is not None:
@@ -1467,6 +1494,8 @@ class LiveRecovery(unittest.TestCase):
                 self.assertFalse((fx.roaming / 'Storage' / 'SETestKitBridge_SETestKitBridge').exists())
                 self.assertFalse((fx.roaming / 'Recording' / 'img_0001.png').exists())
                 self.assertTrue((fx.roaming / 'Recording' / 'user_keep.png').is_file())
+                self.assertTrue((fx.roaming / 'Recording' / 'img_0002.png').is_file())
+                self.assertFalse((fx.state / 'recording_ours').exists())
 
                 code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
                 self.assertEqual(code, 0, out)
@@ -1546,7 +1575,7 @@ class LiveRecovery(unittest.TestCase):
             other.kill = Mock()
             for cmd in (('doctor',), ('publish',), ('live', 'deploy'), ('live', 'errors')):
                 _, out = self.setk_fake(fx, *cmd, cwd=fx.mod_b, game=other)
-                self.assertIn('not touching it', out, cmd)
+                self.assertEqual(out.count('not touching it'), 1, (cmd, out))  # recovery runs once per command
                 self.assertNotIn('restored', out, cmd)
             (fx.state / 'lease').unlink(missing_ok=True)  # an older setk writes none
             _, out = self.setk_fake(fx, 'doctor', cwd=fx.mod_b, game=other)

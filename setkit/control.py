@@ -257,11 +257,13 @@ def main(argv, live=None):
         lines = split(' '.join(argv))
     if not any(line.strip() and not line.strip().startswith('#') for line in lines):
         raise Fail('nothing to run')
+    standalone = live is None  # setk live do: main.py has already recovered
     live = live or running()
     is_live = live.command == 'live'
     if is_live:
         check_lease(live.game.state, live.ctx.root)
-        recover(live.game)
+        if standalone:
+            recover(live.game)
     with alone(live.busy, 'setk do in %s' % live.ctx.root):
         since = None
         if is_live:
