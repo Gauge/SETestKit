@@ -60,10 +60,12 @@ def main(argv):
     if has_game:
         got, _, diff = version.game_status(ctx.bin64)
         behind = update.behind(ctx.bin64)
+        keen = update.keen_notice(ctx.bin64)
+        extra = keen or behind
         if diff:
-            warn('game version', '%s; %s' % (diff, behind) if behind else diff)
-        elif behind:
-            warn('game version', '%s; %s' % (got, behind) if got else behind)
+            warn('game version', '%s; %s' % (diff, extra) if extra else diff)
+        elif extra:
+            warn('game version', '%s; %s' % (got, extra) if got else extra)
         elif got:
             ok('game version', got)
         note = update.state(ctx.bin64).get('note')

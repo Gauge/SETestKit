@@ -108,7 +108,9 @@ namespace SETestKit.Testing
         /// <summary>The game asks .NET whether a mod or the game has a file, and .NET knows no Windows paths on Linux: AnyCaseFiles does.</summary>
         static IEnumerable<CodeInstruction> AnyCase(IEnumerable<CodeInstruction> code)
         {
-            return code.MethodReplacer(AccessTools.Method(typeof(File), "Exists"), AccessTools.Method(typeof(MyFileSystem), "FileExists"));
+            MethodInfo exists = Look.Method(typeof(File), nameof(File.Exists), BindingFlags.Static | BindingFlags.Public, new[] { typeof(string) });
+            MethodInfo gameExists = Look.Method(typeof(MyFileSystem), "FileExists", BindingFlags.Static | BindingFlags.Public, new[] { typeof(string) });
+            return exists != null && gameExists != null ? code.MethodReplacer(exists, gameExists) : code;
         }
 
         [HarmonyPatch(typeof(MyAPIUtilities), "VRage.Game.ModAPI.IMyUtilities.FileExistsInModLocation")]
@@ -339,7 +341,7 @@ namespace SETestKit.Testing
         {
             static readonly ConditionalWeakTable<MyTypeTable, object> OfflineTables = new ConditionalWeakTable<MyTypeTable, object>();
             static readonly ConditionalWeakTable<MyEventTable, object> OfflineEvents = new ConditionalWeakTable<MyEventTable, object>();
-            static readonly MethodInfo MakeOfflineSite = typeof(OfflineReplication).GetMethod("CreateSite", BindingFlags.Static | BindingFlags.NonPublic);
+            static readonly MethodInfo MakeOfflineSite = typeof(OfflineReplication).GetMethod(nameof(CreateSite), BindingFlags.Static | BindingFlags.NonPublic);
 
             [ThreadStatic]
             static bool registeringOffline;

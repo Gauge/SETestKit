@@ -25,7 +25,7 @@ usage: setk <command> [args]        new here? setk guide
     version                    print the kit's version
     decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
     search <words>             find game types, members, references and descendants
-    update                     after a game update: is the engine all right on the new game?
+    update [--status|--notes]  after a game update: engine check, Keen release status, or patch notes
     workshop <id>              a Steam Workshop item's title, tags and description
     workshop comments [<id> ...]  public comments, discussion topics and replies
     selftest                   the kit's own tests

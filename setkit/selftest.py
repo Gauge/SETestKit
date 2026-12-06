@@ -87,7 +87,7 @@ def check(ok, what, detail=''):
 
 def setk(*args, cwd=None, **more):
     """Runs setk as its own process, so each test sees what a person would."""
-    env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, **more)
+    env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, SETK_NO_NEWS='1', **more)
     p = subprocess.run([sys.executable, str(KIT / 'setk')] + [str(a) for a in args], cwd=cwd and str(cwd), env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.returncode, p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
@@ -700,11 +700,36 @@ def test_update(work):
     setk('sim', 'down', cwd=features)
     check('did not build' in read_text(update.found(game, '.txt')) and update.state(game).get('use') == 'adapted', 'the engine no longer builds', read_text(update.found(game, '.txt')))
     check('4 of 5 scenarios passed' in out and 'screen.gentex' in out, 'it works all the same, but for what is gone', out)
+    check('SETestKit: missing game members: Game.m_targetMs' in out, 'a string-looked-up member disappearing is reported instead of crashing', out)
+
+    # Subtle update: builds cleanly and scenarios pass, but a patched method body changed and a whitelist entry was removed.
+    subtle = work / 'game_subtle/Bin64'
+    shutil.copytree(real, subtle)
+    link_folder(subtle.parent / 'Content', real.parent / 'Content')
+    code, out = update.build(real).run('--next', real, subtle, 'subtle')
+    check(code == 0, 'a subtle game update builds', out)
+    code, out = setk('sim', 'test', 'power', cwd=features, SETK_BIN64=str(subtle))
+    setk('sim', 'down', cwd=features)
+    check(code == 0 and '1 of 1 scenarios passed' in out, 'scenarios pass on the subtle update', out)
+    orig_scenarios, orig_fit = update.scenarios, update.fit
+    try:
+        update.scenarios = lambda b, *n: (1, [], '1 of 1 scenarios passed\n')
+        update.fit = lambda b: None    # keep FITTED on the real game
+        update.check(subtle)
+    finally:
+        update.scenarios, update.fit = orig_scenarios, orig_fit
+    subtle_report = read_text(update.found(subtle, '.txt'))
+    check('all 1 scenarios pass' in subtle_report and 'REWRITTEN ' in subtle_report, 'change report still written with REWRITTEN when all scenarios pass', subtle_report)
+    check('REMOVED Sandbox.Game.MyExplosionFlags' in subtle_report, 'change report lists removed script whitelist entry', subtle_report)
+    check('previous report:' in subtle_report, 'change report keeps the previous report findable', subtle_report)
+    code, out = setk('check', cwd=work / 'SetkSelftest', SETK_BIN64=str(subtle))
+    check('script whitelist differs' in out, 'setk check warns in one line when whitelist differs', out)
+
     (game / 'Sandbox.Graphics.dll').unlink()
     code, out = setk('sim', 'do', 'expect player exists=true', cwd=work / 'SetkSelftest', SETK_BIN64=str(game))
     check(code == 2 and 'passed' not in out and 'does not run on the installed game' in out, 'a game it cannot run on: commands fail and say so', out)
     for file in update.HOME.glob('*.*'):
-        if file.stem != update.game(real):
+        if file.stem not in (update.game(real), 'latest', 'keen_news', 'noticed'):
             remove(file)
 
 

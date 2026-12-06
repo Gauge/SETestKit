@@ -17,7 +17,10 @@ namespace SETestKit.Testing
         {
             var idle = (Idle)(object)Of(typeof(T));
             foreach (var member in members)
+            {
+                Look.InterfaceMember(typeof(T), member.name);
                 idle.own[member.name] = member.does;
+            }
             return (T)(object)idle;
         }
 

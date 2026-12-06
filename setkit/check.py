@@ -11,6 +11,7 @@ Generated projects live in out/setk/check. Exit 1 if anything fails.
 import re
 import shutil
 
+from . import update
 from .common import KIT, Context, build_errors, dotnet_build, read_text, write_text
 
 NOT_PACKED = {'bin', 'obj', 'out', 'tests', 'tools'}
@@ -107,6 +108,9 @@ def main(argv):
         print(__doc__)
         return 2
     ctx = Context().need_mod().need_game()
+    drift = update.whitelist_notice(ctx.bin64)
+    if drift:
+        print(drift, flush=True)
     check = Check(ctx)
     project = ctx.cfg('mod', 'project')
     scripts, _ = ctx.scripts_and_content()

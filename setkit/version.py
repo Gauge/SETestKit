@@ -1,9 +1,10 @@
 """setk version    print the kit's version and the game version it was tested on."""
+import json
 import os
 import struct
 from pathlib import Path
 
-from .common import Context, Fail
+from .common import Context, Fail, kit_out, read_text, write_text
 
 VERSION = '1.2.0'
 GAME_VERSION = '1.211.019'
@@ -162,12 +163,21 @@ def headline():
 
 def game_status(bin64=None):
     """(installed version, -1|0|1 vs recorded, explanation when they differ)."""
+    if bin64 is None:
+        try:
+            bin64 = Context().bin64
+        except Fail:
+            bin64 = os.environ.get('SETK_BIN64') or ''
     got = installed(bin64)
     if not got:
         return '', 0, ''
     cur, rec = parse(got), parse(GAME_VERSION)
     if cur > rec:
-        return got, 1, 'installed game is %s, newer than this kit (made for %s): update the kit (git pull --ff-only in the kit folder)' % (got, GAME_VERSION)
+        from . import update
+        eng = update.engine_state(bin64)
+        rep = update.report_path(bin64)
+        detail = 'engine: %s, report: %s' % (eng, rep) if rep else 'engine: %s' % eng
+        return got, 1, "game updated %s -> %s (%s); tell the kit's owner" % (GAME_VERSION, got, detail)
     if cur < rec:
         return got, -1, 'installed game is %s, older than this kit (made for %s): update Space Engineers in Steam' % (got, GAME_VERSION)
     return got, 0, ''
@@ -177,6 +187,45 @@ def newer_game(bin64=None):
     """One-line notice when the installed game is newer than GAME_VERSION, else ''."""
     _, rel, note = game_status(bin64)
     return note if rel > 0 else ''
+
+
+def _noticed_file():
+    return kit_out() / 'game' / 'noticed.json'
+
+
+def _remember_once(key):
+    """Returns True the first time key is seen, False afterwards."""
+    path = _noticed_file()
+    seen = []
+    if path.is_file():
+        try:
+            seen = json.loads(read_text(path))
+            if not isinstance(seen, list):
+                seen = []
+        except (ValueError, OSError):
+            seen = []
+    if key in seen:
+        return False
+    seen.append(key)
+    try:
+        write_text(path, json.dumps(seen[-20:]))
+    except OSError:
+        pass
+    return True
+
+
+def newer_game_once(bin64=None):
+    """One-line notice on the first run after the game or Keen's release changed, else ''."""
+    got, rel, note = game_status(bin64)
+    lines = []
+    if rel > 0 and note and _remember_once('installed:' + got):
+        lines.append(note)
+    if bin64:
+        from . import update
+        keen = update.keen_notice(bin64)
+        if keen and _remember_once('keen:' + keen.split(',')[0]):
+            lines.append(keen)
+    return '\n'.join(lines)
 
 
 def selftest_update_hint(bin64=None):

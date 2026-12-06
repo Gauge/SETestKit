@@ -2,6 +2,7 @@
 # "No script can" means exactly that: use the screen (key, click, type, shot, looks), a command of the mod's own, or an offline test.
 
 kit version, doctor | | setk version prints the kit version. setk doctor includes it and on Windows warns if PowerShell's execution policy blocks setk.ps1.
+game update, update status, patch notes, whitelist drift | | setk update writes a change report on every game change (including REWRITTEN methods, missing string lookups and whitelist drift vs MDK2 analyzers). setk update --status prints one line with Keen's latest release, Steam state, engine state and report status; setk update --notes [version] prints and saves Keen's plain-text patch notes.
 kit bug report | | setk how report explains how to reproduce and report a problem with the kit.
 game code search, decompile | | setk search <words> finds names: exact ones first, then types. Use search uses <Type or Member or Type::Member> for static references, including inherited members. Use search derives <Type> for descendants (also inherits and implements). The offline CLI scenarios are in tests/features/kit_cli.py.
 workshop comments, steam discussions, workshop replies | | setk workshop comments reads public comments, topics and replies. See setk how workshop for date filters and full text. The offline CLI scenarios are in tests/features/kit_cli.py.
