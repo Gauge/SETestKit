@@ -163,7 +163,7 @@ def main(argv):
     if out.exists() and not force:
         raise Fail('%s exists (--force replaces it)' % out)
 
-    name, projects = root.name, mdk_projects(root)
+    projects = mdk_projects(root)
     if len(projects) > 1:
         dirs = [Path(p).parent.as_posix() for p in projects]
         raise Fail('%d mods here, each needs its own setk.ini: %s' % (len(projects), ', '.join('setk init "%s"' % d for d in dirs)))
@@ -175,6 +175,7 @@ def main(argv):
         raise Fail('an in-game script, not a mod: a programmable block runs it (setk how programmable block)' if list(root.glob('[Ss]cript.cs')) else
                    'no mod here: no Data folder with definitions or scripts. A new one: setk new (--force writes setk.ini anyway)')
     content = mods[0] if mods else root
+    name = Path(project).stem if project else content.name     # not the checkout's folder, which a worktree names after its branch
     workshop = None
     for sbmi in find(root, 'modinfo.sbmi', 3):
         ids = re.findall(r'<(?:Id|WorkshopId)>([1-9]\d*)</', read_text(sbmi))

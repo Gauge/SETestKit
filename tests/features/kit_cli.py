@@ -759,6 +759,16 @@ class Workspaces(unittest.TestCase):
         self.assertTrue((existing / 'Tests/Mod.Tests/setk.local.props').is_file())
         self.assertEqual((existing / 'setk.ini').read_text(encoding='utf-8').count('[tests]'), 1)
 
+    def test_init_names_the_mod_not_its_checkout(self):
+        mdk, plain = self.root / 'fix-mdk-branch', self.root / 'fix-plain-branch'
+        self.write(mdk / 'Gun.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>\n')
+        self.write(mdk / 'Content/Data/Scripts/Gun/Core.cs', 'namespace Gun {}\n')
+        self.write(plain / 'src/Turret Pack/Data/Scripts/Turret/Core.cs', 'namespace Turret {}\n')
+        for folder, name in ((mdk, 'Gun'), (plain, 'Turret Pack')):
+            code, out = setk('init', cwd=folder)
+            self.assertEqual(code, 0, out)
+            self.assertIn('\nname = %s\n' % name, (folder / 'setk.ini').read_text(encoding='utf-8'))
+
     def test_lowercase_mdk_rider_files_and_world_xml_escape(self):
         from setkit import common, world
         mod = self.root / 'lower-mdk'
