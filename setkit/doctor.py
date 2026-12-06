@@ -1,6 +1,6 @@
 """setk doctor: what each part of the kit needs on this machine, what is there, and what is missing.
-Starts nothing. Writes the kit's local.ini when there is none and Steam knows where the game is. Exit 1
-when something is missing.
+Starts nothing. Writes the kit's local.ini when there is none, Steam knows where the game is, and
+SETK_BIN64 / SETK_MODS are unset. Exit 1 when something is missing.
 """
 import os
 import sys
@@ -68,7 +68,8 @@ def main(argv):
             ok('game version', got)
         note = update.state(ctx.bin64).get('note')
         (warn if note else ok)('engine (setk sim)', note or ('works on this version of the game' if note == '' else 'new game: the first command that needs it checks it'))
-    if not local.exists() and has_game and ctx.mods:
+    override = os.environ.get('SETK_BIN64') or os.environ.get('SETK_MODS')
+    if not local.exists() and has_game and ctx.mods and not override:
         try:
             write_text(local, '; This machine only (not committed).\n[mdk]\nbinarypath=%s\noutput=%s\n' % (ctx.bin64, ctx.mods))
             ok('kit local.ini', 'written: %s' % local)
