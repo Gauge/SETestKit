@@ -2,8 +2,8 @@
 the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
 
   up            deploy, build the world if missing, boot, load it (waits for the load gate)
-  down          stop the game, give the player back their graphics settings and LastSession,
-                and take test code back out of the Mods folder
+  down [--force]  stop the game, give the player back their graphics settings and LastSession,
+                and take test code back out of the Mods folder (--force restores changed backups too)
   reload        load the changed mod into the running game: deploy, fresh world, no restart
                 (starts the game when it is not up; LT_COLD=1 restarts it)
   world         rebuild the test world from the source save
@@ -16,7 +16,16 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
   say <text>    type into chat
   key <chord> [ms]      press keys, e.g. ctrl+shift+t
   click <x> <y> [button]   click in the game window
-  status        what is running, which log, which world
+  status        one line: lease (free or held by whom since when), game state, and any leftovers
+
+Lease and recovery: one mod folder uses the real game at a time (a lease recording folder, pid,
+command and start time). A second setk live from another folder while the holder is alive refuses
+in one line naming the holder. If a run is interrupted or killed (for example SIGKILL), its lease
+becomes stale and the next setk live, deploy, publish or doctor command automatically stops any
+orphaned setk-started game and restores SpaceEngineers.cfg, LastSession.sbl, Mods/ links and test
+code, and recording leftovers — only for items still exactly as setk left them. Changed items are
+left alone with their backups kept (run 'setk live down --force' to restore anyway). If Space
+Engineers is running outside setk (the player is playing), nothing is restored or touched.
 
 LT_MOD               local (default: this repository), workshop (the published copy) or none (no mod: the control run)
 LT_BRIDGE=0          without the mod that setk do talks to; LT_BRIDGE_DIR: another copy of it
@@ -28,6 +37,7 @@ LT_NO_PLANET=1       build a space world without adding Earth (used by setk effe
 LIVE_*               the top of game_linux.py and game_windows.py; LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_HIDE_HUD, LIVE_GFX for filming
 """
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -40,9 +50,8 @@ from xml.sax.saxutils import escape
 from . import faults, screen, world
 from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, mdk_projects, read_text, remove,
                      replace_file, wait_for_load, write_text)
-from .game import env, game
-
-BRIDGE = 'SETestKitBridge'
+from .game import (BRIDGE, check_lease, clean_recording as _clean_recording, clear_lease, dir_sha256, env, file_sha256,
+                   finish_lease, game, lease_alive, recover, status_line, take_out_mods, write_lease)
 RENDER_CRASH = 'Exception in render!'
 CRASH = re.compile('MyInitializer\\.OnCrash|' + RENDER_CRASH)
 PREFIX = re.compile(r'^[0-9-]+ [0-9:.]+ - Thread: +[0-9]+ -> +')
@@ -164,13 +173,21 @@ class Live:
             if not path.is_dir():
                 raise Fail('%s is not at %s (a Workshop item: subscribe once)' % (name, path))
             if name == BRIDGE or not os.path.lexists(self.mods / name):
-                self.note(self.mods / name)
+                self.note(self.mods / name, link=path)
             link_folder(self.mods / name, path)
 
-    def note(self, place, text=b''):
-        """Remembers a link, a file (by its content) or the mod's folder, for take_out."""
+    def note(self, place, text=b'', *, link=None, dir_hash=None):
+        """Remembers a link (with target), a file (by its content) or a folder (by its tree hash), for take_out."""
+        if link is not None:
+            spec = 'link:%s' % Path(link).resolve()
+        elif dir_hash is not None:
+            spec = 'dir:%s' % dir_hash
+        elif text:
+            spec = hashlib.sha256(text).hexdigest()
+        else:
+            spec = ''
         with open(self.added, 'a', encoding='utf-8') as f:
-            f.write('%s\t%s\n' % (place, hashlib.sha256(text).hexdigest() if text else ''))
+            f.write('%s\t%s\n' % (place, spec))
 
     def put(self, source, place):
         """Adds test code to a mod."""
@@ -178,22 +195,9 @@ class Live:
         place.write_bytes(source.read_bytes())
         self.note(place, source.read_bytes())
 
-    def take_out(self):
+    def take_out(self, force=False):
         """Takes everything noted out of the Mods folder again, whichever mod it was for: mods are published from there."""
-        for line in read_text(self.added).splitlines() if self.added.is_file() else []:
-            place, _, content = line.partition('\t')
-            place = Path(place)
-            if self.mods not in place.parents:
-                continue
-            if is_link(place) or (not content and place.is_dir()):
-                remove(place)
-            elif content and place.is_file() and hashlib.sha256(place.read_bytes()).hexdigest() == content:
-                place.unlink()
-                for parent in place.parents:
-                    if parent == self.mods or any(parent.iterdir()):
-                        break
-                    parent.rmdir()
-        remove(self.added)
+        take_out_mods(self.mods, self.added, force=force)
 
     @staticmethod
     def script_folder(mod):
@@ -239,8 +243,6 @@ class Live:
         write_text(self.loading, self.sources())
         if self.which == 'local':
             dest = self.mods / self.folder
-            if self.ctx.cfg('mod', 'keep') == 'no':
-                self.note(dest)
             remove(dest)
             if self.project:
                 # As an environment variable MSBuild reads as a property: a Mods path with spaces survives.
@@ -263,6 +265,8 @@ class Live:
                         inside(place.parent, place.name).rename(place)
                 if not (dest / 'Data').is_dir():
                     raise Fail('nothing deployed: no Data in %s ([mod] content, copy)' % self.ctx.scripts_and_content()[1])
+            if self.ctx.cfg('mod', 'keep') == 'no':
+                self.note(dest, dir_hash=dir_sha256(dest))
         if self.with_bridge and self.which == 'local':
             for source, place in self.command_files():
                 self.put(source, place)
@@ -333,6 +337,7 @@ class Live:
             raise Fail('no %s to point at the test world; run the game once in this profile' % self.last)
         if not self.kept.is_file() or not self.last_is_test():
             shutil.copy2(self.last, self.kept)
+        write_text(self.game.state / 'LastSession.target', json.dumps({'path': str(self.last), 'world': self.world.name}) + '\n')
 
     def last_is_test(self):
         """Whether the game's Continue leads to a test world."""
@@ -347,20 +352,24 @@ class Live:
             text = re.sub('<%s>[^<]*</%s>' % (tag, tag), lambda m: '<%s>%s</%s>' % (tag, escape(value), tag), text)
         with open(self.last, 'w', encoding='utf-8', newline='') as f:
             f.write(text)
+        write_text(self.game.state / 'LastSession.target',
+                   json.dumps({'path': str(self.last), 'world': self.world.name, 'sha256': file_sha256(self.last)}) + '\n')
 
     def restore_last(self):
         """Once the world has loaded, and again when the game stops: it records the test world at every save."""
         if self.kept.is_file() and self.last_is_test():
             shutil.copy2(self.kept, self.last)
 
-    def stop(self):
+    def stop(self, force=False):
         self.game.stop()
         self.restore_last()
         remove(self.kept)
-        self.take_out()
+        remove(self.game.state / 'LastSession.target')
+        self.take_out(force=True) if force else self.take_out()
         remove(self.bridge_storage())
         remove(self.game.state / 'film_mode')
         self.clean_recording(finish=True)
+        clear_lease(self.game.state)
 
     def recording_snapshot_file(self):
         return self.game.state / 'recording_before'
@@ -386,25 +395,7 @@ class Live:
 
     def clean_recording(self, finish=False):
         """Deletes only img_*.png frames created since snapshot_recording(); removes Recording/ on finish only if it did not exist before."""
-        existed, keep = self.recording_before()
-        if keep is None:
-            return
-        rec = self.game.roaming / 'Recording'
-        if rec.is_dir():
-            for p in list(rec.iterdir()):
-                if re.match(r'^img_\d+\.png$', p.name) and p.name not in keep:
-                    try:
-                        p.unlink()
-                    except OSError:
-                        pass
-            if finish and not existed:
-                try:
-                    if not any(rec.iterdir()):
-                        rec.rmdir()
-                except OSError:
-                    pass
-        if finish:
-            remove(self.recording_snapshot_file())
+        _clean_recording(self.game.roaming, self.game.state, finish=finish)
 
     def recording_progress(self):
         """(frame_count, newest_mtime) in Recording/ while -video_record runs, so slow recording is not mistaken for a freeze."""
@@ -548,6 +539,7 @@ class Live:
             if RENDER_CRASH in text:
                 break
             if 'MyConfig.Save() - END' in text:
+                self.game.record_cfg_left()
                 time.sleep(4)
                 break
             time.sleep(1)
@@ -688,11 +680,7 @@ class Live:
         return distinct((line for line in self.lines() if pattern.search(line)), limit)
 
     def status(self):
-        state = 'running%s' % {'hosted': ', players can join', 'dedicated': ', as a dedicated server'}.get(self.mode, '') if self.game.running() else 'running, but not started by setk' if self.game.played() else 'not running'
-        print('mod      %s (%s), Mods/%s, LT_MOD=%s' % (self.name, self.ctx.root, self.folder, self.which))
-        print('world    %s (from %s)' % (self.world, self.source))
-        print('game     %s' % state)
-        print('log      %s' % self.game.newest_log())
+        print(status_line(self.game))
 
 
 def main(argv):
@@ -704,14 +692,28 @@ def main(argv):
     known = ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test', 'do')
     if command not in known or len(args) < needs.get(command, 0):
         raise Fail('usage: setk live %s (setk live help)' % '|'.join(known))
+    if command == 'status':
+        print(status_line(game(Context().need_game(mods=True))))
+        return 0
     live = Live()
     if command == 'do':
         from . import control
         return control.main(args, live)
-    if command in ('watch', 'status', 'errors', 'log'):  # these only look, or wait for their own moment
+    if command in ('watch', 'errors', 'log'):  # these only look, or wait for their own moment
         return run(live, command, args)
+    force = command == 'down' and '--force' in args
+    if command == 'down' and set(args) - {'--force'}:
+        raise Fail('usage: setk live down [--force]')
+    check_lease(live.game.state, live.ctx.root)
+    recover(live.game, force=force)
     with alone(live.busy, 'setk live %s in %s' % (' '.join(argv), live.ctx.root)):
-        return run(live, command, args)
+        prev = check_lease(live.game.state, live.ctx.root)
+        since = prev['since'] if lease_alive(prev) else time.time()
+        write_lease(live.game.state, live.ctx.root, 'setk live ' + ' '.join(argv), kind='command', since=since)
+        try:
+            return run(live, command, args)
+        finally:
+            finish_lease(live.game, live.ctx.root, 'setk live ' + command, since)
 
 
 def run(live, command, args):
@@ -719,7 +721,7 @@ def run(live, command, args):
         live.up()
         return 1 if live.broke else 0
     elif command == 'down':
-        live.stop()
+        live.stop(force=True) if '--force' in args else live.stop()
         print('down')
     elif command in ('reload', 'watch'):
         getattr(live, command)()

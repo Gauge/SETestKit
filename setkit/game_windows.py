@@ -199,6 +199,10 @@ class WindowsGame(Game):
     def played(self):
         return self._pid() is None and 'spaceengineers.exe' in processes().values()
 
+    def game_pid(self):
+        pid = self._pid()
+        return (pid, started(pid)) if pid else (None, 0)
+
     def steam_running(self):
         return steam_running()
 

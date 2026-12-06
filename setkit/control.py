@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import steps
 from .common import KIT, Context, Fail, alone, read_text, remove, replace_file, write_text
+from .game import check_lease, finish_lease, lease_alive, recover, write_lease
 from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*(spawn|project)\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
@@ -257,14 +258,27 @@ def main(argv, live=None):
     if not any(line.strip() and not line.strip().startswith('#') for line in lines):
         raise Fail('nothing to run')
     live = live or running()
+    is_live = live.command == 'live'
+    if is_live:
+        check_lease(live.game.state, live.ctx.root)
+        recover(live.game)
     with alone(live.busy, 'setk do in %s' % live.ctx.root):
-        wanted = mode('\n'.join(lines))
-        if wanted != 'offline':
-            live.expect_players('\n'.join(lines))
-            live.open_to_players(wanted)
-        if not live.game.running():
-            live.up()
-        return run(live, lines)
+        since = None
+        if is_live:
+            prev = check_lease(live.game.state, live.ctx.root)
+            since = prev['since'] if lease_alive(prev) else time.time()
+            write_lease(live.game.state, live.ctx.root, 'setk live do', kind='command', since=since)
+        try:
+            wanted = mode('\n'.join(lines))
+            if wanted != 'offline':
+                live.expect_players('\n'.join(lines))
+                live.open_to_players(wanted)
+            if not live.game.running():
+                live.up()
+            return run(live, lines)
+        finally:
+            if is_live:
+                finish_lease(live.game, live.ctx.root, 'setk live do', since)
 
 
 def running():

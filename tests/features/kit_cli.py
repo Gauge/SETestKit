@@ -1279,5 +1279,299 @@ class EffectTools(unittest.TestCase):
             self.assertIn('DISTORTION', out, 'setk how %s missed DISTORTION' % (q,))
 
 
+class LiveRecovery(unittest.TestCase):
+    SAMPLE_CFG = (
+        '<?xml version="1.0" encoding="utf-8"?>\r\n'
+        '<Dictionary xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\r\n'
+        '  <Data>\r\n'
+        '    <dictionary>\r\n'
+        '      <item><Key>WindowMode</Key><Value><Value xsi:type="xsd:string">2</Value></Value></item>\r\n'
+        '      <item><Key>ScreenWidth</Key><Value><Value xsi:type="xsd:string">2560</Value></Value></item>\r\n'
+        '      <item><Key>ScreenHeight</Key><Value><Value xsi:type="xsd:string">1440</Value></Value></item>\r\n'
+        '      <item><Key>RefreshRate</Key><Value><Value xsi:type="xsd:string">60000</Value></Value></item>\r\n'
+        '      <item><Key>FieldOfView</Key><Value><Value xsi:type="xsd:string">90</Value></Value></item>\r\n'
+        '    </dictionary>\r\n'
+        '  </Data>\r\n'
+        '</Dictionary>\r\n'
+    )
+    SAMPLE_LAST = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<MyObjectBuilder_LastSession>\n'
+        '  <Path>C:\\Users\\player\\Saves\\123\\MySurvival</Path>\n'
+        '  <GameName>MySurvival</GameName>\n'
+        '  <RelativePath>MySurvival</RelativePath>\n'
+        '</MyObjectBuilder_LastSession>\n'
+    )
+
+    def _make_env(self, root):
+        bin64 = root / 'Game' / 'Bin64'
+        bin64.mkdir(parents=True)
+        (bin64 / 'VRage.Game.dll').write_bytes(b'')
+        (root / 'Game' / 'Content').mkdir(parents=True)
+        roaming = root / 'Roaming' / 'SpaceEngineers'
+        mods = roaming / 'Mods'
+        mods.mkdir(parents=True)
+        (roaming / 'SpaceEngineers.cfg').write_text(self.SAMPLE_CFG, encoding='utf-8')
+        saves = roaming / 'Saves' / '1234567891011'
+        saves.mkdir(parents=True)
+        (saves / 'LastSession.sbl').write_text(self.SAMPLE_LAST, encoding='utf-8')
+        state_home = root / 'state_home'
+        state_home.mkdir()
+        mod_a = root / 'ModA'
+        (mod_a / 'Data' / 'Scripts' / 'ModA').mkdir(parents=True)
+        (mod_a / 'setk.ini').write_text('[mod]\nname = ModA\nfolder = ModA\n', encoding='utf-8')
+        mod_b = root / 'ModB'
+        (mod_b / 'Data' / 'Scripts' / 'ModB').mkdir(parents=True)
+        (mod_b / 'setk.ini').write_text('[mod]\nname = ModB\nfolder = ModB\n', encoding='utf-8')
+        env = {'SETK_BIN64': str(bin64), 'SETK_MODS': str(mods)}
+        if os.name == 'nt':
+            env['LOCALAPPDATA'] = str(state_home)
+        else:
+            env['XDG_STATE_HOME'] = str(state_home)
+        live_state = state_home / 'setk' / 'live'
+        live_state.mkdir(parents=True)
+        return SimpleNamespace(
+            bin64=bin64, roaming=roaming, mods=mods, saves=saves,
+            last=saves / 'LastSession.sbl', cfg=roaming / 'SpaceEngineers.cfg',
+            state=live_state, mod_a=mod_a, mod_b=mod_b, env=env,
+        )
+
+    def _plant_leftovers(self, fx, pid=99999999, started=1, folder=None):
+        from setkit import game as game_mod, lowcfg
+        from setkit.common import link_folder, write_text
+        # 1. Altered SpaceEngineers.cfg with backup and left-hash
+        lowcfg.apply(str(fx.cfg), str(fx.state / 'SpaceEngineers.cfg.user'), {'WindowMode': '1', 'FieldOfView': '70'}, base={})
+        write_text(fx.state / 'SpaceEngineers.cfg.left', game_mod.file_sha256(fx.cfg) + '\n')
+        # 2. Altered LastSession.sbl with backup + target + left-hash
+        (fx.state / 'LastSession.user.sbl').write_bytes(fx.last.read_bytes())
+        fx.last.write_text(self.SAMPLE_LAST.replace('MySurvival', 'ModALive'), encoding='utf-8')
+        write_text(fx.state / 'LastSession.target', json.dumps({
+            'path': str(fx.last), 'world': 'ModALive', 'sha256': game_mod.file_sha256(fx.last),
+        }) + '\n')
+        # 3. Mods/ entries: player mod (must survive), bridge link, test file, keep=no dir
+        write_text(fx.mods / 'PlayerMod' / 'Data' / 'keep.txt', 'keep me')
+        link_folder(fx.mods / 'SETestKitBridge', KIT / 'bridge')
+        test_file = fx.mods / 'ModA' / 'Data' / 'Scripts' / 'ModA' / 'SETestKitCommands' / 'ModCommands.cs'
+        write_text(test_file, '// test cmd')
+        temp_mod = fx.mods / 'TempMod'
+        write_text(temp_mod / 'Data' / 'x.sbc', '<Definitions/>')
+        digest = game_mod.file_sha256(test_file)
+        dir_digest = game_mod.dir_sha256(temp_mod)
+        write_text(fx.state / 'added', '%s\tlink:%s\n%s\t%s\n%s\tdir:%s\n' % (
+            fx.mods / 'SETestKitBridge', (KIT / 'bridge').resolve(), test_file, digest, temp_mod, dir_digest))
+        # 4. Bridge storage + recording leftovers
+        write_text(fx.roaming / 'Storage' / 'SETestKitBridge_SETestKitBridge' / 'ready.txt', '1')
+        rec = fx.roaming / 'Recording'
+        write_text(rec / 'user_keep.png', 'keep')
+        write_text(rec / 'img_0001.png', 'frame')
+        write_text(fx.state / 'recording_before', '1\nuser_keep.png\n')
+        write_text(fx.state / 'film_mode', 'x')
+        # 5. Lease
+        if pid is not None:
+            game_mod.write_lease(fx.state, folder or fx.mod_a, 'setk live test', pid=pid, started=started, kind='command')
+
+    def test_lease_refusal_and_status(self):
+        from setkit import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(out.splitlines(), ['free; game: not running'], out)
+
+            holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            try:
+                game_mod.write_lease(fx.state, fx.mod_a, 'setk live test', pid=holder.pid, kind='command')
+                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                self.assertEqual(code, 0, out)
+                lines = out.splitlines()
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn('held by %s' % fx.mod_a.resolve(), lines[0])
+                self.assertIn('pid %d' % holder.pid, lines[0])
+                self.assertIn('setk live test', lines[0])
+                self.assertIn('since ', lines[0])
+
+                # Second setk live from another folder refuses in one line naming the holder
+                code, out = setk('live', 'deploy', cwd=fx.mod_b, **fx.env)
+                self.assertEqual(code, 2, out)
+                lines = out.splitlines()
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn(str(fx.mod_a.resolve()), lines[0])
+                self.assertIn('pid %d' % holder.pid, lines[0])
+                self.assertIn('setk live test', lines[0])
+            finally:
+                holder.kill()
+                holder.wait()
+
+            # Once holder is gone, lease is stale; status reports stale without removing it
+            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            self.assertEqual(code, 0, out)
+            lines = out.splitlines()
+            self.assertEqual(len(lines), 1, out)
+            self.assertIn('free (stale lease:', lines[0])
+            self.assertIn(str(fx.mod_a.resolve()), lines[0])
+            self.assertTrue((fx.state / 'lease').is_file())
+
+    def test_automatic_restore_on_commands(self):
+        for cmd in (('doctor',), ('live', 'deploy'), ('publish',)):
+            with self.subTest(cmd=cmd), tempfile.TemporaryDirectory() as td:
+                fx = self._make_env(Path(td))
+                orig_cfg = fx.cfg.read_bytes()
+                orig_last = fx.last.read_bytes()
+                self._plant_leftovers(fx)
+
+                # live status is read-only and reports leftovers in one line
+                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                self.assertEqual(code, 0, out)
+                lines = out.splitlines()
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn('free (stale lease:', lines[0])
+                self.assertIn('leftovers:', lines[0])
+                self.assertIn('SpaceEngineers.cfg', lines[0])
+                self.assertIn('LastSession.sbl', lines[0])
+                self.assertIn('Mods/', lines[0])
+
+                # Running another setk command restores everything automatically and prints one line
+                _, out = setk(*cmd, cwd=fx.mod_b, **fx.env)
+                restore_lines = [l for l in out.splitlines() if 'restored from interrupted run:' in l]
+                self.assertEqual(len(restore_lines), 1, out)
+                self.assertIn('SpaceEngineers.cfg', restore_lines[0])
+                self.assertIn('LastSession.sbl', restore_lines[0])
+                self.assertIn('Mods/', restore_lines[0])
+                self.assertIn('Recording/', restore_lines[0])
+
+                self.assertEqual(fx.cfg.read_bytes(), orig_cfg)
+                self.assertEqual(fx.last.read_bytes(), orig_last)
+                self.assertFalse((fx.state / 'SpaceEngineers.cfg.user').exists())
+                self.assertFalse((fx.state / 'LastSession.user.sbl').exists())
+                self.assertFalse((fx.state / 'LastSession.target').exists())
+                self.assertFalse((fx.state / 'added').exists())
+                self.assertFalse((fx.state / 'lease').exists())
+                self.assertFalse((fx.mods / 'SETestKitBridge').exists())
+                self.assertFalse((fx.mods / 'TempMod').exists())
+                self.assertFalse((fx.mods / 'ModA').exists())
+                self.assertTrue((fx.mods / 'PlayerMod' / 'Data' / 'keep.txt').is_file())
+                self.assertFalse((fx.roaming / 'Storage' / 'SETestKitBridge_SETestKitBridge').exists())
+                self.assertFalse((fx.roaming / 'Recording' / 'img_0001.png').exists())
+                self.assertTrue((fx.roaming / 'Recording' / 'user_keep.png').is_file())
+
+                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out.splitlines(), ['free; game: not running'], out)
+
+    def test_orphaned_game_and_player_playing(self):
+        from setkit import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            orig_cfg = fx.cfg.read_bytes()
+            orig_last = fx.last.read_bytes()
+            self._plant_leftovers(fx)
+
+            # Case 1: player is playing (played()=True, running()=False) -> restore nothing, touch nothing
+            fake_player = SimpleNamespace(
+                state=fx.state, cfg=fx.cfg, cfg_backup=fx.state / 'SpaceEngineers.cfg.user',
+                mods=fx.mods, roaming=fx.roaming,
+                running=lambda: False, played=lambda: True, kill=Mock(),
+            )
+            line = game_mod.status_line(fake_player)
+            self.assertNotIn('\n', line)
+            self.assertIn('game: running (not started by setk)', line)
+            self.assertIn('leftovers:', line)
+
+            buf = io.StringIO()
+            with redirect_stderr(buf):
+                res = game_mod.recover(fake_player)
+            self.assertEqual(res, 'played')
+            self.assertIn('player is playing', buf.getvalue())
+            fake_player.kill.assert_not_called()
+            self.assertNotEqual(fx.cfg.read_bytes(), orig_cfg)
+            self.assertNotEqual(fx.last.read_bytes(), orig_last)
+            self.assertTrue((fx.state / 'SpaceEngineers.cfg.user').is_file())
+            self.assertTrue((fx.state / 'LastSession.user.sbl').is_file())
+            self.assertTrue((fx.mods / 'SETestKitBridge').is_symlink() or (fx.mods / 'SETestKitBridge').exists())
+            self.assertTrue((fx.state / 'lease').is_file())
+
+            # Case 2: orphaned setk-started game (running()=True, played()=False) -> stops game and restores all
+            killed = []
+            fake_orphan = SimpleNamespace(
+                state=fx.state, cfg=fx.cfg, cfg_backup=fx.state / 'SpaceEngineers.cfg.user',
+                mods=fx.mods, roaming=fx.roaming,
+                running=lambda: not killed, played=lambda: False, kill=lambda: killed.append(True),
+            )
+            buf = io.StringIO()
+            with redirect_stderr(buf):
+                res = game_mod.recover(fake_orphan)
+            self.assertEqual(len(killed), 1)
+            self.assertIn('stopped game', res)
+            self.assertIn('stopped game', buf.getvalue())
+            self.assertEqual(fx.cfg.read_bytes(), orig_cfg)
+            self.assertEqual(fx.last.read_bytes(), orig_last)
+            self.assertFalse((fx.mods / 'SETestKitBridge').exists())
+            self.assertFalse((fx.state / 'lease').exists())
+
+    def test_player_changed_settings_not_overwritten(self):
+        from setkit.common import link_folder
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            orig_cfg = fx.cfg.read_bytes()
+            orig_last = fx.last.read_bytes()
+            self._plant_leftovers(fx)
+
+            # Also add a link that the player later repoints to another folder
+            target1, target2 = Path(td) / 'target1', Path(td) / 'target2'
+            target1.mkdir()
+            target2.mkdir()
+            extra_link = fx.mods / 'ExtraLink'
+            link_folder(extra_link, target1)
+            with open(fx.state / 'added', 'a', encoding='utf-8') as f:
+                f.write('%s\tlink:%s\n' % (extra_link, target1.resolve()))
+
+            # Player starts the game, changes settings in SpaceEngineers.cfg, repoints ExtraLink, and quits
+            player_cfg = fx.cfg.read_text(encoding='utf-8').replace('>70<', '>100<')
+            fx.cfg.write_text(player_cfg, encoding='utf-8')
+            link_folder(extra_link, target2)
+
+            # Non-game command (setk lint) does NOT run automatic restore
+            setk('lint', cwd=fx.mod_b, **fx.env)
+            self.assertTrue((fx.state / 'LastSession.user.sbl').is_file())
+            self.assertTrue((fx.mods / 'SETestKitBridge').is_symlink() or (fx.mods / 'SETestKitBridge').exists())
+
+            # setk doctor restores untouched items, skips player-changed SpaceEngineers.cfg & ExtraLink, keeps backups
+            _, out = setk('doctor', cwd=fx.mod_b, **fx.env)
+            self.assertIn('restored from interrupted run:', out)
+            self.assertIn('LastSession.sbl', out)
+            skipped_lines = [l for l in out.splitlines() if 'skipped changed leftovers' in l]
+            self.assertEqual(len(skipped_lines), 1, out)
+            self.assertIn('SpaceEngineers.cfg', skipped_lines[0])
+            self.assertIn('Mods/ExtraLink', skipped_lines[0])
+            self.assertIn('setk live down --force', skipped_lines[0])
+
+            # Untouched leftovers were restored
+            self.assertEqual(fx.last.read_bytes(), orig_last)
+            self.assertFalse((fx.mods / 'SETestKitBridge').exists())
+            self.assertFalse((fx.mods / 'TempMod').exists())
+            # Player's changes were NOT overwritten and backups were kept
+            self.assertIn('>100<', fx.cfg.read_text(encoding='utf-8'))
+            self.assertTrue((fx.state / 'SpaceEngineers.cfg.user').is_file())
+            self.assertTrue(extra_link.is_symlink() or extra_link.exists())
+            self.assertTrue((fx.state / 'added').is_file())
+
+            # setk live down --force restores the skipped backups anyway
+            code, out = setk('live', 'down', '--force', cwd=fx.mod_b, **fx.env)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(fx.cfg.read_bytes(), orig_cfg)
+            self.assertFalse((fx.state / 'SpaceEngineers.cfg.user').exists())
+            self.assertFalse((fx.state / 'SpaceEngineers.cfg.left').exists())
+            self.assertFalse(extra_link.exists())
+            self.assertFalse((fx.state / 'added').exists())
+            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            self.assertEqual(out.splitlines(), ['free; game: not running'], out)
+
+    def test_how_recovery_keywords(self):
+        for word in ('interrupted', 'killed', 'leftover', 'restore', 'lease'):
+            code, out = setk('how', word)
+            self.assertEqual(code, 0, 'setk how %s failed: %s' % (word, out))
+            self.assertIn('LIVE RECOVERY', out, 'setk how %s missed LIVE RECOVERY: %s' % (word, out))
+
+
 if __name__ == '__main__':
     unittest.main()

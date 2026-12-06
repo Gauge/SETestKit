@@ -170,6 +170,13 @@ The game runs hidden (Linux: gamescope, Windows: a small window behind yours) at
 There is one game: setk commands take turns with it, whoever runs them.
 It never touches other saves, puts the player's settings and last session back, and takes test code out of the Mods folder when it stops. Unless LIVE_LOW=0, it plays with the game's default field of view (70), so looks pictures match whatever the player set.
 
+## live recovery | interrupted, killed, leftover, restore, lease, stale
+Only one mod folder can use the real game at a time: setk records a lease (folder, pid, command, since when). A second `setk live` from another folder while the lease's process is alive refuses in one line naming the holder. A lease whose process is gone is stale.
+If a `setk live` or `setk effect film` run is interrupted or killed (for example SIGKILL), leftovers (`SpaceEngineers.cfg` backup, `LastSession.sbl` backup, `SETestKitBridge` and test code in `Mods/`, recording state, or an orphaned setk-started game) are restored automatically at the start of `setk live`, `setk live deploy`, `setk publish`, and `setk doctor`, which prints one line saying what was restored.
+Only items that are still exactly as setk left them (matching recorded file hash or link target) are restored automatically. If the player changed a file or link in the meantime, automatic restore leaves it alone, keeps the backup, and prints one line naming what differs and `setk live down --force` to restore it anyway.
+If Space Engineers is running and setk did not start it (the player is playing), setk restores nothing, touches nothing, and says so.
+`setk live status` prints one line without modifying anything: whether the lease is free or held (by whom and since when), whether the game is running and who started it, and any leftovers waiting to be restored.
+
 ## this machine | install, local.ini, paths, Windows, Linux
 Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH. PowerShell runs setk.ps1 (Windows PowerShell 5.1 needs Set-ExecutionPolicy -Scope CurrentUser RemoteSigned; setk doctor warns when blocked), cmd.exe runs setk.cmd.
 Windows: all commands and engine scenarios have been tried under Wine, except that the setk publish preview failed there. On Windows 11 itself, setk live runs every live feature scenario (tests/features), with shots and looks; the game window comes forward for each click, key and shot, so keep typing elsewhere out of those moments.

@@ -226,6 +226,13 @@ class Sim(Live):
         self.game.stop()
         remove(self.bridge_storage())
 
+    def status(self):
+        state = 'running%s' % {'hosted': ', players can join', 'dedicated': ', as a dedicated server'}.get(self.mode, '') if self.game.running() else 'not running'
+        print('mod      %s (%s), Mods/%s, LT_MOD=%s' % (self.name, self.ctx.root, self.folder, self.which))
+        print('world    %s (from %s)' % (self.world, self.source))
+        print('game     %s' % state)
+        print('log      %s' % self.game.newest_log())
+
     def frozen(self, late):
         paused = self.game.roaming / 'paused.txt'
         if paused.is_file():

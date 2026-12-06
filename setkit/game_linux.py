@@ -93,6 +93,13 @@ class LinuxGame(Game):
     def played(self):
         return not self._gamescope() and bool(self._pids(lambda line: GAME.match(line) or 'AppId=' + APP in line))
 
+    def game_pid(self):
+        if not self._gamescope():
+            return None, 0
+        pids = self._pids(GAME.match) or self._gamescope()
+        pid = pids[0]
+        return pid, started(pid)
+
     def steam_running(self):
         return steam_running()
 

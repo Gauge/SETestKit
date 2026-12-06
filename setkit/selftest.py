@@ -826,7 +826,8 @@ def main(argv):
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
                         ('Workspaces', 'workspace layouts, local props, and init edge cases work'),
                         ('EffectFilm', 'effect film analysis, APNG, contact sheets, and cfg restore work'),
-                        ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work')):
+                        ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work'),
+                        ('LiveRecovery', 'live lease, status, and automatic recovery from interrupted runs work')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)
     if '--quick' not in argv:

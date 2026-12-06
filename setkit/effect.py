@@ -996,8 +996,14 @@ def film(argv):
         raise KeyboardInterrupt()
     signal.signal(signal.SIGTERM, _on_term)
 
+    from .game import check_lease, finish_lease, lease_alive, recover, write_lease
+    check_lease(live.game.state, live.ctx.root)
+    recover(live.game)
     try:
         with alone(live.busy, 'setk effect film %s' % label):
+            prev = check_lease(live.game.state, live.ctx.root)
+            since = prev['since'] if lease_alive(prev) else time.time()
+            write_lease(live.game.state, live.ctx.root, 'setk effect film %s' % label, kind='command', since=since)
             _wait_if_played(live)
             try:
                 reusing = (live.game.running() and mode_file.is_file() and read_text(mode_file).strip() == mode_sig
@@ -1185,6 +1191,7 @@ def film(argv):
                     if live.game.running() or started_here:
                         live.stop()
                 live.clean_recording(finish=not keep_alive)
+                finish_lease(live.game, live.ctx.root, 'setk effect film %s' % label, since)
     finally:
         signal.signal(signal.SIGTERM, prev_sigterm)
         for k, v in saved_env.items():

@@ -58,6 +58,11 @@ def main(argv):
         if argv[1:2] in (['-h'], ['--help'], ['help']) and argv[0] != 'do':
             print(module.__doc__.strip())
             return 0
+        if (argv[0] in ('live', 'publish', 'doctor')
+                and argv[:2] not in (['live', 'status'], ['live', 'watch'])
+                and not (argv[:2] == ['live', 'down'] and '--force' in argv[2:])):
+            from .game import recover_if_needed
+            recover_if_needed(check_mods=True)
         return getattr(module, function)(argv[1:])
     except Fail as e:
         print('setk: %s' % e, file=sys.stderr)
