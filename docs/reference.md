@@ -168,7 +168,7 @@ A mod can bend space behind any custom 3D .mwm mesh using draw technique SHIELD 
 LT_MOD=workshop the published version, none no mod. LT_COLD=1 restarts on reload. LT_IDLE=30 minutes until an unused game stops. setk how live lists the rest.
 The game runs hidden (Linux: gamescope, Windows: a small window behind yours) at the lowest settings and priority on 8 cores, so it starts on a busy machine too. LIVE_LOW=0 runs it full size, and waits up to SETK_LOAD_WAIT seconds (3600) for the load to drop under SETK_MAX_LOAD (40). Builds run at SETK_NICE (10).
 There is one game: setk commands take turns with it, whoever runs them.
-It never touches other saves, puts the player's settings and last session back, and takes test code out of the Mods folder when it stops.
+It never touches other saves, puts the player's settings and last session back, and takes test code out of the Mods folder when it stops. Unless LIVE_LOW=0, it plays with the game's default field of view (70), so looks pictures match whatever the player set.
 
 ## this machine | install, local.ini, paths, Windows, Linux
 Python 3.8+, .NET SDK 9+, the game; on Linux also gamescope and Proton. setk doctor says what is missing and writes local.ini (binarypath: Bin64, output: the Mods folder). SETK_BIN64 and SETK_MODS win over it. On Linux link setk into ~/.local/bin, on Windows add the kit to PATH. PowerShell runs setk.ps1 (Windows PowerShell 5.1 needs Set-ExecutionPolicy -Scope CurrentUser RemoteSigned; setk doctor warns when blocked), cmd.exe runs setk.cmd.

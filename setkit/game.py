@@ -82,7 +82,9 @@ class Game:
         if self.low or sync or hide_hud or gfx:
             if not self.cfg.is_file():
                 raise Fail('no %s; run the game once first' % self.cfg)
-            extra = dict(self.low_settings())
+            # The game's default view (MyConstants.FIELD_OF_VIEW_CONFIG_DEFAULT): looks and shots compare
+            # the same picture whatever field of view the player chose.
+            extra = dict(self.low_settings(), FieldOfView='70')
             if sync:
                 extra['SyncRendering'] = 'True'
             if hide_hud:
