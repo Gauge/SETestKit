@@ -122,7 +122,7 @@ chat command | modding/chat multiplayer/chat | Use chat: IMyUtilities.SendMessag
 notification, chat output, HUD, objective line, mission screen | modding/perceived modding/shown modding/events basics/screen | setk sim: expect world notes~text, chat~text (ShowMessage too), texts~text (open windows). Anywhere: hud.objective. Other text on the HUD: shot or looks. An open mission screen takes the keyboard.
 multiplayer, joined player, client, sync, MySync, NetSync | multiplayer/grid multiplayer/terminal_sync multiplayer/reach multiplayer/movement multiplayer/late_join multiplayer/leave | setk how joined. Check both machines, a change from each side, and a player who joins after it.
 network messages, packets, secure message | modding/messages multiplayer/netmsg | In single player messages to the server come back at once and messages to others go nowhere: test with a joined player.
-dedicated server | multiplayer/dedicated | No player, camera or HUD at the server.
+dedicated server | multiplayer/dedicated | No player, camera or HUD at the server: owner=client gives blocks to the joined player.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/files modding/storage | A file for every scenario: setk how setk.ini, copy. Global storage: world global:<file>.
 expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.

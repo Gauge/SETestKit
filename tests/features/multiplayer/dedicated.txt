@@ -11,6 +11,9 @@ fails build mine LargeBlockBatteryBlock at=here+0,-3,20 owner=player
 build theirs LargeBlockBatteryBlock at=here+0,-3,30 owner=Player1
 client until theirs blocks=2 within=5
 client expect theirs/Battery ownerrelation=Owner
+build joined LargeBlockBatteryBlock at=here+0,-3,40 owner=client
+client until joined blocks=2 within=5
+client expect joined/Battery ownerrelation=Owner
 set base/Battery ChargeMode=2
 client expect base/Battery ChargeMode=2 within=5
 client set base/Battery ChargeMode=1
