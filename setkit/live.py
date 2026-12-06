@@ -38,7 +38,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import faults, screen, world
-from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, read_text, remove,
+from .common import (APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, inside, is_link, link_folder, mdk_projects, read_text, remove,
                      replace_file, wait_for_load, write_text)
 from .game import env, game
 
@@ -137,6 +137,10 @@ class Live:
         return mods + ([BRIDGE] if self.with_bridge else [])
 
     def link_dependencies(self):
+        for name, path in self.extras():    # the game would fail on such a mod with six NullReferenceExceptions, naming no mod
+            if path.is_dir() and not inside(path, 'Data').is_dir():
+                raise Fail('extra %s has no Data folder in %s: %s' % (name, path, 'an MDK2 project packs its mod elsewhere: point extra at the packed folder'
+                           if mdk_projects(path) else "point extra at the mod's folder, the one with Data in it"))
         links = list(self.extras()) + ([(BRIDGE, Path(env('LT_BRIDGE_DIR', KIT / 'bridge')))] if self.with_bridge else [])
         ids = self.ctx.cfg('mods', 'workshop').split() + ([self.workshop_id] if self.which == 'workshop' else [])
         for item in ids:

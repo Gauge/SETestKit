@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
-from .common import KIT, Context, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
+from .common import KIT, Context, Fail, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -588,6 +588,16 @@ def test_mods_folder(work):
     left = sorted(p.relative_to(mods).as_posix() for p in mods.rglob('*') if p.is_file())
     check(left == ['Mod/Data/Scripts/Mod/Core.cs', 'Mod/Data/Scripts/Mod/Tests/Edited.cs', 'Other/mine.txt'], 'holds only what was there before a run', left)
     check((kept / 'Test.cs').is_file() and not run.added.exists(), 'nothing outside it is removed')
+
+    write_text(work / 'Dep/Dep.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>')
+    run.which, run.with_bridge = 'none', False
+    run.ctx = SimpleNamespace(cfg_list=lambda *a: ['Dep=Dep'], path=lambda p: work / p, cfg=lambda *a: '')
+    try:
+        run.link_dependencies()
+        said = 'linked'
+    except Fail as e:
+        said = str(e)
+    check('MDK2' in said and not (mods / 'Dep').exists(), 'an extra with no Data folder is refused, naming MDK2', said)
 
     holder = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
                                'with alone(Path(%r), "a long test"):\n    print("held", flush=True); time.sleep(60)' % (str(KIT), str(work / 'busy'))],

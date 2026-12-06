@@ -148,4 +148,5 @@ sandbox variables | basics/settings | Shared by all mods, saved with the world.
 LCD app, text surface script | modding/screens modding/perceived | Runs only while the LCD is near the camera: view <lcd>. setk sim: expect <lcd> screen.drawn~text.
 DLC | modding/definitions | Ownership cannot be faked: world dlc:<name>.
 mod dependencies, load order | modding/definitions | The later mod in the list wins a definition both have. Workshop dependencies load as LT.<id>; in setk sim they also carry their PublishedFileId, in the game they do not.
+extra mods, [mods] extra | | Each extra is a local mod folder with Data in it; one without Data is refused, as the game would fail on it without naming it. The check is in setk selftest.
 whitelist, prohibited, MDK01 | | setk check. Not allowed: Sandbox.Game.World.*, *.SessionComponents.*, MyCharacter, MyAudio, MyHud, reflection. Use TryGet for components known by interface.
