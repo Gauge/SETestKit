@@ -32,25 +32,27 @@ def setting(text, key, value):
     return re.sub(r'<Settings\b[^>]*(?<!/)>', lambda m: m.group() + '\n    ' + tag, text, count=1)
 
 
-def with_mods(text, mods, ids=False):
-    """ids: LT.<id> mods also name their Workshop item, which some mods check (WeaponCore runs only as 3154371364).
-    For the engine only: the game would fetch such a mod from Steam instead of loading its folder."""
+def with_mods(text, mods, ids=True):
+    """ids: LT.<id> mods carry their Workshop PublishedFileId (which some mods check) and IsDependency=true
+    so the game does not auto-append their Workshop requirements on top of the mods listed here."""
     def item(m):
         published = re.fullmatch(r'LT\.(\d+)', m) if ids else None
         return ('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n' % (escape(m, {'"': '&quot;'}), escape(m))
                 + ('      <PublishedFileId>%s</PublishedFileId>\n' % published.group(1) if published else '')
-                + '      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n')
+                + '      <PublishedServiceName>Steam</PublishedServiceName>\n'
+                + ('      <IsDependency>true</IsDependency>\n' if published else '')
+                + '    </ModItem>\n')
     items = ''.join(item(m) for m in mods)
     return re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
 
 
-def set_mods(dst, mods, ids=False):
+def set_mods(dst, mods, ids=True):
     """Makes an existing world load exactly these mods."""
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
         write_text(os.path.join(str(dst), f), with_mods(read(os.path.join(str(dst), f)), mods, ids))
 
 
-def build(src, dst, mods=(), settings=(), copy=(), ids=False):
+def build(src, dst, mods=(), settings=(), copy=(), ids=True):
     """Builds the world folder dst from the save src. settings and copy are 'key=value' strings."""
     src, dst = str(src), str(dst).rstrip('/\\')
     name = os.path.basename(dst)

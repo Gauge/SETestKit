@@ -20,7 +20,7 @@ Issues are public. Leave out people's names, paths containing a user's name, and
 Or open https://github.com/Gauge/SETestKit/issues/new and paste the approved draft.
 
 ## setk.ini | config, mod settings, folders, worktree
-At the mod's root, paths relative to it (so git worktrees work independently). setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
+At the mod's root, paths relative to it (so git worktrees work independently); paths also accept mods:<Name> for the game's Mods folder on any OS, plus ~ and environment variables. setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
     [mod]    name = My Mod
              project = MyMod.csproj               an MDK2 project: packed to Mods/<project name>
              folder = MyMod                       or a plain mod: copied to Mods/<folder>
@@ -36,7 +36,7 @@ At the mod's root, paths relative to it (so git worktrees work independently). s
              source = My Save                     the save its planet and character are copied from (never changed; default: Earth)
              set = EnableSpectator=true, X=1      session settings
              copy = Storage/<mod id>_<script folder>/cfg.xml=tests/live/cfg.xml    files placed in the world
-    [mods]   extra = AddOn=examples/AddOn         local mods loaded beside it
+    [mods]   extra = AddOn=examples/AddOn, Other=mods:Other   local mods loaded beside it (mods:<Name> is in the game's Mods folder)
              workshop = 1234567890 1234567891     dependencies, subscribed once
     [live]   scenarios, commands                  other folders than tests/live/scenarios and tests/live/commands
     [tests]  command = python tools/validate.py   the unit tests, for setk test and setk mutate

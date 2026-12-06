@@ -190,7 +190,6 @@ class Player:
 class Sim(Live):
     command, what = 'sim', 'the engine'
     inbox = 'ask.txt'   # Host.cs hands them on
-    workshop_ids = True
 
     def __init__(self):
         super().__init__()
