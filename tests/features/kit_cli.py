@@ -1336,6 +1336,20 @@ class LiveRecovery(unittest.TestCase):
             state=live_state, mod_a=mod_a, mod_b=mod_b, env=env,
         )
 
+    def setk_fake(self, fx, *args, cwd, game=None):
+        """setk in this process, its game a fake: nothing here may see, stop or restore a real game."""
+        from setkit import game as game_mod, live as live_mod, main as main_mod
+        fake = game or self._fake_game(fx)
+        out, here = io.StringIO(), os.getcwd()
+        with patch.dict(os.environ, fx.env), patch.object(game_mod, 'game', lambda ctx: fake), \
+                patch.object(live_mod, 'game', lambda ctx: fake), redirect_stdout(out), redirect_stderr(out):
+            os.chdir(cwd)
+            try:
+                code = main_mod.main(list(args))
+            finally:
+                os.chdir(here)
+        return code, out.getvalue()
+
     def _plant_leftovers(self, fx, pid=99999999, started=1, folder=None):
         from setkit import game as game_mod, lowcfg
         from setkit.common import link_folder, write_text
@@ -1374,14 +1388,14 @@ class LiveRecovery(unittest.TestCase):
         from setkit import game as game_mod
         with tempfile.TemporaryDirectory() as td:
             fx = self._make_env(Path(td))
-            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
             self.assertEqual(code, 0, out)
             self.assertEqual(out.splitlines(), ['free; game: not running'], out)
 
             holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
             try:
                 game_mod.write_lease(fx.state, fx.mod_a, 'setk live test', pid=holder.pid, kind='command')
-                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
                 self.assertEqual(code, 0, out)
                 lines = out.splitlines()
                 self.assertEqual(len(lines), 1, out)
@@ -1391,7 +1405,7 @@ class LiveRecovery(unittest.TestCase):
                 self.assertIn('since ', lines[0])
 
                 # Second setk live from another folder refuses in one line naming the holder
-                code, out = setk('live', 'deploy', cwd=fx.mod_b, **fx.env)
+                code, out = self.setk_fake(fx, 'live', 'deploy', cwd=fx.mod_b)
                 self.assertEqual(code, 2, out)
                 lines = out.splitlines()
                 self.assertEqual(len(lines), 1, out)
@@ -1403,7 +1417,7 @@ class LiveRecovery(unittest.TestCase):
                 holder.wait()
 
             # Once holder is gone, lease is stale; status reports stale without removing it
-            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
             self.assertEqual(code, 0, out)
             lines = out.splitlines()
             self.assertEqual(len(lines), 1, out)
@@ -1420,7 +1434,7 @@ class LiveRecovery(unittest.TestCase):
                 self._plant_leftovers(fx)
 
                 # live status is read-only and reports leftovers in one line
-                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
                 self.assertEqual(code, 0, out)
                 lines = out.splitlines()
                 self.assertEqual(len(lines), 1, out)
@@ -1431,7 +1445,7 @@ class LiveRecovery(unittest.TestCase):
                 self.assertIn('Mods/', lines[0])
 
                 # Running another setk command restores everything automatically and prints one line
-                _, out = setk(*cmd, cwd=fx.mod_b, **fx.env)
+                _, out = self.setk_fake(fx, *cmd, cwd=fx.mod_b)
                 restore_lines = [l for l in out.splitlines() if 'restored from interrupted run:' in l]
                 self.assertEqual(len(restore_lines), 1, out)
                 self.assertIn('SpaceEngineers.cfg', restore_lines[0])
@@ -1454,7 +1468,7 @@ class LiveRecovery(unittest.TestCase):
                 self.assertFalse((fx.roaming / 'Recording' / 'img_0001.png').exists())
                 self.assertTrue((fx.roaming / 'Recording' / 'user_keep.png').is_file())
 
-                code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+                code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
                 self.assertEqual(code, 0, out)
                 self.assertEqual(out.splitlines(), ['free; game: not running'], out)
 
@@ -1470,7 +1484,7 @@ class LiveRecovery(unittest.TestCase):
             fake_player = SimpleNamespace(
                 state=fx.state, cfg=fx.cfg, cfg_backup=fx.state / 'SpaceEngineers.cfg.user',
                 mods=fx.mods, roaming=fx.roaming,
-                running=lambda: False, played=lambda: True, kill=Mock(),
+                running=lambda: False, alive=lambda: False, played=lambda: True, kill=Mock(),
             )
             line = game_mod.status_line(fake_player)
             self.assertNotIn('\n', line)
@@ -1490,23 +1504,59 @@ class LiveRecovery(unittest.TestCase):
             self.assertTrue((fx.mods / 'SETestKitBridge').is_symlink() or (fx.mods / 'SETestKitBridge').exists())
             self.assertTrue((fx.state / 'lease').is_file())
 
-            # Case 2: orphaned setk-started game (running()=True, played()=False) -> stops game and restores all
+            # Case 2: a game setk started runs, no live lease (another kit copy's, or an interrupted run): automatic
+            # recovery touches nothing; only an explicit setk live down --force stops it and restores
             killed = []
             fake_orphan = SimpleNamespace(
                 state=fx.state, cfg=fx.cfg, cfg_backup=fx.state / 'SpaceEngineers.cfg.user',
                 mods=fx.mods, roaming=fx.roaming,
-                running=lambda: not killed, played=lambda: False, kill=lambda: killed.append(True),
+                running=lambda: not killed, alive=lambda: not killed, played=lambda: False, kill=lambda: killed.append(True),
             )
+            before = {f.name: f.read_bytes() for f in fx.state.iterdir() if f.is_file()}
             buf = io.StringIO()
             with redirect_stderr(buf):
                 res = game_mod.recover(fake_orphan)
+            self.assertEqual(res, 'running')
+            self.assertEqual(killed, [])
+            self.assertEqual(len(buf.getvalue().splitlines()), 1, buf.getvalue())
+            self.assertIn('not touching it', buf.getvalue())
+            self.assertNotEqual(fx.cfg.read_bytes(), orig_cfg)
+            self.assertTrue((fx.mods / 'SETestKitBridge').exists())
+            self.assertEqual({f.name: f.read_bytes() for f in fx.state.iterdir() if f.is_file()}, before)
+
+            buf = io.StringIO()
+            with redirect_stderr(buf):
+                res = game_mod.recover(fake_orphan, force=True)
             self.assertEqual(len(killed), 1)
             self.assertIn('stopped game', res)
-            self.assertIn('stopped game', buf.getvalue())
             self.assertEqual(fx.cfg.read_bytes(), orig_cfg)
             self.assertEqual(fx.last.read_bytes(), orig_last)
             self.assertFalse((fx.mods / 'SETestKitBridge').exists())
             self.assertFalse((fx.state / 'lease').exists())
+
+    def test_game_from_another_kit_copy_is_left_alone(self):
+        """Another kit copy's game runs (it leaves no lease here, or one that looks stale) while setk commands run in
+        this copy: nothing is stopped or restored."""
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            self._plant_leftovers(fx)  # its backups, notes and links, and a stale lease
+            cfg, last = fx.cfg.read_bytes(), fx.last.read_bytes()
+            other = self._fake_game(fx)
+            other.up = True
+            other.kill = Mock()
+            for cmd in (('doctor',), ('publish',), ('live', 'deploy'), ('live', 'errors')):
+                _, out = self.setk_fake(fx, *cmd, cwd=fx.mod_b, game=other)
+                self.assertIn('not touching it', out, cmd)
+                self.assertNotIn('restored', out, cmd)
+            (fx.state / 'lease').unlink(missing_ok=True)  # an older setk writes none
+            _, out = self.setk_fake(fx, 'doctor', cwd=fx.mod_b, game=other)
+            self.assertIn('not touching it', out)
+            other.kill.assert_not_called()
+            self.assertTrue(other.running())
+            self.assertEqual((fx.cfg.read_bytes(), fx.last.read_bytes()), (cfg, last))
+            self.assertTrue((fx.mods / 'SETestKitBridge').exists())
+            self.assertTrue((fx.mods / 'TempMod').is_dir())
+            self.assertTrue((fx.state / 'SpaceEngineers.cfg.user').is_file())
 
     def test_player_changed_settings_not_overwritten(self):
         from setkit.common import link_folder
@@ -1536,7 +1586,7 @@ class LiveRecovery(unittest.TestCase):
             self.assertTrue((fx.mods / 'SETestKitBridge').is_symlink() or (fx.mods / 'SETestKitBridge').exists())
 
             # setk doctor restores untouched items, skips player-changed SpaceEngineers.cfg & ExtraLink, keeps backups
-            _, out = setk('doctor', cwd=fx.mod_b, **fx.env)
+            _, out = self.setk_fake(fx, 'doctor', cwd=fx.mod_b)
             self.assertIn('restored from interrupted run:', out)
             self.assertIn('LastSession.sbl', out)
             skipped_lines = [l for l in out.splitlines() if 'skipped changed leftovers' in l]
@@ -1551,20 +1601,120 @@ class LiveRecovery(unittest.TestCase):
             self.assertFalse((fx.mods / 'TempMod').exists())
             # Player's changes were NOT overwritten and backups were kept
             self.assertIn('>100<', fx.cfg.read_text(encoding='utf-8'))
-            self.assertTrue((fx.state / 'SpaceEngineers.cfg.user').is_file())
+            self.assertTrue((fx.state / 'SpaceEngineers.cfg.skipped').is_file())
+            self.assertFalse((fx.state / 'SpaceEngineers.cfg.user').exists())
             self.assertTrue(extra_link.is_symlink() or extra_link.exists())
             self.assertTrue((fx.state / 'added').is_file())
 
             # setk live down --force restores the skipped backups anyway
-            code, out = setk('live', 'down', '--force', cwd=fx.mod_b, **fx.env)
+            code, out = self.setk_fake(fx, 'live', 'down', '--force', cwd=fx.mod_b)
             self.assertEqual(code, 0, out)
             self.assertEqual(fx.cfg.read_bytes(), orig_cfg)
             self.assertFalse((fx.state / 'SpaceEngineers.cfg.user').exists())
             self.assertFalse((fx.state / 'SpaceEngineers.cfg.left').exists())
+            self.assertFalse((fx.state / 'SpaceEngineers.cfg.skipped').exists())
             self.assertFalse(extra_link.exists())
             self.assertFalse((fx.state / 'added').exists())
-            code, out = setk('live', 'status', cwd=Path(td), **fx.env)
+            code, out = self.setk_fake(fx, 'live', 'status', cwd=Path(td))
             self.assertEqual(out.splitlines(), ['free; game: not running'], out)
+
+    def _fake_game(self, fx):
+        """A Game whose process is a flag: start() and stop() run the real settings code, nothing is launched."""
+        from setkit import game as game_mod
+
+        class FakeGame(game_mod.Game):
+            defaults = {'LIVE_WIDTH': 640, 'LIVE_HEIGHT': 480, 'LIVE_FPS': 30}
+            up = False
+
+            def low_settings(self):
+                return {}
+
+            def launch(self):
+                self.up = True
+
+            def kill(self):
+                self.up = False
+
+            def running(self):
+                return self.up
+
+            def played(self):
+                return False
+
+            def steam_running(self):
+                return False
+
+        with patch.dict(os.environ, fx.env):
+            return FakeGame(SimpleNamespace(bin64=fx.bin64, mods=fx.mods))
+
+    def test_normal_down_restores_settings_the_game_rewrote(self):
+        """The game rewrites SpaceEngineers.cfg while setk's session runs: setk live down still puts the player's back."""
+        from setkit import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            orig_cfg = fx.cfg.read_bytes()
+            g = self._fake_game(fx)
+            g.start()
+            self.assertNotEqual(fx.cfg.read_bytes(), orig_cfg)
+            fx.cfg.write_bytes(fx.cfg.read_bytes().replace(b'</dictionary>', b'<!-- saved by the game --></dictionary>'))
+            holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            try:  # the session lease, held by the running game
+                game_mod.write_lease(fx.state, fx.mod_b, 'setk live up', pid=holder.pid, kind='session')
+                self.assertIsNone(game_mod.recover(g))
+                self.assertTrue(g.cfg_backup.is_file())
+                code, out = self.setk_fake(fx, 'live', 'down', cwd=fx.mod_b, game=g)
+                self.assertEqual(code, 0, out)
+            finally:
+                holder.kill()
+                holder.wait()
+            self.assertEqual(fx.cfg.read_bytes(), orig_cfg, out)
+            self.assertNotIn('skipped', out)
+            self.assertFalse(g.cfg_backup.exists())
+
+    def test_player_settings_survive_down_and_next_session(self):
+        """Interrupted run, then the player changes settings: neither setk live down nor the next session's stop
+        brings back the older backup."""
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            self._plant_leftovers(fx)
+            fx.cfg.write_text(fx.cfg.read_text(encoding='utf-8').replace('>70<', '>100<'), encoding='utf-8')
+            player_cfg = fx.cfg.read_bytes()
+            code, out = self.setk_fake(fx, 'live', 'down', cwd=fx.mod_b)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(fx.cfg.read_bytes(), player_cfg, out)
+            self.assertEqual(len([l for l in out.splitlines() if 'skipped changed leftovers' in l]), 1, out)
+            code, out = self.setk_fake(fx, 'live', 'status', cwd=fx.mod_b)
+            self.assertIn('SpaceEngineers.cfg backup', out)
+            self.assertEqual(len(out.splitlines()), 1, out)
+            g = self._fake_game(fx)
+            g.start()
+            self.assertNotEqual(fx.cfg.read_bytes(), player_cfg)
+            g.stop()
+            self.assertEqual(fx.cfg.read_bytes(), player_cfg)
+
+    def test_reused_pid_is_a_stale_lease(self):
+        from setkit import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            game_mod.write_lease(fx.state, fx.mod_a, 'setk live up', pid=os.getpid(), started=12345, kind='session')
+            self.assertFalse(game_mod.lease_alive(game_mod.read_lease(fx.state)))
+            self.assertIsNotNone(game_mod.check_lease(fx.state, fx.mod_b))
+            code, out = self.setk_fake(fx, 'live', 'status', cwd=fx.mod_b)
+            self.assertIn('free (stale lease:', out)
+
+    def test_unchecked_folder_from_older_setk_is_kept(self):
+        """A folder noted without a hash (older setk) may hold the player's work since: only --force removes it."""
+        from setkit import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            folder = fx.mods / 'OldTemp'
+            (folder / 'Data').mkdir(parents=True)
+            (fx.state / 'added').write_text('%s\t\n' % folder, encoding='utf-8')
+            removed, skipped = game_mod.take_out_mods(fx.mods, fx.state / 'added', keep_skipped=True, unrecorded=False)
+            self.assertEqual((removed, skipped), (0, ['Mods/OldTemp']))
+            self.assertTrue(folder.is_dir())
+            game_mod.take_out_mods(fx.mods, fx.state / 'added', force=True)
+            self.assertFalse(folder.exists())
 
     def test_how_recovery_keywords(self):
         for word in ('interrupted', 'killed', 'leftover', 'restore', 'lease'):

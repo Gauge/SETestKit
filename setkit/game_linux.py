@@ -90,6 +90,9 @@ class LinuxGame(Game):
     def running(self):
         return bool(self._gamescope()) and bool(self._pids(GAME.match))
 
+    def alive(self):
+        return bool(self._gamescope())  # running() also wants the game inside, which a booting one has not yet
+
     def played(self):
         return not self._gamescope() and bool(self._pids(lambda line: GAME.match(line) or 'AppId=' + APP in line))
 

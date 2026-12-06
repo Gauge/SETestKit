@@ -21,11 +21,11 @@ the mod. The mod is described by its setk.ini (setk how setk.ini). Commands:
 Lease and recovery: one mod folder uses the real game at a time (a lease recording folder, pid,
 command and start time). A second setk live from another folder while the holder is alive refuses
 in one line naming the holder. If a run is interrupted or killed (for example SIGKILL), its lease
-becomes stale and the next setk live, deploy, publish or doctor command automatically stops any
-orphaned setk-started game and restores SpaceEngineers.cfg, LastSession.sbl, Mods/ links and test
-code, and recording leftovers — only for items still exactly as setk left them. Changed items are
-left alone with their backups kept (run 'setk live down --force' to restore anyway). If Space
-Engineers is running outside setk (the player is playing), nothing is restored or touched.
+becomes stale and the next setk live, deploy, publish or doctor command restores SpaceEngineers.cfg,
+LastSession.sbl, Mods/ links and test code, and recording leftovers — only for items still exactly
+as setk left them. Changed items are left alone with their backups kept (run 'setk live down --force'
+to restore anyway). While any game runs, nothing is restored or touched: one the player started, or
+one setk started (perhaps from another setk copy); only setk live down stops it.
 
 LT_MOD               local (default: this repository), workshop (the published copy) or none (no mod: the control run)
 LT_BRIDGE=0          without the mod that setk do talks to; LT_BRIDGE_DIR: another copy of it

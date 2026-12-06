@@ -16,6 +16,7 @@ from .common import (KIT, WINDOWS, Context, Fail, alone, is_link, lasting_state,
 
 BRIDGE = 'SETestKitBridge'
 LEASE_FILE = 'lease'
+CFG_SKIPPED = 'SpaceEngineers.cfg.skipped'  # a backup the player's later changes replaced; only --force restores it
 LEFTOVER_FILES = (
     LEASE_FILE,
     'SpaceEngineers.cfg.user',
@@ -125,7 +126,7 @@ def check_lease(state, folder):
     """Refuses in one line if another folder holds a live lease; returns the lease dict or None."""
     lease = read_lease(state)
     if lease and lease_alive(lease):
-        if str(Path(lease['folder']).resolve()) != str(Path(folder).resolve()):
+        if os.path.normcase(str(Path(lease['folder']).resolve())) != os.path.normcase(str(Path(folder).resolve())):
             raise Fail('game lease held by %s (pid %d, %s, since %s)' % (
                 lease['folder'], lease['pid'], lease['command'], format_since(lease['since'])))
     return lease
@@ -141,8 +142,9 @@ def finish_lease(g, folder, command, since):
     clear_lease(g.state)
 
 
-def take_out_mods(mods, added, force=False, keep_skipped=False):
+def take_out_mods(mods, added, force=False, keep_skipped=False, unrecorded=True):
     """Removes entries in added that are still as setk left them (or all with force=True).
+    unrecorded=False keeps folders an older setk noted without a hash (automatic recovery cannot check them).
     Returns (removed_count, skipped_names)."""
     mods, added = Path(mods), Path(added)
     removed = 0
@@ -182,10 +184,13 @@ def take_out_mods(mods, added, force=False, keep_skipped=False):
                 else:
                     skipped.append('Mods/%s' % p.name)
                     kept_lines.append(line)
-        elif not spec:
-            if is_link(p) or p.is_dir():
+        elif not spec:  # noted by an older setk: a link, or a folder with nothing to check it against
+            if is_link(p) or ((force or unrecorded) and p.is_dir()):
                 remove(p)
                 removed += 1
+            elif p.is_dir():
+                skipped.append('Mods/%s' % p.name)
+                kept_lines.append(line)
         else:
             if p.is_file():
                 if force or file_sha256(p) == spec:
@@ -267,8 +272,8 @@ def restore_last_session(state, force=False):
         remove(target_file)
         return 'restored'
     if not left_sha:
-        ours = {n for n in (world_name, loaded_name) if n}
-        if any('<GameName>%s</GameName>' % escape(name) in text for name in ours):
+        names = {n for n in (world_name, loaded_name) if n}
+        if any('<GameName>%s</GameName>' % escape(name) in text for name in names):
             shutil.copy2(kept, last_path)
             remove(kept)
             remove(target_file)
@@ -311,6 +316,8 @@ def leftovers(g):
     items = []
     if g.cfg_backup.is_file():
         items.append('SpaceEngineers.cfg')
+    elif (g.state / CFG_SKIPPED).is_file():
+        items.append('SpaceEngineers.cfg backup (the player changed it since; setk live down --force restores it)')
     if (g.state / 'LastSession.user.sbl').is_file():
         items.append('LastSession.sbl')
     added_file = g.state / 'added'
@@ -373,9 +380,18 @@ def status_line(g):
     return '; '.join(parts)
 
 
+def _leave_running(found):
+    """A game setk started runs, and no live lease says whose: perhaps another kit copy's, or an older setk's."""
+    print('setk: a game setk started is running without a live lease (another setk copy, or an interrupted run); '
+          'not touching it%s: setk live down stops it' % (' or restoring ' + ', '.join(found) if found else ''),
+          file=sys.stderr, flush=True)
+    return 'running'
+
+
 def recover(g, force=False):
     """Restores backups, notes and links that are still as setk left them (or all with force=True)
-    when the lease is stale or absent and the player is not playing."""
+    when the lease is stale or absent and no game runs. It never stops a game without force: one setk started may
+    belong to another kit copy, which leaves no lease here."""
     lease = read_lease(g.state)
     if not force and lease_alive(lease):
         return None
@@ -389,12 +405,16 @@ def recover(g, force=False):
         print('setk: Space Engineers is running outside setk (player is playing); not restoring %s' % what,
               file=sys.stderr, flush=True)
         return 'played'
+    if not force and g.alive():
+        return _leave_running(found)
     with alone(g.state / 'busy', 'recover', 0) as free:
         if not free:
             return None
         lease = read_lease(g.state)
         if not force and lease_alive(lease):
             return None
+        if not force and g.alive():
+            return _leave_running(found)
         stale = lease is not None
         restored = []
         skipped = []
@@ -406,27 +426,34 @@ def recover(g, force=False):
                 cfg_matches = True
             elif cfg_left_file.is_file():
                 cfg_matches = file_sha256(g.cfg) == read_text(cfg_left_file).strip()
-        if was_running:
+        if was_running:  # only with force: setk live down --force
             g.kill()
             restored.append('stopped game')
-        elif (g.state / 'null-sink').is_file() or (g.state / 'display').is_file() or (g.state / 'game.pid').is_file():
-            g.kill()
+        elif any((g.state / name).is_file() for name in ('null-sink', 'display', 'game.pid')):
+            g.kill()  # no game runs (checked above, under the lock): clears what the last one left
+        cfg_skipped = g.state / CFG_SKIPPED
         if g.cfg_backup.is_file():
             if cfg_matches:
                 lowcfg.restore(str(g.cfg), str(g.cfg_backup))
-                remove(cfg_left_file)
                 restored.append('SpaceEngineers.cfg')
             else:
+                # The player changed it since: their settings win. The backup moves aside, where neither a later
+                # setk live down nor the next session's stop restores it; only --force does.
+                replace_file(g.cfg_backup, cfg_skipped)
                 skipped.append('SpaceEngineers.cfg')
+            remove(cfg_left_file)
         else:
             remove(cfg_left_file)
+            if force and cfg_skipped.is_file():
+                lowcfg.restore(str(g.cfg), str(cfg_skipped))
+                restored.append('SpaceEngineers.cfg')
         if (g.state / 'LastSession.user.sbl').is_file() or (g.state / 'LastSession.target').is_file():
             last_res = restore_last_session(g.state, force=force)
             if last_res == 'restored':
                 restored.append('LastSession.sbl')
             elif last_res == 'changed':
                 skipped.append('LastSession.sbl')
-        n_mods, mod_skipped = take_out_mods(g.mods, g.state / 'added', force=force, keep_skipped=not force)
+        n_mods, mod_skipped = take_out_mods(g.mods, g.state / 'added', force=force, keep_skipped=not force, unrecorded=False)
         if n_mods:
             restored.append('Mods/ (%d removed)' % n_mods)
         skipped.extend(mod_skipped)
@@ -536,6 +563,10 @@ class Game:
 
     def game_pid(self):
         return None, 0
+
+    def alive(self):
+        """Whether a game setk started runs or is still starting."""
+        return self.running()
 
     def require_lasting_state(self):
         if not self.lasting:
