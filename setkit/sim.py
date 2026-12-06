@@ -190,6 +190,7 @@ class Player:
 class Sim(Live):
     command, what = 'sim', 'the engine'
     inbox = 'ask.txt'   # Host.cs hands them on
+    workshop_ids = True
 
     def __init__(self):
         super().__init__()
@@ -296,7 +297,7 @@ class Sim(Live):
         update.settle(self.ctx)     # before deploy notes what it loads
         self.link_dependencies()
         if self.world.is_dir():
-            world.set_mods(self.world, self.world_mods())
+            world.set_mods(self.world, self.world_mods(), self.workshop_ids)
         else:
             self.build_world()
         self.deploy()

@@ -12,7 +12,7 @@ rebuild while running | | The engine and game search keep using the builds they 
 every test, general, timing, stale value, ticks | | Most blocks, stats and production update every 100 ticks (1.7 s), trash and forageables every 600: use until or within=, never a bare expect after a change.
 every test, general, creative, survival, mode | basics/settings | Creative skips fuel, ammo, charge, components, hunger and most damage: set world GameMode=Survival.
 every test, general, distance, far, tier, simulation | | Grids far from the player update less often or not at all. Build near the player, or move player first.
-every test, general, admin, owner, permission, access | grids/ownership_pcu_paint_groups | The test player is an admin: terminal access, safe zones, PCU and block limits never refuse them. build gives blocks to the player and shares them with the faction: pass owner= and share= to test access.
+every test, general, admin, owner, permission, access | grids/ownership_pcu_paint_groups | The test player is an admin: terminal access, safe zones, PCU and block limits never refuse them. build gives blocks to the player and shares them with the faction: pass owner= and share= to test access. A dedicated server has no player: there build gives them to nobody, and owner=player is refused.
 every test, general, settings read only at load | basics/settings | Need save; reload: WorldSizeKm, SolarRadiationIntensity, ProceduralDensity, Deposit*, EnableEconomy, EnableSurvivalBuffs, TradeFactionsCount, StationsDistance*, BlockLimitsEnabled, TotalPCU, ResetOwnership, SimplifiedSimulation, Scenario, EnableMatchComponent, inventory multipliers (or rebuild the block).
 every test, general, refuse, refused, not allowed, greyed out, disabled button, error | basics/refused | fails <command> passes when that command is refused, not when a name in it does not exist.
 every test, general, reload, definitions changed at runtime | modding/definitions | Definitions a mod edits in code stay edited across reloads in the same game process unless it restores them in UnloadData.
@@ -122,7 +122,7 @@ chat command | modding/chat multiplayer/chat | Use chat: IMyUtilities.SendMessag
 notification, chat output, HUD, objective line, mission screen | modding/perceived modding/shown modding/events basics/screen | setk sim: expect world notes~text, chat~text (ShowMessage too), texts~text (open windows). Anywhere: hud.objective. Other text on the HUD: shot or looks. An open mission screen takes the keyboard.
 multiplayer, joined player, client, sync, MySync, NetSync | multiplayer/grid multiplayer/terminal_sync multiplayer/reach multiplayer/movement multiplayer/late_join multiplayer/leave | setk how joined. Check both machines, a change from each side, and a player who joins after it.
 network messages, packets, secure message | modding/messages multiplayer/netmsg | In single player messages to the server come back at once and messages to others go nowhere: test with a joined player.
-dedicated server | multiplayer/dedicated | No player, camera or HUD at the server.
+dedicated server | multiplayer/dedicated | No player, camera or HUD at the server: owner=client gives blocks to the joined player.
 mod to mod messages, API of a mod | modding/messages | Same process only. A message sent before the listener registers is lost.
 file storage, settings file, config | modding/files modding/storage | A file for every scenario: setk how setk.ini, copy. Global storage: world global:<file>.
 expected error, exception, error handling, corrupt file | modding/files | An error in the log fails a test: throws <text> says it is meant.
@@ -147,5 +147,6 @@ localisation, translation | modding/localisation | MyTexts.GetString returns a m
 sandbox variables | basics/settings | Shared by all mods, saved with the world.
 LCD app, text surface script | modding/screens modding/perceived | Runs only while the LCD is near the camera: view <lcd>. setk sim: expect <lcd> screen.drawn~text.
 DLC | modding/definitions | Ownership cannot be faked: world dlc:<name>.
-mod dependencies, load order | modding/definitions | The later mod in the list wins a definition both have.
+mod dependencies, load order | modding/definitions | The later mod in the list wins a definition both have. Workshop dependencies load as LT.<id>; in setk sim they also carry their PublishedFileId, in the game they do not.
+extra mods, [mods] extra | | Each extra is a local mod folder with Data in it, or an MDK2 project: setk packs that into out/setk/extras when its files change. One without either is refused, as the game would fail on it without naming it. The checks are in setk selftest.
 whitelist, prohibited, MDK01 | | setk check. Not allowed: Sandbox.Game.World.*, *.SessionComponents.*, MyCharacter, MyAudio, MyHud, reflection. Use TryGet for components known by interface.

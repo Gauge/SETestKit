@@ -70,7 +70,7 @@ namespace SETestKitBridge
 				RestorePlayer();
 			});
 
-			Adds("owner", "who owns a grid or block: player, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
+			Adds("owner", "who owns a grid or block: player, client, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
 
 			// change
 			On("set", "set <target> <value>=<new> ...", "changes values: terminal properties, names, items, world settings", args =>

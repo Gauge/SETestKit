@@ -30,7 +30,7 @@ namespace SETestKitBridge
 				Built = (float)Number(args.Option("built", "100")) / 100;
 				Charge = (float)Number(args.Option("charge", "100")) / 100;
 				Fill = (float)Number(args.Option("fill", "100")) / 100;
-				Owner = ResolveIdentity(args.Option("owner", "player"));
+				Owner = ResolveIdentity(args.Option("owner", MyAPIGateway.Utilities.IsDedicated ? "nobody" : "player"));
 				Share = Choice<MyOwnershipShareModeEnum>(args.Option("share", "Faction"));
 			}
 		}
@@ -316,12 +316,21 @@ namespace SETestKitBridge
 
 		// ---- owners --------------------------------------------------------------------------------
 
-		/// <summary>player, nobody, pirate, a faction's tag (its founder), a player's name or an identity id.</summary>
+		/// <summary>player, client (client2, ...: a joined player), nobody, pirate, a faction's tag (its founder), a player's name or an identity id.</summary>
 		static long ResolveIdentity(string text)
 		{
 			long id;
 			if (Same(text, "player"))
-				return MyAPIGateway.Session.Player == null ? 0 : MyAPIGateway.Session.Player.IdentityId;
+				return Me("owner=nobody, a joined player's name or an identity id");
+			int joined;
+			if (text.StartsWith("client", StringComparison.OrdinalIgnoreCase) && int.TryParse(text.Length == 6 ? "1" : text.Substring(6), out joined) && joined > 0)
+			{
+				var players = new List<IMyPlayer>();
+				MyAPIGateway.Players.GetPlayers(players, p => p.SteamUserId == MyAPIGateway.Multiplayer.ServerId + (ulong)joined);
+				if (players.Count == 0)
+					throw new Mistake(text + " has not joined: " + text + " <command>");
+				return players[0].IdentityId;
+			}
 			if (Same(text, "nobody") || Same(text, "none"))
 				return 0;
 			if (Same(text, "pirate"))
@@ -335,7 +344,17 @@ namespace SETestKitBridge
 			MyAPIGateway.Players.GetAllIdentites(identities, i => Same(i.DisplayName, text));
 			if (identities.Count > 0)
 				return identities[0].IdentityId;
-			throw new Mistake("no owner '" + text + "': player, nobody, pirate, a faction tag, a player's name or an identity id");
+			throw new Mistake("no owner '" + text + "': player, client, nobody, pirate, a faction tag, a player's name or an identity id");
+		}
+
+		/// <summary>The local player's identity. A dedicated server has none: there it fails, rather than act as nobody (refused, so fails can test it).</summary>
+		static long Me(string instead)
+		{
+			if (MyAPIGateway.Session.Player != null)
+				return MyAPIGateway.Session.Player.IdentityId;
+			if (MyAPIGateway.Utilities.IsDedicated)
+				throw new Exception("a dedicated server has no player of its own: " + instead);
+			return 0;
 		}
 
 		/// <summary>owner[,share]: who it belongs to and who may use it (All, Faction, None). Without a share, as it was.</summary>

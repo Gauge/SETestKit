@@ -23,7 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
-from .common import KIT, Context, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
+from .common import KIT, Context, Fail, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
+from .game import Game
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -150,13 +151,16 @@ def test_world(work):
     write_text(src / 'planet.vx2', 'planet')
     write_text(work / 'cfg.json', '{}')
 
-    def build(name):
-        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')])
+    def build(name, ids=False):
+        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')], ids)
         return work / 'save' / name
     w = build('World')
     s, c = read_text(w / 'SANDBOX_0_0_0_.sbs'), read_text(w / 'Sandbox.sbc')
     check('PlayerShip' not in s, "drops the save's grids")
     check('<Name>ModA</Name>' in c and '<Name>LT.123</Name>' in c, 'loads exactly the given mods')
+    engine = read_text(build('Engine', ids=True) / 'Sandbox.sbc')
+    check('<PublishedFileId>' not in c and engine.count('<PublishedFileId>123</PublishedFileId>') == 1,
+          "names a dependency's Workshop item in the engine only")
     check('<SessionName>World</SessionName>' in c and '<EnableSpectator>true</EnableSpectator>' in c, 'sets existing settings')
     check('<TrashRemovalEnabled>false</TrashRemovalEnabled>' in c and '<AutoSaveInMinutes>0</AutoSaveInMinutes>' in c, 'adds missing settings')
     check((w / 'planet.vx2').is_file() and (w / 'Storage/x/cfg.json').is_file(), 'copies the planet and extra files')
@@ -586,6 +590,16 @@ def test_mods_folder(work):
     check(left == ['Mod/Data/Scripts/Mod/Core.cs', 'Mod/Data/Scripts/Mod/Tests/Edited.cs', 'Other/mine.txt'], 'holds only what was there before a run', left)
     check((kept / 'Test.cs').is_file() and not run.added.exists(), 'nothing outside it is removed')
 
+    write_text(work / 'Dep/README.md', 'the source of a mod, without its Data')
+    run.which, run.with_bridge = 'none', False
+    run.ctx = SimpleNamespace(cfg_list=lambda *a: ['Dep=Dep'], path=lambda p: work / p, cfg=lambda *a: '')
+    try:
+        run.link_dependencies()
+        said = 'linked'
+    except Fail as e:
+        said = str(e)
+    check('MDK2' in said and not (mods / 'Dep').exists(), 'an extra with no Data folder is refused, naming MDK2', said)
+
     holder = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
                                'with alone(Path(%r), "a long test"):\n    print("held", flush=True); time.sleep(60)' % (str(KIT), str(work / 'busy'))],
                               stdout=subprocess.PIPE)
@@ -597,6 +611,26 @@ def test_mods_folder(work):
     holder.wait()
     with alone(work / 'busy', 'x', 5) as free:
         check(free, 'one setk at a time: the next goes on when the first was killed')
+
+
+def test_pulsar(work):
+    print('Pulsar (LIVE_PULSAR=1)')
+    run = object.__new__(Game)
+    run.bin64, run.roaming, run.low = work / 'SE/Bin64', work / 'AppData/Roaming/SpaceEngineers', True
+    saved = {k: os.environ.pop(k, None) for k in ('LIVE_PULSAR', 'LIVE_VIDEO_RECORD')}
+    os.environ['LIVE_PULSAR'] = '1'
+    try:
+        run.command()
+        said = 'started without it'
+    except Fail as e:
+        said = str(e)
+    check(str(work / 'AppData/Roaming/Pulsar') in said, 'none found fails, naming where it looked', said)
+    write_text(work / 'AppData/Roaming/Pulsar/Legacy.exe', '')
+    check(run.command()[0] == str(work / 'AppData/Roaming/Pulsar/Legacy.exe'), 'found where its installer puts it', run.command())
+    for k, v in saved.items():
+        os.environ.pop(k, None)
+        if v is not None:
+            os.environ[k] = v
 
 
 def test_knowledge():
@@ -748,6 +782,14 @@ def test_scaffold(work, live):
     setk('sim', 'down', cwd=mod)
     check(code == 0, 'and they run', out)
 
+    run = object.__new__(livegame.Live)
+    run.mods, run.added, run.which, run.with_bridge = work / 'ExtraMods', work / 'extra-added', 'none', False
+    run.ctx = SimpleNamespace(cfg_list=lambda *a: ['Extra=SetkSelftest'], path=lambda p: work / p, cfg=lambda *a: '', state=work / 'state')
+    run.mods.mkdir()
+    run.link_dependencies()
+    check((run.mods / 'Extra/Data/Scripts').is_dir(), 'an MDK2 project as an extra is packed, then linked')
+    run.take_out()
+
     if live:
         print('live (setk live test on the scaffold)')
         code, out = setk('live', 'test', cwd=mod)
@@ -776,6 +818,7 @@ def main(argv):
     test_models(work)
     test_control(work)
     test_mods_folder(work)
+    test_pulsar(work)
     test_knowledge()
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
                         ('Doctor', 'doctor warns when PowerShell execution policy blocks setk.ps1'),

@@ -6,6 +6,14 @@ client until base blocks=2 within=5
 client expect world dedicated=false
 expect base/Battery ownerrelation=Neutral access:Player1=true
 client expect base/Battery ownerrelation=NoOwnership
+# The server has no player to own blocks: owner=player is refused, a joined player's name works
+fails build mine LargeBlockBatteryBlock at=here+0,-3,20 owner=player
+build theirs LargeBlockBatteryBlock at=here+0,-3,30 owner=Player1
+client until theirs blocks=2 within=5
+client expect theirs/Battery ownerrelation=Owner
+build joined LargeBlockBatteryBlock at=here+0,-3,40 owner=client
+client until joined blocks=2 within=5
+client expect joined/Battery ownerrelation=Owner
 set base/Battery ChargeMode=2
 client expect base/Battery ChargeMode=2 within=5
 client set base/Battery ChargeMode=1

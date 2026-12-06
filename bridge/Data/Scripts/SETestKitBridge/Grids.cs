@@ -234,7 +234,7 @@ namespace SETestKitBridge
 					throw new Exception("'" + invName + "' has no inventory");
 				inv = (IMyInventory)invEnt.GetInventory(0);
 			}
-			long owner = ResolveIdentity("player");
+			long owner = mode == "weld" ? Me("construct ... weld welds as the player: build the block finished, or use a player-hosted world") : 0;
 			foreach (IMySlimBlock slim in target.Blocks)
 			{
 				switch (mode)
@@ -471,7 +471,7 @@ namespace SETestKitBridge
 				}
 				else
 				{
-					grid.JumpSystem.Jump(dest, ResolveIdentity("player"), (float)delay);
+					grid.JumpSystem.Jump(dest, Me("a jump with a countdown needs one: gridop ... jump <place> without a delay"), (float)delay);
 					WaitFor(() => grid.JumpSystem.Jumped || !grid.JumpSystem.IsJumping, delay + 5, "jump");
 				}
 				return;
@@ -522,9 +522,11 @@ namespace SETestKitBridge
 			{
 				if (!proj.IsProjecting || proj.ProjectedGrid == null)
 					throw new Exception("projector has no active projection");
+				var grid = (MyCubeGrid)proj.CubeGrid;
+				int had = grid.BlocksCount, from = tick;
 				var blocks = new List<IMySlimBlock>();
 				proj.ProjectedGrid.GetBlocks(blocks);
-				long owner = ResolveIdentity("player");
+				long owner = Me("project ... build builds as the player: use a player-hosted world");
 				int built = 0;
 				foreach (IMySlimBlock b in blocks)
 					if (proj.CanBuild(b, true) == BuildCheckResult.OK)
@@ -534,7 +536,17 @@ namespace SETestKitBridge
 					}
 				if (built == 0)
 					throw new Exception("no projected blocks are currently buildable (check offset/connection)");
-				resumeAt = tick + 2;
+				// The game refuses a build without a word: wait for the blocks, then say why none came.
+				WaitFor(() =>
+				{
+					if (grid.Closed || grid.BlocksCount > had)
+						return true;
+					if (tick < from + 5)
+						return false;
+					throw new Exception(built + (built == 1 ? " projected block was" : " projected blocks were") + " buildable, but none was built: " + (MyAPIGateway.Session.CreativeMode
+						? "the world's block or PCU limits, or a DLC the owner lacks, refused them"
+						: "survival builds them only with a welder or a character carrying the components, or with instant for a player using creative tools (set world GameMode=Creative)"));
+				}, 1, "project build");
 				return;
 			}
 			string source = args[1];
@@ -681,7 +693,7 @@ namespace SETestKitBridge
 			var grid = item as IMyCubeGrid;
 			if (grid != null)
 			{
-				long id = grid.BigOwners.Count > 0 ? grid.BigOwners[0] : ResolveIdentity("player");
+				long id = grid.BigOwners.Count > 0 ? grid.BigOwners[0] : Me("the grid has no owner to share it: set owner=<a joined player's name>,All");
 				grid.ChangeGridOwnership(id, share);
 				return true;
 			}

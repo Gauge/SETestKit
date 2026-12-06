@@ -843,6 +843,8 @@ namespace SETestKit.Testing
             return false;
         }
 
+        // As in Havok, a ray that starts inside a convex shape does not hit it (RayHitMeshLocal skips back faces alike):
+        // turrets cast their line of sight from inside their own block.
         static bool RayHitPrimitive(Vector3 from, Vector3 to, in Primitive primitive, Matrix bodyMatrix, out float fraction, out Vector3 normal)
         {
             fraction = float.MaxValue;
@@ -929,11 +931,12 @@ namespace SETestKit.Testing
                 }
             }
 
+            if (hitAxis < 0)
+                return false;
             tHit = tMin;
             if (hitAxis == 0) normal = new Vector3(hitSign, 0, 0);
             else if (hitAxis == 1) normal = new Vector3(0, hitSign, 0);
-            else if (hitAxis == 2) normal = new Vector3(0, 0, hitSign);
-            else normal = delta.LengthSquared() > 1e-8f ? -Vector3.Normalize(delta) : Vector3.Up;
+            else normal = new Vector3(0, 0, hitSign);
             return true;
         }
 
@@ -947,11 +950,7 @@ namespace SETestKit.Testing
             float b = Vector3.Dot(origin, delta);
             float c = Vector3.Dot(origin, origin) - radius * radius;
             if (c <= 0f)
-            {
-                tHit = 0f;
-                normal = origin.LengthSquared() > 1e-8f ? Vector3.Normalize(origin) : -Vector3.Normalize(delta);
-                return true;
-            }
+                return false;
             float disc = b * b - a * c;
             if (disc < 0f)
                 return false;
@@ -968,6 +967,10 @@ namespace SETestKit.Testing
         {
             tHit = float.MaxValue;
             normal = Vector3.Up;
+            Vector3 axis = b - a;
+            float along = axis.LengthSquared() > 1e-12f ? MathHelper.Clamp(Vector3.Dot(origin - a, axis) / axis.LengthSquared(), 0f, 1f) : 0f;
+            if (Vector3.DistanceSquared(origin, a + axis * along) <= radius * radius)
+                return false;
             bool hit = false;
             float t;
             Vector3 n;
@@ -998,6 +1001,9 @@ namespace SETestKit.Testing
             Vector3 rel = origin - a;
             Vector3 dPerp = delta - dir * Vector3.Dot(delta, dir);
             Vector3 rPerp = rel - dir * Vector3.Dot(rel, dir);
+            float along = Vector3.Dot(rel, dir);
+            if (along >= 0f && along <= height && rPerp.LengthSquared() <= radius * radius)
+                return false;
 
             bool hit = false;
             float qa = Vector3.Dot(dPerp, dPerp);
