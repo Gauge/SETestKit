@@ -42,7 +42,7 @@ distance, position, moved, teleport, direction | modding/subparts |
 grid physics, mass, centre of mass, force, collision, speed limit, pin | grids/physics grids/pin | A static grid's Physics.Mass is 0 (the value mass counts its blocks). AddForce does nothing without a position. pin stops all movement.
 gravity, artificial gravity, gravity generator, artificial mass, space ball | grids/gravity | Artificial gravity fades from 0 g to 0.5 g of natural gravity and is then gone: test in space. AllowGravityDrives is off by default.
 thruster, thrust damage, gyroscope | grids/thruster_gyro | Atmospheric and ion thrust depend on the air, hydrogen thrust on a piped tank. Gyro overrides are in rpm.
-cockpit, seat, pilot, ship controls | grids/pilot | The game zeroes scripted movement input every frame: pilot works around it. To seat somebody: set <block> seated=player.
+cockpit, seat, pilot, ship controls, turret control, remote control, camera view | grids/pilot grids/controllers | The game zeroes scripted movement input every frame: pilot works around it. pilot takes control of cockpits, remote controls, turrets and cameras (use an antenna and wait 2s for remote control), feeds move/rot/roll/fire/use, and releases with pilot exit. Check controlling, controlled, azimuth, elevation and look. To seat somebody: set <block> seated=player.
 remote control, autopilot, waypoints | grids/remote_control | One waypoint needs FlightMode=OneWay. Needs thrust on all six sides and a gyro.
 AI blocks, AI flight, AI basic, recorder, offensive, defensive | grids/ai_blocks | Game bug in 1.211: IMyFlightMovementBlock.AddWaypoint throws. Use the recorder or basic block. One active task block per grid. All need a working flight block.
 event controller | grids/event_controller | Blocks added by script are lost on save: use rebuild.
@@ -94,7 +94,7 @@ faction, reputation, war, peace | resources/factions world/factions_ownership | 
 research, progression | resources/research | Only welding by hand unlocks blocks.
 
 # ---- characters and the world
-health, oxygen, hydrogen, jetpack, suit energy, temperature, movement, sprint | world/character_stats | In Creative nothing drains.
+health, oxygen, hydrogen, jetpack, suit energy, temperature, movement, sprint, walk, jump, crouch, dampeners, grounded | world/character_stats world/character_input | In Creative nothing drains. walk drives MoveAndRotate (for= or until=); char jump, crouch, jetpack, dampeners call the game's input methods. Engine character physics is approximate (raycast ground support, no inertia ramp or air drag).
 death, backpack, respawn | world/character_survival basics/clean | No script can drive the respawn menu. The bridge brings a dead player back when it opens, after 5 s.
 medical room, cryo chamber, heal | world/cryo_medical | Cryo needs power and oxygen.
 ship weapon, weapon, gatling, missile, railgun, cannon, ammo, projectile | world/ship_weapons | Railguns charge first. InfiniteAmmo hides ammo bugs. OnMissileCollided can fire more than once.

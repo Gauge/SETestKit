@@ -37,6 +37,7 @@ using IMyFlightMovementBlock = Sandbox.ModAPI.IMyFlightMovementBlock;
 using IMyGridTerminalSystem = Sandbox.ModAPI.IMyGridTerminalSystem;
 using IMyJumpDrive = Sandbox.ModAPI.IMyJumpDrive;
 using IMyLandingGear = SpaceEngineers.Game.ModAPI.IMyLandingGear;
+using IMyLargeTurretBase = Sandbox.ModAPI.IMyLargeTurretBase;
 using IMyLaserAntenna = Sandbox.ModAPI.IMyLaserAntenna;
 using IMyMechanicalConnectionBlock = Sandbox.ModAPI.IMyMechanicalConnectionBlock;
 using IMyMotorStator = Sandbox.ModAPI.IMyMotorStator;
@@ -60,6 +61,8 @@ using IMyTerminalBlock = Sandbox.ModAPI.IMyTerminalBlock;
 using IMyThrust = Sandbox.ModAPI.IMyThrust;
 using IMyTimerBlock = SpaceEngineers.Game.ModAPI.IMyTimerBlock;
 using IMyTransponder = SpaceEngineers.Game.ModAPI.IMyTransponder;
+using IMyTurretControlBlock = SpaceEngineers.Game.ModAPI.IMyTurretControlBlock;
+using IMyUserControllableGun = Sandbox.ModAPI.IMyUserControllableGun;
 
 namespace SETestKitBridge
 {
@@ -68,6 +71,16 @@ namespace SETestKitBridge
 	{
 		readonly Dictionary<long, MyDetectedEntityInfo> lastRaycast = new Dictionary<long, MyDetectedEntityInfo>();
 		Action pilotTick;
+		Action pilotCleanup;
+
+		void StopPilot()
+		{
+			pilotTick = null;
+			Action clean = pilotCleanup;
+			pilotCleanup = null;
+			if (clean != null)
+				clean();
+		}
 
 		public override void UpdateBeforeSimulation()
 		{
@@ -89,8 +102,11 @@ namespace SETestKitBridge
 			On("construct", "construct <blocks> weld|grind|dismount|site|fixbones [amount=100] [inv=<target>]",
 				"welds, grinds, dismounts, resets to construction site or repairs deformation on blocks", args => RunConstruct(args));
 
-			On("pilot", "pilot <cockpit> [move=x,y,z] [rot=p,y] [roll=0] [for=1s] | pilot exit <cockpit>",
-				"seats the local player in a cockpit and feeds movement or rotation input for a duration", args => RunPilot(args));
+			On("pilot", "pilot <block> [move=dir|x,y,z] [rot=p,y] [roll=0] [for=1s] [until=<cond>] [within=10s] [fire] [use] | pilot exit [block] | pilot fire [for=0.5s] | pilot use",
+				"takes control of a cockpit, remote control, turret or camera, feeds movement, rotation, fire or use input, or releases control", args => RunPilot(args));
+
+			On("walk", "walk <target> [move=dir|x,y,z] [rot=p,y] [roll=0] [for=1s] [until=<cond>] [within=10s]",
+				"drives a character through MoveAndRotate (walk, fly, turn, look) for a duration or until a condition; engine character physics is approximate (raycast ground support, no inertia ramp or air drag)", args => RunWalk(args));
 
 			On("waypoint", "waypoint <block> add <place> [name=WP] | clear | play | stop | record | follow <player|id>",
 				"manages waypoints, playback, recording or targets on remote controls and AI blocks", args => RunWaypoint(args));
@@ -134,7 +150,9 @@ namespace SETestKitBridge
 			Adds("raycast", "last entity hit by invoke on a camera", ReadRaycast);
 			Adds("remaining", "remaining blocks to build on a projector", ReadRemaining);
 			Adds("buildable", "currently buildable blocks on a projector", ReadBuildable);
-			Adds("controlled", "whether a grid or ship controller is currently controlled", ReadControlled);
+			Adds("controlled", "whether a grid, ship controller, turret or camera is currently controlled", ReadControlled);
+			Adds("controlling", "what the local player currently controls (player, or the block or camera name)", ReadControlling);
+			Adds("look", "current view direction vector (x,y,z) of a camera, character, turret or active view", ReadView);
 			Adds("waypoints", "number of waypoints on a remote control, AI flight or AI recorder block", ReadWaypoints);
 			Adds("monitor", "adds target block(s) to an event controller's active event", null, WriteMonitor);
 			Adds("channel", "signal channel on a transponder (writable)", ReadChannel, WriteChannel);
@@ -270,67 +288,444 @@ namespace SETestKitBridge
 			cockpit.AttachPilot(character);
 		}
 
-		void RunPilot(Args args)
+		static Vector3 ParseMove(string text)
 		{
-			if (Same(args[0], "exit"))
+			if (Same(text, "forward")) return Vector3.Forward;
+			if (Same(text, "back") || Same(text, "backward")) return Vector3.Backward;
+			if (Same(text, "left")) return Vector3.Left;
+			if (Same(text, "right")) return Vector3.Right;
+			if (Same(text, "up")) return Vector3.Up;
+			if (Same(text, "down")) return Vector3.Down;
+			return (Vector3)Vector(text);
+		}
+
+		static Vector2 ParseRot(string text)
+		{
+			string[] p = text.Split(',');
+			if (p.Length != 2) throw new Exception("rot= must be pitch,yaw");
+			return new Vector2((float)Number(p[0]), (float)Number(p[1]));
+		}
+
+		static void ParseUntil(string untilText, string defaultTarget, out string target, out List<Condition> conditions)
+		{
+			List<string> parts = Words(untilText);
+			if (parts.Count == 0)
+				throw new Mistake("until= requires a condition, e.g. until=speed>3");
+			conditions = new List<Condition>();
+			if (parts.Count == 1 || parts[0].IndexOfAny(new[] { '=', '<', '>', '!', '~' }) >= 0)
 			{
-				FindBlock<IMyCockpit>(args[1]).RemovePilot();
-				resumeAt = tick + 2;
+				target = defaultTarget;
+				foreach (string w in parts)
+					conditions.Add(Condition.Parse(w));
+			}
+			else
+			{
+				target = parts[0];
+				for (int i = 1; i < parts.Count; i++)
+					conditions.Add(Condition.Parse(parts[i]));
+			}
+		}
+
+		static bool IsControlledByLocal(IMyEntity entity)
+		{
+			if (entity == null) return false;
+			var cam = entity as IMyCameraBlock;
+			if (cam != null) return cam.IsActiveLocal;
+			IMyControllableEntity current = MyAPIGateway.Session.ControlledObject;
+			return current != null && current.Entity == entity;
+		}
+
+		static void ApplyBlockAction(IMyTerminalBlock block, string actionId)
+		{
+			Terminal.Control button = Terminal.Of(block).Find(c => c.Button != null && Same(c.Id, actionId));
+			if (button != null)
+			{
+				if (button.Visible != null && !button.Visible(block))
+					throw new Exception("button '" + actionId + "' is hidden on " + block.CustomName);
+				if (button.Enabled != null && !button.Enabled(block))
+					throw new Exception("button '" + actionId + "' is disabled on " + block.CustomName + " (check power, access, autopilot, range)");
+				button.Button(block);
 				return;
 			}
+			ITerminalAction act = block.GetActionWithName(actionId) ?? Terminal.ActionsOf(block).Find(a => Same(a.Id, actionId));
+			if (act == null)
+				throw new Exception(block.CustomName + " has no '" + actionId + "' button or action");
+			act.Apply(block);
+		}
+
+		static void SetFire(IMyEntity entity, bool on, MyShootActionEnum mode)
+		{
+			if (entity == null || entity.Closed) return;
+			var ctrl = entity as Sandbox.Game.Entities.IMyControllableEntity;
+			if (ctrl != null)
+			{
+				if (on) ctrl.BeginShoot(mode);
+				else ctrl.EndShoot(mode);
+				return;
+			}
+			var gunObj = entity as IMyGunObject<MyDeviceBase>;
+			if (gunObj != null)
+			{
+				if (on) gunObj.BeginShoot(mode);
+				else gunObj.EndShoot(mode);
+				return;
+			}
+			var gun = entity as IMyUserControllableGun;
+			if (gun != null)
+			{
+				gun.Shoot = on;
+				return;
+			}
+			var ctc = entity as IMyTurretControlBlock;
+			if (ctc != null)
+			{
+				var tools = new List<Sandbox.ModAPI.Ingame.IMyFunctionalBlock>();
+				ctc.GetTools(tools);
+				foreach (Sandbox.ModAPI.Ingame.IMyFunctionalBlock t in tools)
+				{
+					var tg = t as IMyUserControllableGun;
+					if (tg != null) tg.Shoot = on;
+				}
+			}
+		}
+
+		static IMyEntity RestoreCameraTarget(IMyEntity entity)
+		{
+			if (entity is IMyRemoteControl)
+			{
+				IMyPlayer player = MyAPIGateway.Session.Player;
+				if (player != null && player.Character != null)
+					return player.Character.UsingEntity ?? (IMyEntity)player.Character;
+			}
+			return entity;
+		}
+
+		static void ReleaseEntityControl(IMyEntity entity)
+		{
+			if (entity == null || entity.Closed) return;
+			var cam = entity as IMyCameraBlock;
+			if (cam != null)
+			{
+				((IMyCameraController)cam).HandleUse();
+				return;
+			}
+			var cockpit = entity as IMyCockpit;
+			if (cockpit != null)
+			{
+				cockpit.RemovePilot();
+				return;
+			}
+			var ctrl = entity as IMyControllableEntity;
+			if (ctrl != null)
+				ctrl.Use();
+		}
+
+		static void ReleaseActiveControl()
+		{
+			var cam = MyAPIGateway.Session.CameraController as IMyCameraBlock;
+			if (cam != null && cam.IsActiveLocal)
+				((IMyCameraController)cam).HandleUse();
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			IMyControllableEntity ctrl = MyAPIGateway.Session.ControlledObject;
+			if (ctrl != null && ctrl.Entity != null && (player == null || ctrl.Entity != player.Character))
+				ReleaseEntityControl(ctrl.Entity);
+		}
+
+		void DriveCamera(IMyCameraBlock cam, Vector2 rot, float roll, string forText, string untilText, string withinText, string defaultTarget)
+		{
+			string condTarget = null;
+			List<Condition> conds = null;
+			if (untilText != null)
+				ParseUntil(untilText, defaultTarget, out condTarget, out conds);
+			double dur = forText != null ? Seconds(forText) : (untilText != null ? Seconds(withinText ?? "10") : 1.0);
+			int end = tick + Math.Max(1, (int)(dur * Hz));
+			var camCtrl = (IMyCameraController)cam;
+			bool hasRot = rot != Vector2.Zero || roll != 0f;
+			Action finish = () =>
+			{
+				pilotTick = null;
+				pilotCleanup = null;
+				if (!cam.Closed && hasRot)
+					camCtrl.RotateStopped();
+			};
+			pilotCleanup = finish;
+			if (hasRot)
+			{
+				pilotTick = () =>
+				{
+					if (!cam.Closed && cam.IsActiveLocal)
+						camCtrl.Rotate(rot, roll);
+				};
+				camCtrl.Rotate(rot, roll);
+			}
+			waiting = () =>
+			{
+				if (cam.Closed)
+				{
+					finish();
+					return true;
+				}
+				if (conds != null && Unmet(condTarget, conds) == null)
+				{
+					finish();
+					return true;
+				}
+				if (tick >= end)
+				{
+					finish();
+					if (conds != null)
+						throw new Exception("until " + untilText + " not met within " + Num(dur) + "s: " + Unmet(condTarget, conds));
+					return true;
+				}
+				if (hasRot && cam.IsActiveLocal)
+					camCtrl.Rotate(rot, roll);
+				return false;
+			};
+		}
+
+		void DriveControllable(IMyEntity entity, IMyControllableEntity ctrl, Vector3 move, Vector2 rot, float roll,
+			string forText, string untilText, string withinText, string defaultTarget, bool fire, MyShootActionEnum shootMode)
+		{
+			string condTarget = null;
+			List<Condition> conds = null;
+			if (untilText != null)
+				ParseUntil(untilText, defaultTarget, out condTarget, out conds);
+			double dur = forText != null ? Seconds(forText) : (untilText != null ? Seconds(withinText ?? "10") : (fire ? 0.5 : 1.0));
+			int end = tick + Math.Max(1, (int)(dur * Hz));
+			bool useSpectator = IsControlledByLocal(entity) && (move != Vector3.Zero || rot != Vector2.Zero || roll != 0f);
+			if (useSpectator)
+			{
+				// Spectator camera prevents MyGuiScreenGamePlay.HandleInput from zeroing MoveIndicator every frame.
+				Vector3D camPos = entity.GetPosition() + entity.WorldMatrix.Backward * 15 + entity.WorldMatrix.Up * 5;
+				MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.Spectator, null, camPos);
+			}
+			if (fire)
+				SetFire(entity, true, shootMode);
+			Action finish = () =>
+			{
+				pilotTick = null;
+				pilotCleanup = null;
+				if (fire && !entity.Closed)
+					SetFire(entity, false, shootMode);
+				if (!entity.Closed)
+				{
+					if (move != Vector3.Zero || rot != Vector2.Zero || roll != 0f)
+						ctrl.MoveAndRotateStopped();
+					if (useSpectator)
+						MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.Entity, RestoreCameraTarget(entity));
+				}
+			};
+			pilotCleanup = finish;
+			bool hasInput = move != Vector3.Zero || rot != Vector2.Zero || roll != 0f;
+			if (hasInput)
+			{
+				pilotTick = () =>
+				{
+					if (!entity.Closed)
+						ctrl.MoveAndRotate(move, rot, roll);
+				};
+				ctrl.MoveAndRotate(move, rot, roll);
+			}
+			waiting = () =>
+			{
+				if (entity.Closed)
+				{
+					finish();
+					return true;
+				}
+				if (conds != null && Unmet(condTarget, conds) == null)
+				{
+					finish();
+					return true;
+				}
+				if (tick >= end)
+				{
+					finish();
+					if (conds != null)
+						throw new Exception("until " + untilText + " not met within " + Num(dur) + "s: " + Unmet(condTarget, conds));
+					return true;
+				}
+				if (hasInput)
+					ctrl.MoveAndRotate(move, rot, roll);
+				return false;
+			};
+		}
+
+		void RunWalk(Args args)
+		{
+			args.Need(1);
 			string moveText = args.Option("move", null);
 			string rotText = args.Option("rot", null);
 			string rollText = args.Option("roll", null);
 			string forText = args.Option("for", null);
-			IMyShipController sc = FindBlock<IMyShipController>(args[0]);
-			var cockpit = sc as IMyCockpit;
-			if (cockpit != null && !cockpit.IsOccupied)
+			string untilText = args.Option("until", null);
+			string withinText = args.Option("within", null);
+			var ch = Find(args[0]).Entity as IMyCharacter;
+			if (ch == null)
+				throw new Exception("'" + args[0] + "' is not a character");
+			if (moveText == null && rotText == null && rollText == null && forText == null && untilText == null)
+				throw new Mistake("usage: walk <target> [move=dir|x,y,z] [rot=p,y] [roll=0] [for=1s] [until=<cond>] [within=10s]");
+			Vector3 move = moveText == null ? Vector3.Zero : ParseMove(moveText);
+			Vector2 rot = rotText == null ? Vector2.Zero : ParseRot(rotText);
+			float roll = rollText == null ? 0f : (float)Number(rollText);
+			DriveControllable(ch, ch, move, rot, roll, forText, untilText, withinText, args[0], false, MyShootActionEnum.PrimaryAction);
+		}
+
+		void RunPilot(Args args)
+		{
+			args.Need(1);
+			if (Same(args[0], "exit"))
 			{
-				IMyPlayer player = MyAPIGateway.Session.Player;
-				if (player == null || player.Character == null)
-					throw new Exception("there is no player character to seat");
-				Seat(cockpit, player.Character);
-			}
-			if (moveText == null && rotText == null && rollText == null && forText == null)
-			{
+				if (args.Count > 1)
+				{
+					IMyTerminalBlock exitBlock = FindBlock<IMyTerminalBlock>(args[1]);
+					ReleaseEntityControl(exitBlock);
+				}
+				else
+					ReleaseActiveControl();
 				resumeAt = tick + 2;
 				return;
 			}
-			Vector3 move = moveText == null ? Vector3.Zero : (Vector3)Vector(moveText);
-			Vector2 rot = Vector2.Zero;
-			if (rotText != null)
+			if (Same(args[0], "use"))
 			{
-				string[] p = rotText.Split(',');
-				if (p.Length != 2) throw new Exception("rot= must be pitch,yaw");
-				rot = new Vector2((float)Number(p[0]), (float)Number(p[1]));
+				var activeCam = MyAPIGateway.Session.CameraController as IMyCameraBlock;
+				if (activeCam != null && activeCam.IsActiveLocal)
+					((IMyCameraController)activeCam).HandleUse();
+				else if (MyAPIGateway.Session.ControlledObject != null)
+					MyAPIGateway.Session.ControlledObject.Use();
+				else
+					throw new Exception("nothing is currently controlled");
+				resumeAt = tick + 2;
+				return;
 			}
-			float roll = rollText == null ? 0f : (float)Number(rollText);
-			int end = tick + Math.Max(1, (int)(Seconds(forText ?? "1") * Hz));
-			var ctrl = (IMyControllableEntity)sc;
-			// Spectator camera prevents MyGuiScreenGamePlay.HandleInput from zeroing MoveIndicator every frame.
-			Vector3D camPos = sc.GetPosition() + sc.WorldMatrix.Backward * 15 + sc.WorldMatrix.Up * 5;
-			MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.Spectator, null, camPos);
-			pilotTick = () =>
+
+			// Allow `pilot fire ...` or `pilot move=...` to act on what is currently controlled.
+			bool implicitTarget = Same(args[0], "fire") || args[0].IndexOf('=') >= 0;
+			if (implicitTarget)
+				args.Words.Insert(0, "");
+
+			string moveText = args.Option("move", null);
+			string rotText = args.Option("rot", null);
+			string rollText = args.Option("roll", null);
+			string forText = args.Option("for", null);
+			string untilText = args.Option("until", null);
+			string withinText = args.Option("within", null);
+			string fireOpt = args.Option("fire", null);
+			bool doFire = fireOpt != null || args.Flag("fire");
+			bool doUse = args.Flag("use");
+			MyShootActionEnum shootMode = Same(fireOpt, "secondary") ? MyShootActionEnum.SecondaryAction : MyShootActionEnum.PrimaryAction;
+
+			IMyEntity entity = null;
+			IMyTerminalBlock block = null;
+			string targetName = args[0];
+			if (implicitTarget)
 			{
-				if (!sc.Closed)
-					ctrl.MoveAndRotate(move, rot, roll);
-			};
-			ctrl.MoveAndRotate(move, rot, roll);
-			waiting = () =>
+				var activeCam = MyAPIGateway.Session.CameraController as IMyCameraBlock;
+				if (activeCam != null && activeCam.IsActiveLocal)
+					entity = activeCam;
+				else if (MyAPIGateway.Session.ControlledObject != null)
+					entity = MyAPIGateway.Session.ControlledObject.Entity;
+				if (entity == null)
+					throw new Exception("nothing is currently controlled");
+				block = entity as IMyTerminalBlock;
+				targetName = "player";
+			}
+			else
 			{
-				if (sc.Closed || tick >= end)
+				block = FindBlock<IMyTerminalBlock>(args[0]);
+				entity = block;
+			}
+
+			var cockpit = entity as IMyCockpit;
+			var cam = entity as IMyCameraBlock;
+			var ctrl = entity as IMyControllableEntity;
+			if (cam == null && ctrl == null)
+				throw new Exception(LabelOf(entity) + " cannot be controlled (use a cockpit, remote control, turret or camera)");
+
+			bool needAcquire = false;
+			if (cockpit != null)
+			{
+				if (!cockpit.IsOccupied)
 				{
-					pilotTick = null;
-					if (!sc.Closed)
-					{
-						ctrl.MoveAndRotateStopped();
-						MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.Entity, sc);
-					}
-					return true;
+					IMyPlayer player = MyAPIGateway.Session.Player;
+					if (player == null || player.Character == null)
+						throw new Exception("there is no player character to seat");
+					Seat(cockpit, player.Character);
 				}
-				ctrl.MoveAndRotate(move, rot, roll);
-				return false;
+			}
+			else if (cam != null)
+			{
+				if (!cam.IsActiveLocal)
+				{
+					ApplyBlockAction(cam, "View");
+					needAcquire = true;
+				}
+			}
+			else if (block != null && !IsControlledByLocal(block))
+			{
+				ApplyBlockAction(block, "Control");
+				needAcquire = true;
+			}
+
+			bool hasAction = moveText != null || rotText != null || rollText != null || forText != null || untilText != null || doFire || doUse;
+			if (!hasAction)
+			{
+				if (needAcquire)
+					WaitFor(() => IsControlledByLocal(entity), 2, "taking control of " + LabelOf(entity));
+				else
+					resumeAt = tick + 2;
+				return;
+			}
+
+			Vector3 move = moveText == null ? Vector3.Zero : ParseMove(moveText);
+			Vector2 rot = rotText == null ? Vector2.Zero : ParseRot(rotText);
+			float roll = rollText == null ? 0f : (float)Number(rollText);
+
+			Action startInput = () =>
+			{
+				if (doUse)
+				{
+					ReleaseEntityControl(entity);
+					resumeAt = tick + 2;
+					return;
+				}
+				if (cam != null)
+					DriveCamera(cam, rot, roll, forText, untilText, withinText, targetName);
+				else
+					DriveControllable(entity, ctrl, move, rot, roll, forText, untilText, withinText, targetName, doFire, shootMode);
 			};
+
+			if (!needAcquire)
+			{
+				startInput();
+				return;
+			}
+
+			int acquireLimit = tick + 2 * Hz;
+			Func<bool> innerWait = null;
+			Func<bool> outerWait = null;
+			outerWait = () =>
+			{
+				if (innerWait != null)
+					return innerWait();
+				if (entity.Closed)
+					throw new Exception(LabelOf(entity) + " was closed");
+				if (!IsControlledByLocal(entity))
+				{
+					if (tick >= acquireLimit)
+						throw new Exception("could not take control of " + LabelOf(entity) + " (check power, access, autopilot, range)");
+					return false;
+				}
+				startInput();
+				if (waiting != null && waiting != outerWait)
+				{
+					innerWait = waiting;
+					waiting = outerWait;
+					return innerWait();
+				}
+				return true;
+			};
+			waiting = outerWait;
 		}
 
 		void RunWaypoint(Args args)
@@ -1020,8 +1415,48 @@ namespace SETestKitBridge
 			var grid = item as IMyCubeGrid;
 			if (grid != null) return grid.ControlSystem != null && grid.ControlSystem.IsControlled;
 			var slim = item as IMySlimBlock;
-			var sc = slim == null ? null : slim.FatBlock as IMyShipController;
-			return sc == null ? null : (object)sc.IsUnderControl;
+			IMyCubeBlock fat = slim == null ? null : slim.FatBlock;
+			if (fat == null) return null;
+			var sc = fat as IMyShipController;
+			if (sc != null) return sc.IsUnderControl;
+			var cam = fat as IMyCameraBlock;
+			if (cam != null) return cam.IsActive || cam.IsActiveLocal;
+			var ctrl = fat as IMyControllableEntity;
+			if (ctrl != null) return ctrl.ControllerInfo != null && ctrl.ControllerInfo.Controller != null;
+			return null;
+		}
+
+		static object ReadControlling(object item, string arg)
+		{
+			bool isSession = item is IMySession;
+			var ch = item as IMyCharacter;
+			if (!isSession && ch == null) return null;
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			if (ch != null && (player == null || player.Character != ch))
+				return ch.UsingEntity != null ? LabelOf(ch.UsingEntity) : "none";
+			var cam = MyAPIGateway.Session.CameraController as IMyCameraBlock;
+			if (cam != null && cam.IsActiveLocal)
+				return LabelOf(cam);
+			IMyControllableEntity ctrl = MyAPIGateway.Session.ControlledObject;
+			if (ctrl == null || ctrl.Entity == null) return "none";
+			if (player != null && ctrl.Entity == player.Character) return "player";
+			return LabelOf(ctrl.Entity);
+		}
+
+		static object ReadView(object item, string arg)
+		{
+			if (item is IMySession)
+				return MyAPIGateway.Session.Camera == null ? "none" : Text(MyAPIGateway.Session.Camera.WorldMatrix.Forward);
+			var ch = item as IMyCharacter;
+			if (ch != null)
+				return Text(ch.GetHeadMatrix(true).Forward);
+			var cam = FatOf<IMyCameraBlock>(item);
+			if (cam != null)
+				return Text(MatrixD.Invert(cam.GetViewMatrix()).Forward);
+			var turret = FatOf<IMyLargeTurretBase>(item);
+			if (turret != null)
+				return Text(MatrixD.Invert(turret.GetViewMatrix()).Forward);
+			return null;
 		}
 
 		static object ReadWaypoints(object item, string arg)

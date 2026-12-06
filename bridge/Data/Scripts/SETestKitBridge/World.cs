@@ -250,6 +250,16 @@ namespace SETestKitBridge
 			Adds("movement", "character current movement state",
 				(item, arg) => { var ch = item as IMyCharacter; return ch == null ? null : ch.CurrentMovementState.ToString(); });
 
+			Adds("grounded", "whether a character is standing or crouching on the ground",
+				(item, arg) =>
+				{
+					var ch = item as IMyCharacter;
+					if (ch == null) return null;
+					if (ch.IsDead) return false;
+					int mode = (ushort)ch.CurrentMovementState & 0xF;
+					return mode == 0 || mode == 2;
+				});
+
 			Adds("tool", "character equipped hand tool or weapon",
 				(item, arg) =>
 				{
@@ -606,8 +616,14 @@ namespace SETestKitBridge
 					return false;
 				});
 
-			Adds("azimuth", "turret azimuth angle in radians",
-				(item, arg) => { var t = FatOf<IMyLargeTurretBase>(item); return t == null ? null : (object)(double)t.Azimuth; },
+			Adds("azimuth", "turret or custom turret controller azimuth angle in radians",
+				(item, arg) =>
+				{
+					var t = FatOf<IMyLargeTurretBase>(item);
+					if (t != null) return (double)t.Azimuth;
+					var c = FatOf<IMyTurretControlBlock>(item);
+					return c == null ? null : (object)(c.AzimuthRotor != null ? (double)c.AzimuthRotor.Angle : 0.0);
+				},
 				(item, arg, text) =>
 				{
 					var t = FatOf<IMyLargeTurretBase>(item);
@@ -619,8 +635,14 @@ namespace SETestKitBridge
 					return true;
 				});
 
-			Adds("elevation", "turret elevation angle in radians",
-				(item, arg) => { var t = FatOf<IMyLargeTurretBase>(item); return t == null ? null : (object)(double)t.Elevation; },
+			Adds("elevation", "turret or custom turret controller elevation angle in radians",
+				(item, arg) =>
+				{
+					var t = FatOf<IMyLargeTurretBase>(item);
+					if (t != null) return (double)t.Elevation;
+					var c = FatOf<IMyTurretControlBlock>(item);
+					return c == null ? null : (object)(c.ElevationRotor != null ? (double)c.ElevationRotor.Angle : 0.0);
+				},
 				(item, arg, text) =>
 				{
 					var t = FatOf<IMyLargeTurretBase>(item);
@@ -1027,8 +1049,8 @@ namespace SETestKitBridge
 				});
 
 			// ---- commands ------------------------------------------------------------------------------
-			On("char", "char <target> <consume|equip|shoot|stop|use|kill|respawn|buffstep|hazard> [arg] [ticks=1]",
-				"performs a character action: consume an item, equip or shoot a hand tool, use a block, kill, respawn, advance buffs or apply a hazard",
+			On("char", "char <target> <consume|equip|shoot|stop|use|kill|respawn|buffstep|hazard|jump|crouch|jetpack|dampeners> [arg] [ticks=1]",
+				"performs a character action: consume, equip/shoot tool, use block, kill, respawn, buffstep, hazard, or input (jump, crouch, jetpack, dampeners)",
 				args =>
 				{
 					args.Need(2);
@@ -1292,9 +1314,31 @@ namespace SETestKitBridge
 					hr.Apply(amount, MyStringHash.GetOrCompute("Radiation"), MyDamageType.Radioactivity);
 					resumeAt = tick + 2;
 					return;
+				case "jump":
+					ch.Jump(string.IsNullOrEmpty(arg) ? Vector3.Zero : ParseMove(arg));
+					resumeAt = tick + 2;
+					return;
+				case "crouch":
+					bool isCrouching = ((ushort)ch.CurrentMovementState & 0xF) == 2;
+					if (string.IsNullOrEmpty(arg) || Bool(arg) != isCrouching)
+						ch.Crouch();
+					resumeAt = tick + 2;
+					return;
+				case "jetpack":
+					MyCharacterJetpackComponent jp = ch.Components.Get<MyCharacterJetpackComponent>();
+					if (jp == null) throw new Exception("character has no jetpack");
+					if (string.IsNullOrEmpty(arg) || Bool(arg) != jp.TurnedOn)
+						ch.SwitchThrusts();
+					resumeAt = tick + 2;
+					return;
+				case "dampeners":
+					if (string.IsNullOrEmpty(arg) || Bool(arg) != ch.EnabledDamping)
+						ch.SwitchDamping();
+					resumeAt = tick + 2;
+					return;
 				default:
 					throw new Mistake("no char action '" + op + "'; close to it: "
-						+ Close(op, new List<string> { "consume", "equip", "shoot", "stop", "use", "kill", "respawn", "buffstep", "hazard" }));
+						+ Close(op, new List<string> { "consume", "equip", "shoot", "stop", "use", "kill", "respawn", "buffstep", "hazard", "jump", "crouch", "jetpack", "dampeners" }));
 			}
 		}
 

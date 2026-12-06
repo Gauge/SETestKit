@@ -300,7 +300,7 @@ namespace SETestKitBridge
 			pending.Clear();
 			waiting = null;
 			CancelCost();
-			pilotTick = null;
+			StopPilot();
 			resumeAt = 0;
 		}
 
