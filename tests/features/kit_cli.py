@@ -1555,7 +1555,7 @@ class How(unittest.TestCase):
         ('cleanup', 'LIVE OPTIONS'),
         ('interrupted', 'LIVE OPTIONS'),
         ('restore', 'LIVE OPTIONS'),
-        ('flaky', 'EVERY TEST, GENERAL, TIMING'),
+        ('flaky', 'FLAKY'),
         ('worktree', 'SETK.INI'),
         ('film a jump', 'EFFECT'),
         ('multiplayer', 'JOINED PLAYERS'),
