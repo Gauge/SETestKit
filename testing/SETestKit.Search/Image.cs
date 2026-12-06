@@ -10,11 +10,13 @@ internal sealed class Image : IDisposable
     private readonly Dictionary<EntityHandle, string> names = new();
     private readonly Signatures signatures;
     internal MetadataReader Reader { get; }
+    internal string AssemblyName { get; }
 
     private Image(PEReader pe)
     {
         this.pe = pe;
         Reader = pe.GetMetadataReader(MetadataReaderOptions.None);
+        AssemblyName = Reader.IsAssembly ? Reader.GetString(Reader.GetAssemblyDefinition().Name) : "";
         signatures = new Signatures(this);
     }
 

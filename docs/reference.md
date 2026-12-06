@@ -19,8 +19,8 @@ Issues are public. Leave out people's names, paths containing a user's name, and
 
 Or open https://github.com/Gauge/SETestKit/issues/new and paste the approved draft.
 
-## setk.ini | config, mod settings, folders
-At the mod's root, paths relative to it. setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
+## setk.ini | config, mod settings, folders, worktree
+At the mod's root, paths relative to it (so git worktrees work independently). setk init writes one, guessing from the repository. Commands use the nearest one above the working directory, or SETK_CONFIG. Comments start with ; after a space.
     [mod]    name = My Mod
              project = MyMod.csproj               an MDK2 project: packed to Mods/<project name>
              folder = MyMod                       or a plain mod: copied to Mods/<folder>
@@ -101,7 +101,7 @@ In a scenario or `setk do` (engine only), `cost [ticks] [all]` (default 100 tick
     KnownDefect.Expect("R01", () => Assert.Equal(3, store.Count));
 The correct behaviour, as an assertion. It passes while the bug exists and fails once it is fixed: then keep only the assertion.
 
-## looks | screenshot, picture, compare, visual, HUD, rendering
+## looks | screenshot, picture, compare, visual, review visuals, HUD, rendering
 looks <name> [part] compares the screen with tests/live/scenarios/looks/<name>.png. The first run saves the picture: look at it, then commit it. SETK_ACCEPT=1 accepts a new one. Compare a part, not the whole screen: the sky moves.
 
 ## effect | particles, find, show, copy, sprites, film, animation, contact sheet, play, reloaddefs
@@ -164,7 +164,7 @@ A mod can bend space behind any custom 3D .mwm mesh using draw technique SHIELD 
     - A wide band at a large radius copies pieces of what is behind it into open space; thin bands (--band 0.85) or fast rings hide this.
     - The entity exists only on the machine that spawns it: spawn it on every client (not on a dedicated server), like particle effects.
 
-## live options | environment, LT_MOD, SETK_MAX_LOAD, LIVE_LOW, resources, load
+## live options | environment, LT_MOD, SETK_MAX_LOAD, LIVE_LOW, resources, load, cleanup, interrupted, restore
 LT_MOD=workshop the published version, none no mod. LT_COLD=1 restarts on reload. LT_IDLE=30 minutes until an unused game stops. setk how live lists the rest.
 The game runs hidden (Linux: gamescope, Windows: a small window behind yours) at the lowest settings and priority on 8 cores, so it starts on a busy machine too. LIVE_LOW=0 runs it full size, and waits up to SETK_LOAD_WAIT seconds (3600) for the load to drop under SETK_MAX_LOAD (40). Builds run at SETK_NICE (10).
 There is one game: setk commands take turns with it, whoever runs them.
