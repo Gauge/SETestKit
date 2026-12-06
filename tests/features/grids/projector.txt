@@ -6,5 +6,10 @@ expect p/Projector status=Idle
 expect p blocks=2
 project p/Projector src offset=0,1,0
 expect p/Projector status~Projecting remaining>0 buildable>0
+# Survival builds a projection only with a welder or the components: the game refuses it silently, the bridge says so
+set world GameMode=Survival
+fails project p/Projector build instant
+expect p blocks=2
+set world GameMode=Creative
 project p/Projector build instant
 expect p blocks>2 within=5

@@ -522,6 +522,8 @@ namespace SETestKitBridge
 			{
 				if (!proj.IsProjecting || proj.ProjectedGrid == null)
 					throw new Exception("projector has no active projection");
+				var grid = (MyCubeGrid)proj.CubeGrid;
+				int had = grid.BlocksCount, from = tick;
 				var blocks = new List<IMySlimBlock>();
 				proj.ProjectedGrid.GetBlocks(blocks);
 				long owner = Me("project ... build builds as the player: use a player-hosted world");
@@ -534,7 +536,17 @@ namespace SETestKitBridge
 					}
 				if (built == 0)
 					throw new Exception("no projected blocks are currently buildable (check offset/connection)");
-				resumeAt = tick + 2;
+				// The game refuses a build without a word: wait for the blocks, then say why none came.
+				WaitFor(() =>
+				{
+					if (grid.Closed || grid.BlocksCount > had)
+						return true;
+					if (tick < from + 5)
+						return false;
+					throw new Exception(built + (built == 1 ? " projected block was" : " projected blocks were") + " buildable, but none was built: " + (MyAPIGateway.Session.CreativeMode
+						? "the world's block or PCU limits, or a DLC the owner lacks, refused them"
+						: "survival builds them only with a welder or a character carrying the components, or with instant for a player using creative tools (set world GameMode=Creative)"));
+				}, 1, "project build");
 				return;
 			}
 			string source = args[1];
