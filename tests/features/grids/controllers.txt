@@ -1,0 +1,64 @@
+# Taking control of remote controls, turrets and cameras, driving input and firing, and releasing control
+expect player controlling=player
+expect world controlling=player
+
+# Remote control: take control, thrust, rotate, release
+move player space
+build ship LargeBlockBatteryBlock@0,0,0 LargeBlockRemoteControl@1,0,0:Forward,Up LargeBlockGyro@2,0,0 LargeBlockRadioAntenna@1,1,0 LargeBlockSmallThrust@0,0,1:Forward,Up LargeBlockSmallThrust@0,0,-2:Backward,Up at=here+0,0,-15 ship noplate
+until ship/Battery working=true within=5
+until ship/Antenna working=true within=5
+until ship/Remote working=true within=5
+wait 2s
+expect ship/Remote controlled=false
+pilot ship/Remote
+expect ship/Remote controlled=true
+expect player controlling~Remote
+expect world controlling~Remote
+pilot move=forward for=1s
+expect ship speed>1
+pilot rot=0,5 for=0.4s
+pilot exit
+expect ship/Remote controlled=false within=2
+expect player controlling=player within=2
+remove ship
+
+# Turret: take manual control, rotate azimuth/elevation, fire, release via use
+set world GameMode=Survival
+build fort LargeBlockBatteryBlock@0,0,0 LargeGatlingTurret/@1,0,0:Forward,Up LargeBlockRadioAntenna@0,1,0 at=here+0,0,-8 station
+until fort/LargeGatlingTurret working=true within=5
+until fort/Antenna working=true within=5
+wait 2s
+set fort/LargeGatlingTurret item:AmmoMagazine/NATO_25x184mm=4
+set fort/LargeGatlingTurret azimuth=0 elevation=0
+expect fort/LargeGatlingTurret controlled=false item:AmmoMagazine/NATO_25x184mm=4
+pilot fort/LargeGatlingTurret
+expect fort/LargeGatlingTurret controlled=true
+expect player controlling~Turret
+pilot rot=-10,-15 for=0.6s
+expect fort/LargeGatlingTurret azimuth!=0
+expect fort/LargeGatlingTurret elevation!=0
+pilot fire for=0.6s
+expect fort/LargeGatlingTurret ammo>0 ammo<560 within=2
+pilot use
+expect fort/LargeGatlingTurret controlled=false within=2
+expect player controlling=player within=2
+set world GameMode=Creative
+remove fort
+
+# Camera: take view, pan, check view direction, release
+build obs LargeBlockBatteryBlock@0,0,0 LargeCameraBlock@1,0,0:Forward,Up LargeBlockRadioAntenna@0,1,0 at=here+0,0,-8 station
+until obs/Camera working=true within=5
+until obs/Antenna working=true within=5
+wait 2s
+set obs/Camera EnablePanning=true
+expect obs/Camera controlled=false
+pilot obs/Camera
+expect obs/Camera controlled=true
+expect player controlling~Camera
+expect obs/Camera look!=none
+expect world look!=none
+pilot rot=15,20 for=0.5s
+expect obs/Camera look!=none
+pilot exit obs/Camera
+expect obs/Camera controlled=false within=2
+expect player controlling=player within=2

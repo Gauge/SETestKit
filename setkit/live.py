@@ -701,6 +701,16 @@ def main(argv):
     command, args = argv[0], argv[1:]
     needs = {'say': 1, 'key': 1, 'click': 2}
     known = ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test', 'do')
+    if command in known and any(a in ('-h', '--help') for a in args):
+        if command == 'do':
+            from . import control
+            return control.main(['--help'])
+        if command == 'test':
+            from . import scenarios
+            print(scenarios.__doc__.strip())
+            return 0
+        print(__doc__.strip())
+        return 0
     if command not in known or len(args) < needs.get(command, 0):
         raise Fail('usage: setk live %s (setk live help)' % '|'.join(known))
     if command == 'status':

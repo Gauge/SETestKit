@@ -19,13 +19,13 @@ usage: setk <command> [args]        new here? setk guide
 
   anything
     guide                      one page: how to test a mod with this
-    how <words>                how to test a game feature, or use a part of this kit
+    how <words> [--all]        how to test a game feature, or use a part of this kit
     new <Name> [--folder f]    a new MDK2 mod with tests and a setk.ini, in the current folder
     doctor                     what the kit needs on this machine, and what is missing
     version                    print the kit's version
-    decompile <Type> [dll]     writes a game type's source to a file and prints its path (installs ilspycmd on first use)
-    search <words>             find game types, members, references and descendants
-    update                     after a game update: is the engine all right on the new game?
+    decompile <Type[::Member]> [dll]  decompile a game type (path), :: lists members, ::Member prints one
+    search <words>             find game types, members, references and descendants (with whitelist status)
+    update [--status|--notes]  after a game update: engine check, Keen release status, or patch notes
     workshop <id>              a Steam Workshop item's title, tags and description
     workshop comments [<id> ...]  public comments, discussion topics and replies
     selftest                   the kit's own tests

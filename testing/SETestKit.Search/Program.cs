@@ -22,7 +22,7 @@ internal static class Program
                     images.Add(image);
             }
 
-            var game = new GameCode(images);
+            var game = new GameCode(images, ModWhitelist.Load());
             return mode switch
             {
                 "names" => game.Names(query, limit),
@@ -54,11 +54,22 @@ internal readonly record struct Symbol(string Kind, string Type, string? Member 
     public override string ToString() => $"{Kind} {Qualified}";
 }
 
-internal sealed class GameCode(List<Image> images)
+internal sealed class GameCode
 {
-    private readonly TypeLocation[] types = images.SelectMany(image => image.Reader.TypeDefinitions
-        .Select(handle => new TypeLocation(image, handle))
-        .Where(type => type.Name != "<Module>")).ToArray();
+    private readonly List<Image> images;
+    private readonly TypeLocation[] types;
+    private readonly ILookup<string, string> typeAssemblies;
+    private readonly ModWhitelist whitelist;
+
+    internal GameCode(List<Image> images, ModWhitelist whitelist)
+    {
+        this.images = images;
+        this.whitelist = whitelist;
+        types = images.SelectMany(image => image.Reader.TypeDefinitions
+            .Select(handle => new TypeLocation(image, handle))
+            .Where(type => type.Name != "<Module>")).ToArray();
+        typeAssemblies = types.ToLookup(t => t.Name, t => t.Image.AssemblyName, StringComparer.Ordinal);
+    }
 
     internal int Names(string query, int limit)
     {
@@ -198,16 +209,19 @@ internal sealed class GameCode(List<Image> images)
             t.Name.EndsWith(nested, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
-    private static int PrintSorted(IEnumerable<Symbol> matches, int limit, string description) =>
+    private int PrintSorted(IEnumerable<Symbol> matches, int limit, string description) =>
         Print(matches.OrderBy(s => s.Qualified, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal).ToArray(), limit, description);
 
     private static string TargetList(IReadOnlyCollection<string> targets) =>
         string.Join(", ", targets.Order(StringComparer.Ordinal).Take(3)) + (targets.Count > 3 ? $", +{targets.Count - 3} more" : "");
 
-    private static int Print(Symbol[] matches, int limit, string? description = null)
+    private int Print(Symbol[] matches, int limit, string? description = null)
     {
         foreach (Symbol match in matches.Take(limit))
-            Console.WriteLine(match);
+        {
+            string status = whitelist.IsAllowed(match, typeAssemblies[match.Type]) ? "allowed" : "forbidden";
+            Console.WriteLine($"{match} [{status}]");
+        }
         Console.WriteLine($"{matches.Length} matches" + (description == null ? "" : $" for {description}") +
             (matches.Length > limit ? $" (showing {limit}, see more with --limit or --all)" : ""));
         return matches.Length == 0 ? 1 : 0;

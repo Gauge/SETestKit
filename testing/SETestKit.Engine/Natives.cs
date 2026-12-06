@@ -250,26 +250,36 @@ namespace SETestKit.Testing
             {
                 string making = folder + "." + Environment.ProcessId;
                 Directory.CreateDirectory(making);
+                var mine = typeof(Physics).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly).ToDictionary(m => m.Name);
+                var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (string wrapper in Wrappers)
-                    Copy(Path.Combine(Game, wrapper + ".dll"), Path.Combine(making, wrapper + ".dll"));
+                    Copy(Path.Combine(Game, wrapper + ".dll"), Path.Combine(making, wrapper + ".dll"), mine, seen);
+                string[] missing = mine.Keys.Where(name => !seen.Contains(name)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                if (missing.Length > 0)
+                    File.WriteAllLines(Path.Combine(making, "missing.txt"), missing);
                 try { Directory.Move(making, folder); }
                 catch (IOException) { Directory.Delete(making, true); }     // another test process was faster
                 foreach (string old in Directory.GetDirectories(Path.GetDirectoryName(folder)))
                     if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1) && !Path.GetFileName(old).StartsWith("ready") && Path.GetFileName(old) != "scripts")
                         try { Directory.Delete(old, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
+            string missingFile = Path.Combine(folder, "missing.txt");
+            if (File.Exists(missingFile))
+                foreach (string name in File.ReadAllLines(missingFile))
+                    if (!string.IsNullOrWhiteSpace(name))
+                        Look.Record("Physics." + name.Trim());
             return copies = folder;
         }
 
-        static void Copy(string source, string target)
+        static void Copy(string source, string target, Dictionary<string, MethodInfo> mine, HashSet<string> seen)
         {
             var resolver = new DefaultAssemblyResolver();
             resolver.AddSearchDirectory(Game);
             using (var assembly = AssemblyDefinition.ReadAssembly(source, new ReaderParameters { AssemblyResolver = resolver }))
             {
-                var mine = typeof(Physics).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly).ToDictionary(m => m.Name);
                 foreach (var method in assembly.MainModule.GetTypes().SelectMany(t => t.Methods).Where(m => m.IsPInvokeImpl).ToList())
                 {
+                    seen.Add(method.Name);
                     method.PInvokeInfo = null;
                     method.IsPInvokeImpl = false;
                     method.ImplAttributes = Mono.Cecil.MethodImplAttributes.IL | Mono.Cecil.MethodImplAttributes.Managed;
@@ -316,19 +326,19 @@ namespace SETestKit.Testing
             bool first = method.Parameters.Count > 0 && method.Parameters[0].ParameterType.MetadataType == MetadataType.IntPtr;
             var store = typeof(Memory);
             if (pointer && (name.StartsWith("Create") || name.StartsWith("Clone")))
-                il.Emit(OpCodes.Call, module.ImportReference(store.GetMethod("New")));
+                il.Emit(OpCodes.Call, module.ImportReference(store.GetMethod(nameof(Memory.New))));
             else if (first && method.Parameters.Count == 2 && name.StartsWith("Set") && Simple(method.Parameters[1].ParameterType) && method.ReturnType.MetadataType == MetadataType.Void)
             {
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldstr, name.Substring(3));
                 il.Emit(OpCodes.Ldarg_1);
-                il.Emit(OpCodes.Call, Of(module, store.GetMethod("Set"), method.Parameters[1].ParameterType));
+                il.Emit(OpCodes.Call, Of(module, store.GetMethod(nameof(Memory.Set)), method.Parameters[1].ParameterType));
             }
             else if (first && method.Parameters.Count == 1 && (name.StartsWith("Get") || name.StartsWith("Is")) && Simple(method.ReturnType))
             {
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldstr, name.StartsWith("Get") ? name.Substring(3) : name);
-                il.Emit(OpCodes.Call, Of(module, store.GetMethod("Get"), method.ReturnType));
+                il.Emit(OpCodes.Call, Of(module, store.GetMethod(nameof(Memory.Get)), method.ReturnType));
             }
             else if (method.ReturnType.MetadataType != MetadataType.Void)
             {

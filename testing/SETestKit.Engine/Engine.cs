@@ -103,14 +103,17 @@ namespace SETestKit.Testing
             VRage.Game.Components.MyPositionComponentBase.OnReportInvalidMatrix = game.ReportInvalidMatrix;     // with it, the game refuses positions that are no numbers
             game.SessionCompatHelper = (MySessionCompatHelper)Activator.CreateInstance(Sandbox.Game.MyPerGameSettings.CompatHelperType);
             MyFakes.PRECISE_SIM_SPEED = true;   // the other way counts ticks in a second of the clock on the wall
-            typeof(Sandbox.Engine.Platform.Game).GetField("m_targetMs", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, 1000 / 60f);
+            Look.Field(typeof(Sandbox.Engine.Platform.Game), "m_targetMs", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, 1000 / 60f);
             Havok.HkBaseSystem.Init(1 << 24, s => { }, false, new MyCriticalSection_Mutex());
             if (!dedicated)
             {
-                typeof(MySandboxGame).GetMethod("InitInput", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(game, null);
+                Look.Method(typeof(MySandboxGame), "InitInput", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(game, null);
                 Sandbox.Engine.Utils.MySpaceBindingCreator.CreateBindingDefault();
-                VRage.Input.MyInput.Static.LoadContent();
-                VRage.Input.MyInput.Static.LoadData(MySandboxGame.Config.ControlsGeneral, MySandboxGame.Config.ControlsButtons, MySandboxGame.Config.ControllerBindings);
+                if (VRage.Input.MyInput.Static != null)
+                {
+                    VRage.Input.MyInput.Static.LoadContent();
+                    VRage.Input.MyInput.Static.LoadData(MySandboxGame.Config.ControlsGeneral, MySandboxGame.Config.ControlsButtons, MySandboxGame.Config.ControllerBindings);
+                }
             }
             else
             {
@@ -120,6 +123,7 @@ namespace SETestKit.Testing
             new MySpaceGameDefaultIlCompiler().InitIlCompiler();
             MyFakes.ENABLE_SCRIPTS = false;     // LoadingStep loads them
             MySession.LoadingStep += LoadingStep;
+            Look.Report();
         }
 
         static readonly AnyCaseFiles Files = new AnyCaseFiles();
@@ -253,7 +257,8 @@ namespace SETestKit.Testing
 
         static void Platform()
         {
-            object types = Activator.CreateInstance(Type.GetType("VRage.Platform.Windows.Serialization.DynamicTypeModel, VRage.Platform.Windows", true), true);
+            Type dynamicTypeModel = Look.Type("VRage.Platform.Windows.Serialization.DynamicTypeModel, VRage.Platform.Windows");
+            object types = dynamicTypeModel != null ? Activator.CreateInstance(dynamicTypeModel, true) : null;
             var system = Idle.Of<IVRageSystem>(("CreateSharedCriticalSection", a => new MyCriticalSection_Mutex()));
             var scripting = new Scripting();
             var window = Idle.Of<IVRageWindow>(("IsActive", a => true), ("ClientSize", a => new VRageMath.Vector2I(Screens.Width, Screens.Height)));
@@ -266,7 +271,7 @@ namespace SETestKit.Testing
         static void Assemblies()
         {
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
-                typeof(MyPlugins).GetField(part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
+                Look.Field(typeof(MyPlugins), part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
         }
     }
 }

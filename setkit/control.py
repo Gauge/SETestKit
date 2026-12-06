@@ -25,6 +25,7 @@ SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a pa
 Prints only what was asked for and what went wrong. Exit 1 on any failure or new error in the game log.
 
 """
+import math
 import os
 import re
 import shutil
@@ -39,6 +40,7 @@ from .live import Live
 
 BLUEPRINT = re.compile(r'^\s*(spawn|project)\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)(.*)$', re.I)
 CLIENT = re.compile(r'^\s*client(\d*)\s+(\S.*)$', re.I)
+MOVE_CLIENT = re.compile(r'^\s*move\s+client(\d*)\s+\S', re.I)
 OUTSIDE = {'reload', 'upgrade', 'leave', *steps.STEPS}    # not the bridge's
 
 
@@ -80,14 +82,29 @@ def parts(lines):
             if not chunk:
                 first, whose = number, player
             chunk.append(line)
+            if not player and MOVE_CLIENT.match(line):
+                yield first, whose, chunk
+                chunk = []
     if chunk:
         yield first, whose, chunk
+
+
+def _parse_pos(results):
+    """Extract (text, (x, y, z)) from a 'get <target> pos' bridge result, or ('', None)."""
+    for kind, _, text in results:
+        if kind == 'say':
+            m = re.search(r'pos=([-\d.]+,[-\d.]+,[-\d.]+)', text)
+            if m:
+                coords = tuple(float(v) for v in m.group(1).split(','))
+                return m.group(1), coords
+    return '', None
 
 
 class Control:
     def __init__(self, live):
         self.live, self.storage = live, live.bridge_storage()
         self.frozen = False
+        self.last_line = 0
 
     def blueprint(self, line, storage):
         """Hands the bridge the blueprint a spawn or project names: a file, or one of the player's. Else it is a prefab."""
@@ -157,6 +174,23 @@ class Control:
                     return [('err', first, 'no answer after %ds: %s' % (checked - begun, why))]
             time.sleep(.05)
 
+    def _sync_moved_client(self, number, who, line_no):
+        """Wait until server and joined client agree on position after move, or return an error message."""
+        spos, _ = _parse_pos(self.send(['get %s pos' % who], line_no, 0))
+        if not spos:
+            return None
+        cres = self.send(['until player distance:%s<2 within=5' % spos], line_no, number)
+        if not any(k in ('fail', 'err') for k, _, _ in cres):
+            return None
+        spos2, svec = _parse_pos(self.send(['get %s pos' % who], line_no, 0))
+        cpos2, cvec = _parse_pos(self.send(['get player pos'], line_no, number))
+        if svec and cvec:
+            dist = math.sqrt(sum((a - b) ** 2 for a, b in zip(svec, cvec)))
+            if dist < 2.0:
+                return None
+            return 'server and %s never agreed on position after move (server at %s, %s at %s, distance %.2fm)' % (who, spos2, who, cpos2, dist)
+        return 'server and %s never agreed on position after move' % who
+
     def run(self, lines):
         """Runs a script, across reloads and machines. A failed command stops what follows it."""
         results = []
@@ -164,8 +198,19 @@ class Control:
         if any(line.lower().split()[:1] in (['save'], ['reload'], ['upgrade']) for line in lines):
             self.live.changed.touch()
         for first, player, what in parts(lines):
+            self.last_line = first
             if isinstance(what, list):
                 results += self.send(what, first, player)
+                if not (results and results[-1][0] == 'err') and not player and what:
+                    m = MOVE_CLIENT.match(what[-1])
+                    if m and hasattr(self.live, 'player'):
+                        n = int(m.group(1) or 1)
+                        who = 'client%s' % (n if n > 1 else '')
+                        move_line = first + len(what) - 1
+                        self.last_line = move_line
+                        err = self._sync_moved_client(n, who, move_line)
+                        if err:
+                            results.append(('err', move_line, err))
             else:
                 try:
                     results.append(self.outside(what.split(), first, player))
@@ -203,7 +248,7 @@ class Control:
         return 'ok', number, ''
 
 
-def report(results, numbered):
+def report(results, numbered, scenario=None):
     """Only answers and problems; passes and successes are counted."""
     out, passed = [], sum(kind == 'pass' for kind, _, _ in results)
     failed = [r for r in results if r[0] in ('fail', 'err')]
@@ -211,7 +256,8 @@ def report(results, numbered):
         if kind in ('say', 'note'):
             out.append(text)
         elif kind in ('fail', 'err'):
-            out.append('%s%s %s' % ('FAIL' if kind == 'fail' else 'ERROR', ' line %d:' % number if numbered else '', text))
+            prefix = 'FAIL ' + scenario if scenario else ('FAIL' if kind == 'fail' else 'ERROR')
+            out.append('%s%s %s' % (prefix, ' line %d:' % number if numbered else '', text))
     if passed:
         out.append('%d passed%s' % (passed, ', %d failed' % len(failed) if failed else ''))
     return out or ['ok']

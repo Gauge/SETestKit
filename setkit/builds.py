@@ -73,10 +73,11 @@ class Build:
                     raise
             return process
 
-    def run(self, *args):
+    def run(self, *args, env=None):
         prefix, flags = niceness(os.environ.get('SETK_NICE', '10'))
+        run_env = dict(os.environ, **env) if env else None
         try:
-            with self.start(args, prefix=prefix, creationflags=flags,
+            with self.start(args, prefix=prefix, creationflags=flags, env=run_env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 try:
                     out, _ = process.communicate()

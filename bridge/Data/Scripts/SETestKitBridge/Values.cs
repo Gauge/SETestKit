@@ -367,12 +367,61 @@ namespace SETestKitBridge
 				{
 					object have = ReadValue(item, c.Name);
 					if (!c.Holds(have))
-						wrong.Add(c.Name + " is " + Text_(have) + (target.Count > 1 ? " on " + Label(item) : ""));
+						wrong.Add(DescribeMismatch(item, c, have) + (target.Count > 1 ? " on " + Label(item) : ""));
 				}
 				if (wrong.Count > 0)
 					return Some(wrong, 4);
 			}
 			return null;
+		}
+
+		string DescribeMismatch(object item, Condition c, object have)
+		{
+			string key = c.Name.ToLowerInvariant();
+			IMyEntity entity = EntityOf(item);
+			if (entity != null)
+			{
+				Vector3D pos = entity.WorldMatrix.Translation;
+				if (key.StartsWith("distance:"))
+				{
+					string place = c.Name.Substring(9);
+					Vector3D other = Site(place, 0, false).Translation;
+					return c.Name + " is " + Text_(have) + "m (" + Label(item) + " at " + Text(pos) + ", " + place + " at " + Text(other) + ")";
+				}
+				if (key == "pos" || key == "com")
+				{
+					Vector3D wanted;
+					if (TryVector(c.Value, out wanted))
+					{
+						Vector3D actual = key == "com" && TryVector(Text_(have), out actual) ? actual : pos;
+						return c.Name + " is " + Text_(have) + " (" + Num(Vector3D.Distance(actual, wanted)) + "m from " + c.Value + ")";
+					}
+				}
+				if (key == "speed")
+				{
+					Vector3D vel = entity.Physics == null ? Vector3D.Zero : (Vector3D)entity.Physics.LinearVelocity;
+					return "speed is " + Text_(have) + "m/s (vel " + Text(vel) + " at " + Text(pos) + ")";
+				}
+				if (key == "angular")
+					return "angular is " + Text_(have) + "rad/s (at " + Text(pos) + ")";
+				if (key == "altitude" || key == "gravity" || key == "artgravity")
+					return c.Name + " is " + Text_(have) + " (at " + Text(pos) + ")";
+			}
+			return c.Name + " is " + Text_(have);
+		}
+
+		static bool TryVector(string text, out Vector3D vec)
+		{
+			vec = Vector3D.Zero;
+			string[] parts = text.Split(',');
+			double x, y, z;
+			if (parts.Length != 3
+				|| !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+				|| !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
+				|| !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+				return false;
+			vec = new Vector3D(x, y, z);
+			return true;
 		}
 
 		static IEnumerable<object> Items(Target target)

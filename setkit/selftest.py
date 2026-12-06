@@ -87,7 +87,7 @@ def check(ok, what, detail=''):
 
 def setk(*args, cwd=None, **more):
     """Runs setk as its own process, so each test sees what a person would."""
-    env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, **more)
+    env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, SETK_NO_NEWS='1', **more)
     p = subprocess.run([sys.executable, str(KIT / 'setk')] + [str(a) for a in args], cwd=cwd and str(cwd), env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.returncode, p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
@@ -684,6 +684,9 @@ def test_engine():
     for command in ('fails nonsense', 'fails build b NoSuchBlock', 'fails remove nothing', 'fails set world nosuch=1', 'expect nothing exists=true'):
         code, out = setk('sim', 'do', command, cwd=features)
         check(code == 1 and 'passed' not in out, 'a name that does not exist fails a test: ' + command, out)
+    code, out = setk('sim', 'do', 'build distchk LargeBlockBatteryBlock at=here+0,0,-20; expect distchk distance:player<5; expect distchk speed>5; expect distchk pos=0,0,0; remove distchk', cwd=features)
+    check(code == 1 and 'distance:player is' in out and 'at ' in out and 'speed is 0m/s (vel' in out and 'm from 0,0,0)' in out,
+          'distance, speed and pos failures print measured values and positions', out)
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)
@@ -700,11 +703,36 @@ def test_update(work):
     setk('sim', 'down', cwd=features)
     check('did not build' in read_text(update.found(game, '.txt')) and update.state(game).get('use') == 'adapted', 'the engine no longer builds', read_text(update.found(game, '.txt')))
     check('4 of 5 scenarios passed' in out and 'screen.gentex' in out, 'it works all the same, but for what is gone', out)
+    check('SETestKit: missing game members: Game.m_targetMs' in out, 'a string-looked-up member disappearing is reported instead of crashing', out)
+
+    # Subtle update: builds cleanly and scenarios pass, but a patched method body changed and a whitelist entry was removed.
+    subtle = work / 'game_subtle/Bin64'
+    shutil.copytree(real, subtle)
+    link_folder(subtle.parent / 'Content', real.parent / 'Content')
+    code, out = update.build(real).run('--next', real, subtle, 'subtle')
+    check(code == 0, 'a subtle game update builds', out)
+    code, out = setk('sim', 'test', 'power', cwd=features, SETK_BIN64=str(subtle))
+    setk('sim', 'down', cwd=features)
+    check(code == 0 and '1 of 1 scenarios passed' in out, 'scenarios pass on the subtle update', out)
+    orig_scenarios, orig_fit = update.scenarios, update.fit
+    try:
+        update.scenarios = lambda b, *n: (1, [], '1 of 1 scenarios passed\n')
+        update.fit = lambda b: None    # keep FITTED on the real game
+        update.check(subtle)
+    finally:
+        update.scenarios, update.fit = orig_scenarios, orig_fit
+    subtle_report = read_text(update.found(subtle, '.txt'))
+    check('all 1 scenarios pass' in subtle_report and 'REWRITTEN ' in subtle_report, 'change report still written with REWRITTEN when all scenarios pass', subtle_report)
+    check('REMOVED Sandbox.Game.MyExplosionFlags' in subtle_report, 'change report lists removed script whitelist entry', subtle_report)
+    check('previous report:' in subtle_report, 'change report keeps the previous report findable', subtle_report)
+    code, out = setk('check', cwd=work / 'SetkSelftest', SETK_BIN64=str(subtle))
+    check('script whitelist differs' in out, 'setk check warns in one line when whitelist differs', out)
+
     (game / 'Sandbox.Graphics.dll').unlink()
     code, out = setk('sim', 'do', 'expect player exists=true', cwd=work / 'SetkSelftest', SETK_BIN64=str(game))
     check(code == 2 and 'passed' not in out and 'does not run on the installed game' in out, 'a game it cannot run on: commands fail and say so', out)
     for file in update.HOME.glob('*.*'):
-        if file.stem != update.game(real):
+        if file.stem not in (update.game(real), 'latest', 'keen_news', 'noticed'):
             remove(file)
 
 
@@ -825,8 +853,11 @@ def main(argv):
                         ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
                         ('Workspaces', 'workspace layouts, local props, and init edge cases work'),
+                        ('How Decompile', 'setk how ranking, capping, deduplication and decompile members work'),
                         ('EffectFilm', 'effect film analysis, APNG, contact sheets, and cfg restore work'),
                         ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work'),
+                        ('EffectVisualReview', 'effect round folders, overview sheets, plain briefs, and review pages work'),
+                        ('TestRunner', 'known defects, --repeat, --changed, --help, failure names, and client move sync work'),
                         ('LiveRecovery', 'live lease, status, and automatic recovery from interrupted runs work')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)

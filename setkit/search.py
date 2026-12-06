@@ -2,6 +2,7 @@
 setk search uses <Type|Member|Type::Member>  find static references, including inherited members
 setk search derives <Type>                   find descendants (also implements and inherits)
 
+Each result is marked [allowed] or [forbidden] for mod scripts by the whitelist setk check uses.
 Uses also accepts Type.Member. Short names can match several targets, listed in the total.
 Shows 12 answers by default. Use --limit N or --all to see more.
 """

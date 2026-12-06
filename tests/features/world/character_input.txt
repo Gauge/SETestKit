@@ -1,0 +1,34 @@
+# Character movement, turning, jumping, crouching, jetpack and dampeners through the game's input path
+set player jetpack=false dampeners=true
+until player grounded=true within=5
+expect player jetpack=false dampeners=true grounded=true controlling=player
+mark start player
+# Walk forward on ground
+walk player move=forward for=1s
+expect player distance:start>1 grounded=true
+# Turn and look
+walk player rot=3,10 for=0.4s
+expect player look!=none
+# Crouch on and off
+char player crouch on
+expect player movement~Crouch grounded=true within=2
+char player crouch off
+expect player movement!~Crouch grounded=true within=2
+# Jump
+char player jump
+expect player grounded=false within=1
+until player grounded=true within=5
+# Jetpack on, fly up, fly forward until speed condition with dampeners off, then brake
+char player jetpack on
+expect player jetpack=true
+walk player move=up for=0.8s
+expect player grounded=false speed>1
+char player dampeners off
+expect player dampeners=false
+walk player move=forward until=speed>5 within=5s
+expect player speed>4
+char player dampeners on
+expect player dampeners=true
+until player speed<1 within=6
+char player jetpack off
+expect player jetpack=false
