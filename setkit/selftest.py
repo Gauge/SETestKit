@@ -589,7 +589,7 @@ def test_mods_folder(work):
     check(left == ['Mod/Data/Scripts/Mod/Core.cs', 'Mod/Data/Scripts/Mod/Tests/Edited.cs', 'Other/mine.txt'], 'holds only what was there before a run', left)
     check((kept / 'Test.cs').is_file() and not run.added.exists(), 'nothing outside it is removed')
 
-    write_text(work / 'Dep/Dep.csproj', '<Project><ItemGroup><PackageReference Include="Mal.Mdk2.ModAnalyzers" /></ItemGroup></Project>')
+    write_text(work / 'Dep/README.md', 'the source of a mod, without its Data')
     run.which, run.with_bridge = 'none', False
     run.ctx = SimpleNamespace(cfg_list=lambda *a: ['Dep=Dep'], path=lambda p: work / p, cfg=lambda *a: '')
     try:
@@ -760,6 +760,14 @@ def test_scaffold(work, live):
     code, out = setk('test', cwd=mod)
     setk('sim', 'down', cwd=mod)
     check(code == 0, 'and they run', out)
+
+    run = object.__new__(livegame.Live)
+    run.mods, run.added, run.which, run.with_bridge = work / 'ExtraMods', work / 'extra-added', 'none', False
+    run.ctx = SimpleNamespace(cfg_list=lambda *a: ['Extra=SetkSelftest'], path=lambda p: work / p, cfg=lambda *a: '', state=work / 'state')
+    run.mods.mkdir()
+    run.link_dependencies()
+    check((run.mods / 'Extra/Data/Scripts').is_dir(), 'an MDK2 project as an extra is packed, then linked')
+    run.take_out()
 
     if live:
         print('live (setk live test on the scaffold)')

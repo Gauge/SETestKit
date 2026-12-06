@@ -136,12 +136,27 @@ class Live:
         mods += [name for name, _ in self.extras()] + ['LT.' + i for i in self.ctx.cfg('mods', 'workshop').split()]
         return mods + ([BRIDGE] if self.with_bridge else [])
 
+    def packed(self, name, path):
+        """An extra's mod folder. An MDK2 project's is packed into out/setk/extras first, as deploy packs the mod, when its files changed."""
+        projects = mdk_projects(path) if path.is_dir() and not inside(path, 'Data').is_dir() else []
+        if not projects:
+            return path
+        out = self.ctx.state / 'extras'
+        dest, stamp = out / Path(projects[0]).stem, out / (Path(projects[0]).stem + '.sources')
+        if (dest / 'Data').is_dir() and stamp.is_file() and read_text(stamp) == self.stamp([path]):
+            return dest
+        code, said = dotnet_build(path / projects[0], cwd=path, env={'MdkArguments': '-output "%s"' % out})
+        if code or not (dest / 'Data').is_dir():
+            raise Fail('the MDK2 build did not pack extra %s into %s\n%s' % (name, dest, '\n'.join(build_errors(said, path)[:20]) or said[-2000:]))
+        write_text(stamp, self.stamp([path]))
+        return dest
+
     def link_dependencies(self):
-        for name, path in self.extras():    # the game would fail on such a mod with six NullReferenceExceptions, naming no mod
+        extras = [(name, self.packed(name, path)) for name, path in self.extras()]
+        for name, path in extras:    # the game would fail on such a mod with six NullReferenceExceptions, naming no mod
             if path.is_dir() and not inside(path, 'Data').is_dir():
-                raise Fail('extra %s has no Data folder in %s: %s' % (name, path, 'an MDK2 project packs its mod elsewhere: point extra at the packed folder'
-                           if mdk_projects(path) else "point extra at the mod's folder, the one with Data in it"))
-        links = list(self.extras()) + ([(BRIDGE, Path(env('LT_BRIDGE_DIR', KIT / 'bridge')))] if self.with_bridge else [])
+                raise Fail("extra %s has no Data folder in %s: point extra at the mod's folder, the one with Data in it, or at its MDK2 project" % (name, path))
+        links = extras + ([(BRIDGE, Path(env('LT_BRIDGE_DIR', KIT / 'bridge')))] if self.with_bridge else [])
         ids = self.ctx.cfg('mods', 'workshop').split() + ([self.workshop_id] if self.which == 'workshop' else [])
         for item in ids:
             links.append(('LT.' + item, self.game.library / 'workshop' / 'content' / APP / item))
@@ -202,6 +217,11 @@ class Live:
         places = [path for _, path in self.extras()] + [KIT / 'bridge', self.ctx.path(self.ctx.cfg('live', 'commands', 'tests/live/commands'))]
         if self.which == 'local':
             places.append(self.ctx.root)
+        return self.stamp(places)
+
+    @staticmethod
+    def stamp(places):
+        """Changes with every edit of a file in places, but not of build output, tests or docs."""
         found = hashlib.sha256()
         for place in places:
             for folder, inside, files in os.walk(str(place)):
