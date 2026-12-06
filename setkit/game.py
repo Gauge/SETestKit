@@ -48,9 +48,18 @@ class Game:
         full = ['-skipintro'] + ([] if self.low else ['-useallavailablecores'])
         if env('LIVE_VIDEO_RECORD', '0') == '1':
             full.append('-video_record')
-        if env('LIVE_PULSAR', '0') != '0' and (self.bin64.parent / 'Pulsar' / 'Legacy.exe').is_file():
-            return [os.path.join('..', 'Pulsar', 'Legacy.exe'), exe] + full
+        if env('LIVE_PULSAR', '0') != '0':
+            pulsar = self.pulsar()
+            return [os.path.join('..', 'Pulsar', 'Legacy.exe') if pulsar.parent == self.bin64.parent / 'Pulsar' else str(pulsar), exe] + full
         return [exe] + full
+
+    def pulsar(self):
+        """Pulsar's Legacy.exe: beside the game, or where its installer puts it (AppData/Roaming/Pulsar)."""
+        places = [self.bin64.parent / 'Pulsar', self.roaming.parent / 'Pulsar']
+        for place in places:
+            if (place / 'Legacy.exe').is_file():
+                return place / 'Legacy.exe'
+        raise Fail('LIVE_PULSAR=1, but no Pulsar (Legacy.exe) in %s: install it, or leave LIVE_PULSAR unset' % ' or '.join(map(str, places)))
 
     def _adopt_legacy(self):
         """Carry over backups from the kit's old out/live folder so an interrupted run is still restored."""

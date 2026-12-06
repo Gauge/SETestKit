@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
 from .common import KIT, Context, Fail, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
+from .game import Game
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <SectorObjects>
@@ -612,6 +613,26 @@ def test_mods_folder(work):
         check(free, 'one setk at a time: the next goes on when the first was killed')
 
 
+def test_pulsar(work):
+    print('Pulsar (LIVE_PULSAR=1)')
+    run = object.__new__(Game)
+    run.bin64, run.roaming, run.low = work / 'SE/Bin64', work / 'AppData/Roaming/SpaceEngineers', True
+    saved = {k: os.environ.pop(k, None) for k in ('LIVE_PULSAR', 'LIVE_VIDEO_RECORD')}
+    os.environ['LIVE_PULSAR'] = '1'
+    try:
+        run.command()
+        said = 'started without it'
+    except Fail as e:
+        said = str(e)
+    check(str(work / 'AppData/Roaming/Pulsar') in said, 'none found fails, naming where it looked', said)
+    write_text(work / 'AppData/Roaming/Pulsar/Legacy.exe', '')
+    check(run.command()[0] == str(work / 'AppData/Roaming/Pulsar/Legacy.exe'), 'found where its installer puts it', run.command())
+    for k, v in saved.items():
+        os.environ.pop(k, None)
+        if v is not None:
+            os.environ[k] = v
+
+
 def test_knowledge():
     print('what is tested and written down')
     code = '\n'.join(read_text(f) for f in sorted((KIT / 'setkit').glob('*.py')) if f.name != 'selftest.py')
@@ -797,6 +818,7 @@ def main(argv):
     test_models(work)
     test_control(work)
     test_mods_folder(work)
+    test_pulsar(work)
     test_knowledge()
     for cases, what in (('Version Report', 'version and reporting instructions are available'),
                         ('Doctor', 'doctor warns when PowerShell execution policy blocks setk.ps1'),
