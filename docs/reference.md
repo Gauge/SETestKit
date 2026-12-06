@@ -117,18 +117,35 @@ The correct behaviour, as an assertion or scenario. It passes while the bug exis
 ## looks | screenshot, picture, compare, visual, review visuals, HUD, rendering
 looks <name> [part] compares the screen with tests/live/scenarios/looks/<name>.png. The first run saves the picture: look at it, then commit it. SETK_ACCEPT=1 accepts a new one. Compare a part, not the whole screen: the sky moves.
 
-## effect | particles, find, show, copy, sprites, film, animation, contact sheet, play, reloaddefs, brief, review, blind review, overview, page, round
+## effect | particles, make an effect, particle effect for a mod, new effect, board, reference board, find, show, copy, sprites, film, animation, contact sheet, play, reloaddefs, brief, review, blind review, overview, page, round
+Make a particle effect for a mod:
+  1. Agree        Ask what triggers it, its size (m), how it moves, and how it ends.
+  2. Find         setk effect find <words>   (inspect: show, sprites)
+  3. Board        setk effect board <round> <effect...> [--image <ref.png>]
+                  User approves the reference board before anything is built.
+  4. Copy & edit  setk effect copy <effect> <new name>   (check with setk lint)
+  5. Brief        setk effect brief <round> --add "<view, t=1.0s: statement>"
+  6. Film         setk effect film <effect> --round <round>   (or --do "<cmds>"; --keep reloads .sbc)
+                  Write one report.md per round; keep index.md short.
+  7. Blind review Give a second agent only overview.png and *_sheet.png (not brief.md), ask what each view
+                  shows, and compare with brief.md. Never open *_anim.png as an image (viewers show frame 1).
+  8. Wire & test  Put it in the mod with a scenario that plays it (play <effect> <place>) and run setk test.
+  9. Approve      setk effect page <round>   (user approves the final film)
+For space distortion/refraction effects, see setk how distortion.
+
+Command reference:
 setk effect find <words> searches the game's and the mod's particle effects by name, emitter names, colour, shape (planar, streaks, burst, stream, cloud, anim, collide), size, duration, looping and atlas cell, one line each, best first.
 setk effect show <effect> prints only the values that differ from the game's defaults, with what each property really does (collapsing disabled emitters unless --all).
 setk effect copy <effect> <new name> writes a trimmed copy into the mod's Data folder that plays like the original; it never overwrites files, never reuses a game effect name, and reports any lint issues present in the original.
 setk effect sprites [atlas|effect] decodes the installed game's BC7 particle atlases (Atlas_D_01..G_01, or a custom atlas) into numbered PNG sprite sheets matching Array offset; given an effect name, it renders only that effect's exact atlas grid(s) with its used cells highlighted.
 setk effect distort <name> [--shape ring|disc|sphere|shards|spiral] [--pattern flat|ripple|swirl|cracks|haze] generates ready-to-load SHIELD distortion assets (.mwm, .dds, .sbc) into the mod using Python standard library only. See setk how distortion.
+setk effect board <round> [<effect> ...] [--image <file> ...] films a still and short loop of each candidate game effect into a round folder and builds one HTML reference board page with each candidate's name, look, size, duration, and user reference pictures for approval before building.
 setk effect film <effect> films a particle effect in the real game (HUD-free, exact 1/60 s frames, normal graphics, or --low) beside a known-size reference block on dark space and a sunlit bright wall. Writes a labelled contact sheet PNG (320x180 panels by default, dropping nearly identical consecutive panels), a 24-bit APNG animation for browsers (add --still [sec] for one cropped still PNG at peak or sec), and start/peak/end, size, brightness, and flicker/jump findings. The raw frames setk's game recorded (noted by name and hash as it records) are deleted afterwards, and Recording/ too if setk made it; any other file there, the player's frames included, stays.
 setk effect film --setup "<cmds>" --do "<cmds>" films what a mod does while setk do commands run. Pass --round <name> to write each round into its own folder with manifest.json (views, times, settings, mod commit), overview.png (one labelled key frame per view), and a short index.md listing rounds; write one report.md per round next to its films and keep index.md short so nobody rereads a growing report. Pass --moments <t1,t2,...> to choose exact contact-sheet timestamps in seconds, --panel <WxH> for panel size, --still [sec] for one still PNG, or --realtime to capture live window frames without SyncRendering/-video_record (works on planet worlds; sheet and output state that frames are not exact and report interval variation). With --keep, edited .sbc effect files reload in-world (reloaddefs) without restarting the game or reloading the world. In scenarios, play <effect> <place> [scale=1] [vel=x,y,z] starts an effect in both the engine and the game.
 setk effect brief <round> --add "<view, t=1.0s: statement>" writes plain-text checkable visual statements to <round>/brief.md before filming.
 setk effect overview <round> [--at <sec|view=sec,...>] builds one labelled overview contact sheet (peak or given times, 320x180 panels); open per-view *_sheet.png files only when needed.
 For a blind review, give a second agent only the round's overview and sheets (not brief.md), ask what each view shows, and then compare its description against the brief. A visual is called right only after a blind review.
-setk effect page <round> builds a self-contained HTML + H.264 MP4 grid folder (picking an available ffmpeg H.264 encoder such as libx264 or libopenh264) for a person to watch.
+setk effect page <round> builds a self-contained HTML + H.264 MP4 grid folder (picking an available ffmpeg H.264 encoder such as libx264 or libopenh264) for a person to watch; pass --image <file> to include reference pictures.
 Do not open APNG (*_anim.png) films as images: image viewers show only frame 1, which looks like the whole animation.
 
 ## distortion | refraction, shield, shockwave, heat haze, lens, hologram, glass, TextureChanges, distort

@@ -427,12 +427,161 @@ def encode_apng_to_mp4(apng_path, mp4_path, encoder, ffmpeg_bin='ffmpeg'):
     return Path(mp4_path)
 
 
+def record_board_images(round_dir, image_paths, mark_board=True):
+    """Copies user reference images into <round_dir>/refs/ and records them in manifest.json."""
+    round_dir = Path(round_dir)
+    round_dir.mkdir(parents=True, exist_ok=True)
+    manifest = load_manifest(round_dir) or {'round': round_dir.name, 'updated': _now_iso(), 'commit': git_commit_info(), 'views': {}}
+    manifest['round'] = round_dir.name
+    manifest['updated'] = _now_iso()
+    if mark_board:
+        manifest['kind'] = 'board'
+    images = list(manifest.get('images') or [])
+    by_file = {img['file']: img for img in images if isinstance(img, dict) and img.get('file')}
+    refs_dir = round_dir / 'refs'
+    for raw in image_paths:
+        src = Path(raw)
+        if not src.is_file():
+            raise Fail('reference image not found: %s' % raw)
+        refs_dir.mkdir(parents=True, exist_ok=True)
+        fname = _safe_name(src.stem) + src.suffix.lower()
+        dest = refs_dir / fname
+        if src.resolve() != dest.resolve():
+            shutil.copy2(str(src), str(dest))
+        rel = 'refs/' + fname
+        entry = {'name': src.stem, 'file': rel}
+        if rel in by_file:
+            by_file[rel].update(entry)
+        else:
+            images.append(entry)
+            by_file[rel] = entry
+    manifest['images'] = images
+    write_text(round_dir / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
+    return manifest
+
+
+def _copy_if_needed(src, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() != dest.resolve():
+        shutil.copy2(str(src), str(dest))
+
+
+def build_page(rdir, out_dir=None, title=None, encoder=None, images=None, board=False):
+    """Builds a self-contained HTML (+ H.264 MP4 / still PNG / reference images) page for a round."""
+    rdir = Path(rdir)
+    if not rdir.is_dir():
+        raise Fail('round folder not found: %s' % rdir)
+    if images:
+        record_board_images(rdir, images, mark_board=board)
+    manifest = load_manifest(rdir) or {}
+    is_board = board or manifest.get('kind') == 'board'
+    views = [v for v in discover_views(rdir)
+             if (v.get('anim') and (rdir / v['anim']).is_file()) or (v.get('still') and (rdir / v['still']).is_file())]
+    ref_images = [img for img in (manifest.get('images') or []) if isinstance(img, dict) and img.get('file') and (rdir / img['file']).is_file()]
+    if not views and not ref_images:
+        raise Fail('no *_anim.png or *_still.png films found in %s' % rdir)
+
+    has_anims = any(v.get('anim') and (rdir / v['anim']).is_file() for v in views)
+    enc = (encoder or find_h264_encoder()) if has_anims else None
+    page_dir = Path(out_dir) if out_dir else (rdir / 'page')
+    page_dir.mkdir(parents=True, exist_ok=True)
+    esc = html_mod.escape
+    cards = []
+    video_count = still_count = 0
+    for v in views:
+        stem = _safe_name(v.get('file_stem') or v['name'])
+        anim_p = (rdir / v['anim']) if v.get('anim') and (rdir / v['anim']).is_file() else None
+        still_p = (rdir / v['still']) if v.get('still') and (rdir / v['still']).is_file() else None
+        if anim_p:
+            mp4 = stem + '.mp4'
+            encode_apng_to_mp4(anim_p, page_dir / mp4, enc)
+            poster_attr = ''
+            if still_p:
+                poster_name = stem + '_still.png'
+                _copy_if_needed(still_p, page_dir / poster_name)
+                poster_attr = ' poster="%s"' % esc(poster_name)
+            media = '<video src="%s"%s controls autoplay loop muted playsinline preload="metadata"></video>' % (esc(mp4), poster_attr)
+            video_count += 1
+        else:
+            still_name = stem + '_still.png'
+            _copy_if_needed(still_p, page_dir / still_name)
+            media = '<img src="%s" alt="%s">' % (esc(still_name), esc(v['name']))
+            still_count += 1
+        details = v.get('details') or {}
+        meta_bits = []
+        if details.get('looks'):
+            meta_bits.append('<span><b>Looks:</b> %s</span>' % esc(details['looks']))
+        size_dur = [x for x in (
+            ('<b>Size:</b> %s' % esc(details['size'])) if details.get('size') else '',
+            ('<b>Duration:</b> %s' % esc(details['duration'])) if details.get('duration') else '',
+        ) if x]
+        if size_dur:
+            meta_bits.append('<span>%s</span>' % ' &middot; '.join(size_dur))
+        if v.get('summary'):
+            meta_bits.append('<span>%s</span>' % esc(v['summary']))
+        cards.append('  <figure>%s<figcaption>%s%s</figcaption></figure>' % (media, esc(v['name']), ''.join(meta_bits)))
+
+    refs_html = ''
+    if ref_images:
+        ref_cards = []
+        for img in ref_images:
+            src = rdir / img['file']
+            rel = img['file']
+            _copy_if_needed(src, page_dir / rel)
+            ref_cards.append('  <figure><img src="%s" alt="%s"><figcaption>%s</figcaption></figure>' % (
+                esc(rel), esc(img.get('name') or src.stem), esc(img.get('name') or src.stem)))
+        refs_html = '<h2>Reference pictures</h2>\n<div class="grid refs">\n%s\n</div>\n' % '\n'.join(ref_cards)
+    elif is_board:
+        refs_html = (
+            '<h2>Reference pictures</h2>\n'
+            '<p class="placeholder">No user reference pictures added yet. Add them with '
+            '<code>setk effect board %s --image &lt;file&gt;</code>.</p>\n' % esc(rdir.name)
+        )
+
+    ov_html = ''
+    if (rdir / 'overview.png').is_file():
+        _copy_if_needed(rdir / 'overview.png', page_dir / 'overview.png')
+        ov_html = '<details><summary>Overview sheet</summary><img src="overview.png" alt="Overview"></details>\n'
+
+    meta = [p for p in (('commit ' + manifest['commit']) if manifest.get('commit') else '',
+                        (manifest['updated'][:16].replace('T', ' ') + ' UTC') if manifest.get('updated') else '',
+                        '%d candidates' % len(cards) if is_board else '%d views' % len(cards),
+                        ('%d reference pictures' % len(ref_images)) if ref_images else '') if p]
+    default_title = ('Reference Board: %s' if is_board else 'Effect Review: %s') % rdir.name
+    page_title = esc(title or default_title)
+    candidates_heading = '<h2>Game effect candidates</h2>\n' if (is_board and cards) else ''
+    candidates_grid = ('<div class="grid">\n%s\n</div>\n' % '\n'.join(cards)) if cards else ''
+    html_text = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>%s</title><style>'
+        ':root{--bg:#f6f7f9;--fg:#15181d;--muted:#5b6472;--card:#fff;--line:#dde1e7}'
+        '@media(prefers-color-scheme:dark){:root{--bg:#0d1014;--fg:#e7ebf0;--muted:#9aa4b2;--card:#151a21;--line:#262d37}}'
+        '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}'
+        'main{max-width:1120px;margin:0 auto;padding:24px 16px 40px}h1{font-size:1.5rem;margin:0 0 4px}'
+        'h2{font-size:1.1rem;margin:20px 0 10px}'
+        '.meta{color:var(--muted);margin:0 0 18px;font-size:.9rem}'
+        '.placeholder{color:var(--muted);background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:12px 14px;font-size:.9rem}'
+        '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}'
+        'figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}'
+        'video,figure img{width:100%%;display:block;background:#000;border-radius:6px;aspect-ratio:16/9;object-fit:contain}'
+        'figcaption{padding:8px 4px 2px;font-weight:600;font-size:.9rem}'
+        'figcaption span{display:block;font-weight:400;color:var(--muted);font-size:.82rem;margin-top:2px}'
+        'details{margin:0 0 18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}'
+        'details img{width:100%%;margin-top:8px;border-radius:6px;display:block}'
+        '</style></head><body><main><h1>%s</h1><p class="meta">%s</p>\n%s%s%s%s</main></body></html>\n'
+    ) % (page_title, page_title, ' &middot; '.join(esc(m) for m in meta), ov_html, candidates_heading, candidates_grid, refs_html)
+    index_html = page_dir / 'index.html'
+    write_text(index_html, html_text)
+    return index_html, {'videos': video_count, 'stills': still_count, 'images': len(ref_images), 'encoder': enc}
+
+
 def cmd_page(argv):
     round_arg = out_dir = title = encoder = base_out = None
+    images = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--out', '--title', '--encoder', '--base'):
+        if a in ('--out', '--title', '--encoder', '--base', '--image'):
             if i + 1 >= len(argv):
                 raise Fail('missing value for %s' % a)
             val = argv[i + 1]
@@ -442,6 +591,8 @@ def cmd_page(argv):
                 title = val
             elif a == '--encoder':
                 encoder = val
+            elif a == '--image':
+                images.append(val)
             else:
                 base_out = val
             i += 2
@@ -452,53 +603,11 @@ def cmd_page(argv):
         else:
             raise Fail('unexpected argument %s' % a)
     if not round_arg:
-        raise Fail('usage: setk effect page <round> [--out <dir>] [--title <text>] [--encoder <name>]')
+        raise Fail('usage: setk effect page <round> [--out <dir>] [--title <text>] [--encoder <name>] [--image <file>]')
     rdir = resolve_round_dir(round_arg, out_dir=base_out, create=False)
-    if not rdir.is_dir():
-        raise Fail('round folder not found: %s' % rdir)
-    anim_views = [v for v in discover_views(rdir) if v.get('anim') and (rdir / v['anim']).is_file()]
-    if not anim_views:
-        raise Fail('no *_anim.png films found in %s' % rdir)
-
-    enc = encoder or find_h264_encoder()
-    page_dir = Path(out_dir) if out_dir else (rdir / 'page')
-    page_dir.mkdir(parents=True, exist_ok=True)
-    esc = html_mod.escape
-    cards = []
-    for v in anim_views:
-        mp4 = _safe_name(v.get('file_stem') or v['name']) + '.mp4'
-        encode_apng_to_mp4(rdir / v['anim'], page_dir / mp4, enc)
-        sub = ('<span>%s</span>' % esc(v['summary'])) if v.get('summary') else ''
-        cards.append('  <figure><video src="%s" controls autoplay loop muted playsinline preload="metadata"></video><figcaption>%s%s</figcaption></figure>' % (esc(mp4), esc(v['name']), sub))
-
-    ov_html = ''
-    if (rdir / 'overview.png').is_file():
-        shutil.copy2(str(rdir / 'overview.png'), str(page_dir / 'overview.png'))
-        ov_html = '<details><summary>Overview sheet</summary><img src="overview.png" alt="Overview"></details>\n'
-
-    manifest = load_manifest(rdir) or {}
-    meta = [p for p in (('commit ' + manifest['commit']) if manifest.get('commit') else '',
-                        (manifest['updated'][:16].replace('T', ' ') + ' UTC') if manifest.get('updated') else '',
-                        '%d views' % len(cards)) if p]
-    page_title = esc(title or ('Effect Review: %s' % rdir.name))
-    html_text = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>%s</title><style>'
-        ':root{--bg:#f6f7f9;--fg:#15181d;--muted:#5b6472;--card:#fff;--line:#dde1e7}'
-        '@media(prefers-color-scheme:dark){:root{--bg:#0d1014;--fg:#e7ebf0;--muted:#9aa4b2;--card:#151a21;--line:#262d37}}'
-        '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}'
-        'main{max-width:1120px;margin:0 auto;padding:24px 16px 40px}h1{font-size:1.5rem;margin:0 0 4px}'
-        '.meta{color:var(--muted);margin:0 0 18px;font-size:.9rem}'
-        '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}'
-        'figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}'
-        'video{width:100%%;display:block;background:#000;border-radius:6px;aspect-ratio:16/9}'
-        'figcaption{padding:8px 4px 2px;font-weight:600;font-size:.9rem}'
-        'figcaption span{display:block;font-weight:400;color:var(--muted);font-size:.82rem;margin-top:2px}'
-        'details{margin:0 0 18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}'
-        'details img{width:100%%;margin-top:8px;border-radius:6px;display:block}'
-        '</style></head><body><main><h1>%s</h1><p class="meta">%s</p>\n%s<div class="grid">\n%s\n</div></main></body></html>\n'
-    ) % (page_title, page_title, ' &middot; '.join(esc(m) for m in meta), ov_html, '\n'.join(cards))
-    index_html = page_dir / 'index.html'
-    write_text(index_html, html_text)
-    print('page: %s (%d videos, encoder=%s)' % (index_html, len(cards), enc))
+    index_html, info = build_page(rdir, out_dir=out_dir, title=title, encoder=encoder, images=images)
+    if info['videos']:
+        print('page: %s (%d videos, encoder=%s)' % (index_html, info['videos'], info['encoder']))
+    else:
+        print('page: %s (%d stills, %d reference images)' % (index_html, info['stills'], info['images']))
     return 0

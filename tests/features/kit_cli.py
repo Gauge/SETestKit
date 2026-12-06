@@ -2011,15 +2011,93 @@ class EffectVisualReview(unittest.TestCase):
             self.assertIn('start.mp4', html_out)
             self.assertIn('landing.mp4', html_out)
 
-            # 7. Help text and setk how rules (blind review guidance, APNG warning, per-round report)
+            # 7. Help text and setk how rules (blind review guidance, APNG warning, per-round report, board)
             code, help_out = setk('effect', 'help')
             self.assertEqual(code, 0, help_out)
             self.assertIn('blind review', help_out.lower())
             self.assertIn('apng', help_out.lower())
             self.assertIn('report.md', help_out)
+            self.assertIn('setk effect board', help_out)
+            self.assertIn('--image', help_out)
             code, how_out = setk('how', 'blind', 'review')
             self.assertEqual(code, 0, how_out)
             self.assertIn('second agent', how_out.lower())
+
+    def test_reference_board_with_candidates_and_user_images(self):
+        from setkit import effect, particles, png, visual
+
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            bdir = td / 'myboard'
+            w, h = 64, 36
+            img_a = bytes((30, 80, 140)) * (w * h)
+            img_b = bytes((180, 90, 40)) * (w * h)
+            ref_img = td / 'user_ref.png'
+            png.save(str(ref_img), w, h, bytes((90, 160, 90)) * (w * h))
+
+            film_calls = []
+
+            def fake_film(argv):
+                film_calls.append(list(argv))
+                eff_name = argv[0]
+                out_dir = Path(argv[argv.index('--out') + 1])
+                out_dir.mkdir(parents=True, exist_ok=True)
+                still_p = out_dir / (eff_name + '_still.png')
+                png.save(str(still_p), w, h, img_a if eff_name == 'Smoke_A' else img_b)
+                visual.record_view(out_dir, {
+                    'name': eff_name, 'file_stem': eff_name, 'sheet': None,
+                    'anim': None, 'still': still_p.name,
+                    'times': {'start': 0.0, 'peak': 0.5, 'end': 2.0, 'moments': [0.0, 0.5]},
+                    'settings': {'gfx': 'normal', 'duration': 2.0, 'effect': eff_name},
+                    'summary': '%s (normal, 2.5m block): start=0.00s peak=0.50s end=2.00s size=1.5x2.0m' % eff_name,
+                }, commit='deadbeef')
+                return 0
+
+            fake_index = [
+                {'name': 'Smoke_A', 'source': 'game', 'emitters': 2, 'lights': 0, 'loop': True,
+                 'duration': 0.0, 'max_life': 2.0, 'extent': 2.4, 'size_tag': 'medium',
+                 'colors': ['grey', 'white'], 'bright': False, 'lit': True, 'shapes': ['cloud', 'rising']},
+                {'name': 'Heat_B', 'source': 'game', 'emitters': 1, 'lights': 1, 'loop': False,
+                 'duration': 1.5, 'max_life': 1.5, 'extent': 1.2, 'size_tag': 'small',
+                 'colors': ['orange'], 'bright': True, 'lit': False, 'shapes': ['stream']},
+            ]
+
+            with patch.object(effect, 'film', side_effect=fake_film), \
+                 patch.object(particles, 'load_effect_index', return_value=fake_index):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = effect.main(['board', str(bdir), 'Smoke_A', 'Heat_B', '--out', str(bdir)])
+                self.assertEqual(rc, 0, buf.getvalue())
+                self.assertIn('2 candidates, 0 reference images', buf.getvalue())
+
+            # First candidate kept the game running; last candidate stopped it
+            self.assertEqual(len(film_calls), 2)
+            self.assertIn('--still', film_calls[0])
+            self.assertIn('--keep', film_calls[0])
+            self.assertIn('--still', film_calls[1])
+            self.assertNotIn('--keep', film_calls[1])
+
+            # Page built in-place (--out == bdir) without SameFileError, with metadata + placeholder
+            html1 = (bdir / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('Smoke_A', html1)
+            self.assertIn('Heat_B', html1)
+            self.assertIn('grey/white lit; cloud, rising (2 emitters)', html1)
+            self.assertIn('~2.4m (medium)', html1)
+            self.assertIn('1.5s once', html1)
+            self.assertIn('--image', html1)
+            self.assertTrue((bdir / 'overview.png').is_file())
+
+            # Adding a user reference image later does not re-film and shows it on the board
+            with patch.object(effect, 'film', side_effect=AssertionError('should not film')):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = effect.main(['board', str(bdir), '--image', str(ref_img), '--out', str(bdir)])
+                self.assertEqual(rc, 0, buf.getvalue())
+                self.assertIn('2 candidates, 1 reference images', buf.getvalue())
+
+            html2 = (bdir / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('refs/user_ref.png', html2)
+            self.assertTrue((bdir / 'refs/user_ref.png').is_file())
 
 
 class How(unittest.TestCase):
@@ -2035,6 +2113,10 @@ class How(unittest.TestCase):
         ('joined players', 'JOINED PLAYERS'),
         ('save and load', 'SAVING, RELOAD, PERSISTENCE'),
         ('particles', 'EFFECT'),
+        ('make an effect', 'EFFECT'),
+        ('particle effect for a mod', 'EFFECT'),
+        ('new effect', 'EFFECT'),
+        ('reference board', 'EFFECT'),
         ('sound', 'SOUND'),
         ('terminal action', 'TERMINAL CONTROLS'),
         ('programmable block', 'PROGRAMMABLE BLOCK'),
@@ -2084,6 +2166,18 @@ class How(unittest.TestCase):
         self.assertEqual(code, 0, full_out)
         self.assertGreater(len(full_out.splitlines()), 40)
         self.assertNotIn('--all', full_out.splitlines()[-1])
+
+        code, p_short = self.run_how('particles')
+        self.assertEqual(code, 0, p_short)
+        self.assertLessEqual(len(p_short.splitlines()), 18, p_short)
+        self.assertIn('setk effect board', p_short)
+        self.assertIn('setk how effect --all', p_short.splitlines()[-1])
+        self.assertNotIn('PARTICLES, PLAY', p_short)
+
+        code, p_full = self.run_how('particles', '--all')
+        self.assertEqual(code, 0, p_full)
+        self.assertIn('Command reference:', p_full)
+        self.assertIn('setk effect copy', p_full)
 
     def test_duplicate_feature_rows_suppressed(self):
         code, out = self.run_how('distortion')

@@ -920,6 +920,29 @@ def _score_effect(eff, query_tokens):
     return total
 
 
+def describe_effect(eff):
+    """Compact human-readable description dict (looks, size, duration) for reference boards."""
+    col = '/'.join(eff['colors'][:2]) if eff.get('colors') else 'neutral'
+    if eff.get('bright'):
+        col += ' glow'
+    elif eff.get('lit'):
+        col += ' lit'
+    tags = ', '.join(eff['shapes'][:4]) if eff.get('shapes') else 'billboard'
+    counts = '%d emitter%s' % (eff['emitters'], '' if eff['emitters'] == 1 else 's')
+    if eff.get('lights'):
+        counts += ', %d light%s' % (eff['lights'], '' if eff['lights'] == 1 else 's')
+    looks = '%s; %s (%s)' % (col, tags, counts)
+    if eff.get('loop'):
+        dur = ('%gs loop' % eff['duration']) if eff.get('duration', 0) > 0 else 'loop'
+    else:
+        dur = ('%gs once' % eff['duration']) if eff.get('duration', 0) > 0 else ('~%gs once' % eff.get('max_life', 0))
+    ext = eff.get('extent', 0)
+    size = '~%gm' % (round(ext, 1) if ext < 10 else round(ext))
+    if eff.get('size_tag'):
+        size += ' (%s)' % eff['size_tag']
+    return {'looks': looks, 'size': size, 'duration': dur}
+
+
 def format_find_line(eff, query_tokens=()):
     src = 'mod*' if eff.get('overrides_game') else eff['source']
     counts = '%de' % eff['emitters'] + (' %dl' % eff['lights'] if eff['lights'] else '')

@@ -8,6 +8,7 @@ usage:
   setk effect distort <name> [options]       generate SHIELD distortion .mwm, .dds and .sbc files in the mod
   setk effect film <effect> [options]        film a vanilla or mod particle effect in the real game
   setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
+  setk effect board <round> [<effect> ...]   film candidate effects and build one reference board page
   setk effect brief <round> [options]        write or show plain-text checkable statements (brief.md) before filming
   setk effect overview <round> [options]     build one labelled overview sheet (key frame per view)
   setk effect page <round> [options]         build a self-contained HTML + H.264 MP4 grid for humans
@@ -50,6 +51,20 @@ options for film:
   --name <label>        output filename stem (default: effect name or mod_effect)
   --keep                keep the game running after filming for fast .sbc reload
 
+options for board:
+  --image <file>        add a user reference picture to the board (repeatable)
+  --out <dir>           HTML page output folder (default: <round>/page)
+  --title <text>        HTML page title
+  --duration <sec>      clip length per candidate in game seconds
+  --dist <m>            camera distance in metres
+  --scale <n>           effect UserScale (default: 1)
+  --low                 film at low graphics settings
+  --no-bright           skip the bright-background pass (dark space only)
+  --realtime            capture live window frames without SyncRendering/-video_record
+  --keep                keep the game running after the last candidate
+  --encoder <name>      ffmpeg H.264 encoder override
+  --base <dir>          base rounds folder (default: out/effect-film)
+
 options for brief:
   --add "<stmt>"        append a checkable line to <round>/brief.md (repeatable)
   --file <path>         read lines from a file
@@ -66,12 +81,14 @@ options for overview:
 options for page:
   --out <dir>           output folder (default: <round>/page)
   --title <text>        HTML page title
+  --image <file>        add a user reference picture (repeatable)
   --encoder <name>      ffmpeg H.264 encoder override (default: auto-detect libx264, libopenh264, ...)
   --base <dir>          base rounds folder (default: out/effect-film)
 
 Environment: LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_HIDE_HUD, LIVE_GFX, LT_NO_PLANET, LIVE_WIDTH, LIVE_HEIGHT, LIVE_FPS (set automatically).
 """
 import concurrent.futures
+import json
 import math
 import os
 import re
@@ -1267,12 +1284,96 @@ def film(argv):
                 os.environ[k] = v
 
 
+def cmd_board(argv):
+    round_arg = out_dir = title = encoder = base_out = None
+    effects, images, film_flags = [], [], []
+    keep = False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ('--low', '--no-bright', '--realtime'):
+            film_flags.append(a)
+            i += 1
+        elif a == '--keep':
+            keep = True
+            i += 1
+        elif a in ('--duration', '--dist', '--scale'):
+            if i + 1 >= len(argv):
+                raise Fail('missing value for %s' % a)
+            film_flags.extend([a, argv[i + 1]])
+            i += 2
+        elif a in ('--image', '--out', '--title', '--encoder', '--base'):
+            if i + 1 >= len(argv):
+                raise Fail('missing value for %s' % a)
+            val = argv[i + 1]
+            if a == '--image':
+                images.append(val)
+            elif a == '--out':
+                out_dir = val
+            elif a == '--title':
+                title = val
+            elif a == '--encoder':
+                encoder = val
+            else:
+                base_out = val
+            i += 2
+        elif a.startswith('-'):
+            raise Fail('unknown option %s (see setk effect help)' % a)
+        elif round_arg is None:
+            round_arg, i = a, i + 1
+        else:
+            effects.append(a)
+            i += 1
+    if not round_arg:
+        raise Fail('usage: setk effect board <round> [<effect> ...] [--image <file> ...] [--out <dir>]')
+    rdir = visual.resolve_round_dir(round_arg, out_dir=base_out, create=True)
+    if not effects and not images and not visual.discover_views(rdir):
+        raise Fail('usage: setk effect board <round> <effect> [<effect> ...] [--image <file> ...]')
+
+    # Index particle definitions for candidate descriptions (looks, size, duration)
+    by_name = {}
+    if effects:
+        try:
+            ctx = Context()
+            by_name = {e['name'].lower(): e for e in particles.load_effect_index(ctx)}
+        except Fail:
+            by_name = {}
+        for idx, eff_name in enumerate(effects):
+            call = [eff_name, '--still', '--out', str(rdir), '--name', eff_name] + list(film_flags)
+            if keep or idx < len(effects) - 1:
+                call.append('--keep')
+            film(call)
+            info = by_name.get(eff_name.lower())
+            if info:
+                manifest = visual.load_manifest(rdir) or {}
+                view = (manifest.get('views') or {}).get(eff_name)
+                if view is not None:
+                    view['details'] = particles.describe_effect(info)
+                    write_text(rdir / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
+
+    if images:
+        visual.record_board_images(rdir, images, mark_board=True)
+    else:
+        manifest = visual.load_manifest(rdir)
+        if manifest is not None and manifest.get('kind') != 'board':
+            manifest['kind'] = 'board'
+            write_text(rdir / 'manifest.json', json.dumps(manifest, indent=2) + '\n')
+
+    views = visual.discover_views(rdir)
+    if views:
+        visual.build_overview(rdir, build_sheet)
+    index_html, info = visual.build_page(rdir, out_dir=out_dir, title=title, encoder=encoder, board=True)
+    print('board: %s (%d candidates, %d reference images)' % (
+        index_html, info['videos'] + info['stills'], info['images']))
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ('-h', '--help', 'help'):
         print(__doc__.strip())
         return 0
     cmd, rest = argv[0], argv[1:]
-    if cmd in ('find', 'show', 'copy', 'sprites', 'distort', 'film') and any(a in ('-h', '--help') for a in rest):
+    if cmd in ('find', 'show', 'copy', 'sprites', 'distort', 'film', 'board') and any(a in ('-h', '--help') for a in rest):
         print(__doc__.strip())
         return 0
     if cmd == 'find':
@@ -1287,10 +1388,12 @@ def main(argv):
         return distort.cmd_distort(rest)
     if cmd == 'film':
         return film(rest)
+    if cmd == 'board':
+        return cmd_board(rest)
     if cmd == 'brief':
         return visual.cmd_brief(rest)
     if cmd == 'overview':
         return visual.cmd_overview(rest, build_sheet)
     if cmd == 'page':
         return visual.cmd_page(rest)
-    raise Fail('usage: setk effect <find|show|copy|sprites|distort|film|brief|overview|page> ... (see setk effect help)')
+    raise Fail('usage: setk effect <find|show|copy|sprites|distort|film|board|brief|overview|page> ... (see setk effect help)')
