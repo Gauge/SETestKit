@@ -150,13 +150,16 @@ def test_world(work):
     write_text(src / 'planet.vx2', 'planet')
     write_text(work / 'cfg.json', '{}')
 
-    def build(name):
-        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')])
+    def build(name, ids=False):
+        world.build(src, work / 'save' / name, ['ModA', 'LT.123'], ['TrashRemovalEnabled=false', 'EnableSpectator=true'], ['Storage/x/cfg.json=%s' % (work / 'cfg.json')], ids)
         return work / 'save' / name
     w = build('World')
     s, c = read_text(w / 'SANDBOX_0_0_0_.sbs'), read_text(w / 'Sandbox.sbc')
     check('PlayerShip' not in s, "drops the save's grids")
     check('<Name>ModA</Name>' in c and '<Name>LT.123</Name>' in c, 'loads exactly the given mods')
+    engine = read_text(build('Engine', ids=True) / 'Sandbox.sbc')
+    check('<PublishedFileId>' not in c and engine.count('<PublishedFileId>123</PublishedFileId>') == 1,
+          "names a dependency's Workshop item in the engine only")
     check('<SessionName>World</SessionName>' in c and '<EnableSpectator>true</EnableSpectator>' in c, 'sets existing settings')
     check('<TrashRemovalEnabled>false</TrashRemovalEnabled>' in c and '<AutoSaveInMinutes>0</AutoSaveInMinutes>' in c, 'adds missing settings')
     check((w / 'planet.vx2').is_file() and (w / 'Storage/x/cfg.json').is_file(), 'copies the planet and extra files')

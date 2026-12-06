@@ -63,6 +63,7 @@ class Live:
     command, what = 'live', 'the game'    # setk <command>, and what it runs
     broke = ()    # what the last start or reload reported
     inbox = 'cmd.txt'   # where the bridge finds commands
+    workshop_ids = False    # whether LT.<id> mods name their Workshop item (world.with_mods): sim.py
 
     def __init__(self):
         self.ctx = ctx = self.context()
@@ -252,7 +253,7 @@ class Live:
         for entry in self.ctx.cfg_list('world', 'copy'):
             relative, _, source = entry.partition('=')
             copy.append('%s=%s' % (relative.strip(), self.ctx.path(source.strip())))
-        built = world.build(self.source, self.world, self.world_mods(), self.ctx.cfg_list('world', 'set'), copy)
+        built = world.build(self.source, self.world, self.world_mods(), self.ctx.cfg_list('world', 'set'), copy, self.workshop_ids)
         sector = read_text(self.sector())
         if 'MyObjectBuilder_Character"' not in sector:
             raise Fail('nobody stands in %s: save it with the player out of any seat' % self.source)
@@ -470,7 +471,7 @@ class Live:
             raise Fail('upgrade needs the published version loaded first: LT_MOD=workshop setk %s up, or a scenario' % self.command)
         published, self.which = 'LT.' + self.workshop_id, 'local'
         self.deploy()
-        world.set_mods(self.world, self.world_mods())
+        world.set_mods(self.world, self.world_mods(), self.workshop_ids)
         # The game names a mod's world storage <mod>_<script folder>. Published and local copies have different names.
         for folder in (self.world / 'Storage').glob(published + '_*'):
             folder.rename(folder.with_name(self.folder + folder.name[len(published):]))
@@ -577,7 +578,7 @@ class Live:
         try:
             self.link_dependencies()
             if self.world.is_dir():
-                world.set_mods(self.world, self.world_mods())
+                world.set_mods(self.world, self.world_mods(), self.workshop_ids)
             else:
                 self.build_world()
             self.deploy()

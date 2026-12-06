@@ -32,19 +32,25 @@ def setting(text, key, value):
     return re.sub(r'<Settings\b[^>]*(?<!/)>', lambda m: m.group() + '\n    ' + tag, text, count=1)
 
 
-def with_mods(text, mods):
-    items = ''.join('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n'
-                    % (escape(m, {'"': '&quot;'}), escape(m)) for m in mods)
+def with_mods(text, mods, ids=False):
+    """ids: LT.<id> mods also name their Workshop item, which some mods check (WeaponCore runs only as 3154371364).
+    For the engine only: the game would fetch such a mod from Steam instead of loading its folder."""
+    def item(m):
+        published = re.fullmatch(r'LT\.(\d+)', m) if ids else None
+        return ('    <ModItem FriendlyName="%s">\n      <Name>%s</Name>\n' % (escape(m, {'"': '&quot;'}), escape(m))
+                + ('      <PublishedFileId>%s</PublishedFileId>\n' % published.group(1) if published else '')
+                + '      <PublishedServiceName>Steam</PublishedServiceName>\n    </ModItem>\n')
+    items = ''.join(item(m) for m in mods)
     return re.sub(r'<Mods>.*?</Mods>|<Mods\s*/>', lambda m: '<Mods>\n%s  </Mods>' % items, text, count=1, flags=re.S)
 
 
-def set_mods(dst, mods):
+def set_mods(dst, mods, ids=False):
     """Makes an existing world load exactly these mods."""
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
-        write_text(os.path.join(str(dst), f), with_mods(read(os.path.join(str(dst), f)), mods))
+        write_text(os.path.join(str(dst), f), with_mods(read(os.path.join(str(dst), f)), mods, ids))
 
 
-def build(src, dst, mods=(), settings=(), copy=()):
+def build(src, dst, mods=(), settings=(), copy=(), ids=False):
     """Builds the world folder dst from the save src. settings and copy are 'key=value' strings."""
     src, dst = str(src), str(dst).rstrip('/\\')
     name = os.path.basename(dst)
@@ -61,7 +67,7 @@ def build(src, dst, mods=(), settings=(), copy=()):
     values = [('SessionName', name), ('EnableSpectator', 'true'), ('AutoSaveInMinutes', '0')]
     values += [tuple(part.strip() for part in kv.split('=', 1)) for kv in (*CHANCE, *settings)]
     for f in ('Sandbox.sbc', 'Sandbox_config.sbc'):
-        text = with_mods(read(os.path.join(src, f)), mods)
+        text = with_mods(read(os.path.join(src, f)), mods, ids)
         for k, v in values:
             text = setting(text, k, v)
         write_text(os.path.join(dst, f), text)
