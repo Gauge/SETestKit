@@ -372,7 +372,7 @@ def test_lint_particles(work):
     write_text(m / 'setk.ini', '[mod]\nname = Particles\nfolder = Particles\n')
     write_text(m / 'metadata.mod', '<ModMetadata />')
     (m / 'Textures/Particles').mkdir(parents=True)
-    (m / 'Textures/Particles/GoodAtlas.dds').write_bytes(_dds_bytes(8192, 8192, 14, 99))
+    (m / 'Textures/Particles/GoodAtlas.dds').write_bytes(_dds_bytes(8192, 8192, 14, 98))  # BC7_UNORM: loads as BC7_UNORM_SRGB
     (m / 'Textures/Particles/SmallIcon.dds').write_bytes(_dds_bytes(256, 256, 9, 99))
     write_text(m / 'Data/Materials.sbc', '''<Definitions><TransparentMaterials>
       <TransparentMaterial><Id><TypeId>TransparentMaterialDefinition</TypeId><SubtypeId>GoodAtlas</SubtypeId></Id>
