@@ -101,14 +101,14 @@ def main(argv):
     if argv and not _runner_argv(argv):
         if not ctx.cfg('tests', 'command'):
             raise Fail('setk.ini has no [tests] command')
-        note = version.newer_game(ctx.bin64)
+        note = version.newer_game_once(ctx.bin64)
         if note:
             print(note, flush=True)
         return unit(ctx, argv)
     if argv:
         return sim.main(['test'] + argv)
     command(ctx)    # is there anything?
-    note = version.newer_game(ctx.bin64)
+    note = version.newer_game_once(ctx.bin64)
     if note:
         print(note, flush=True)
     failed = static(ctx)

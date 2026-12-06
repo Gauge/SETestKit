@@ -33,12 +33,20 @@ Every command prints only answers and problems, and exits 1 when something is wr
 """
 
 
-from . import version
+from . import update, version
+from .common import Context, Fail
 
 
 def main(argv):
-    note = version.newer_game()
+    try:
+        bin64 = Context().bin64
+    except Fail:
+        bin64 = ''
+    note = version.newer_game(bin64)
     if note:
         print(note)
+    keen = update.keen_notice(bin64)
+    if keen:
+        print(keen)
     print(__doc__.strip())
     return 0

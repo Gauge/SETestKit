@@ -19,7 +19,7 @@ from unittest.mock import Mock, patch
 KIT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT))
-from setkit import doctor, publish, scenarios, version, workshop, workshop_posts
+from setkit import doctor, game, lowcfg, publish, scenarios, update, version, workshop, workshop_posts
 from setkit.common import Context, remove
 
 
@@ -72,62 +72,169 @@ class Version(unittest.TestCase):
             self.assertEqual(version.installed(older), '1.200.001')
             self.assertEqual(version.installed(empty), '')
 
-            code, out = setk('version', SETK_BIN64=str(newer))
-            self.assertEqual(code, 0, out)
-            self.assertEqual(len(out.splitlines()), 2, out)
-            self.assertIn('1.299.001', out)
-            self.assertIn(version.GAME_VERSION, out)
-            self.assertIn('git pull', out)
+            # Clear any prior noticed state and seed a fresh local news cache so no test touches the network.
+            noticed = version._noticed_file()
+            saved_noticed = noticed.read_bytes() if noticed.exists() else None
+            news_cache = update.HOME / 'keen_news.json'
+            saved_news = news_cache.read_bytes() if news_cache.exists() else None
+            news_cache.parent.mkdir(parents=True, exist_ok=True)
+            news_cache.write_text(json.dumps({'fetched_at': time.time(), 'items': []}), encoding='utf-8')
+            if noticed.exists():
+                noticed.unlink()
+            try:
+                code, out = setk('version', SETK_BIN64=str(newer))
+                self.assertEqual(code, 0, out)
+                self.assertEqual(len(out.splitlines()), 2, out)
+                self.assertIn('1.299.001', out)
+                self.assertIn(version.GAME_VERSION, out)
+                self.assertIn("tell the kit's owner", out)
+                self.assertNotIn('git pull', out)
 
-            local = KIT / 'local.ini'
-            saved = local.read_bytes() if local.exists() else None
-            _, doctor = setk('doctor', SETK_BIN64=str(newer))
-            self.assertIn('warn  game version', doctor)
-            self.assertIn('1.299.001', doctor)
-            self.assertEqual(local.read_bytes() if local.exists() else None, saved, 'doctor saved SETK_BIN64 into local.ini')
+                local = KIT / 'local.ini'
+                saved = local.read_bytes() if local.exists() else None
+                _, doc_out = setk('doctor', SETK_BIN64=str(newer))
+                self.assertIn('warn  game version', doc_out)
+                self.assertIn('1.299.001', doc_out)
+                self.assertIn("tell the kit's owner", doc_out)
+                self.assertEqual(local.read_bytes() if local.exists() else None, saved, 'doctor saved SETK_BIN64 into local.ini')
 
-            _, guide = setk('guide', SETK_BIN64=str(newer))
-            self.assertIn('1.299.001', guide.splitlines()[0])
+                _, guide = setk('guide', SETK_BIN64=str(newer))
+                self.assertIn('1.299.001', guide.splitlines()[0])
+                self.assertIn("tell the kit's owner", guide.splitlines()[0])
 
-            code, out = setk('version', SETK_BIN64=str(older))
-            self.assertEqual(code, 0, out)
-            self.assertEqual(len(out.splitlines()), 2, out)
-            self.assertIn('1.200.001', out)
-            self.assertIn('older', out)
-            _, doctor = setk('doctor', SETK_BIN64=str(older))
-            self.assertIn('warn  game version', doctor)
-            self.assertIn('1.200.001', doctor)
-            _, guide = setk('guide', SETK_BIN64=str(older))
-            self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
+                code, out = setk('version', SETK_BIN64=str(older))
+                self.assertEqual(code, 0, out)
+                self.assertEqual(len(out.splitlines()), 2, out)
+                self.assertIn('1.200.001', out)
+                self.assertIn('older', out)
+                _, doc_out = setk('doctor', SETK_BIN64=str(older))
+                self.assertIn('warn  game version', doc_out)
+                self.assertIn('1.200.001', doc_out)
+                _, guide = setk('guide', SETK_BIN64=str(older))
+                self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
 
-            code, out = setk('version', SETK_BIN64=str(empty))
-            self.assertEqual(code, 0, out)
-            self.assertEqual(out.splitlines(), [version.headline()])
-            _, guide = setk('guide', SETK_BIN64=str(empty))
-            self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
+                code, out = setk('version', SETK_BIN64=str(empty))
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out.splitlines(), [version.headline()])
+                _, guide = setk('guide', SETK_BIN64=str(empty))
+                self.assertTrue(guide.startswith('setk tests Space Engineers mods'), guide)
 
-            hint = version.selftest_update_hint(newer)
-            self.assertIn('setkit/version.py', hint)
-            self.assertIn("GAME_VERSION = '1.299.001'", hint)
-            self.assertEqual(version.selftest_update_hint(older), '')
-            self.assertEqual(version.selftest_update_hint(empty), '')
+                hint = version.selftest_update_hint(newer)
+                self.assertIn('setkit/version.py', hint)
+                self.assertIn("GAME_VERSION = '1.299.001'", hint)
+                self.assertEqual(version.selftest_update_hint(older), '')
+                self.assertEqual(version.selftest_update_hint(empty), '')
 
-            mod = root / 'mod'
-            mod.mkdir()
-            (mod / 'setk.ini').write_text('[mod]\nname = T\n[tests]\ncommand = python -c "print(\'ok\')"\n', encoding='utf-8')
-            code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(newer))
-            self.assertEqual(code, 0, out)
-            self.assertIn('1.299.001', out.splitlines()[0])
-            code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(older))
-            self.assertEqual(code, 0, out)
-            self.assertNotIn('1.200.001', out)
+                mod = root / 'mod'
+                mod.mkdir()
+                (mod / 'setk.ini').write_text('[mod]\nname = T\n[tests]\ncommand = python -c "print(\'ok\')"\n', encoding='utf-8')
+                # First run prints the notice; second run for the same game version stays quiet.
+                code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(newer))
+                self.assertEqual(code, 0, out)
+                self.assertIn('1.299.001', out.splitlines()[0])
+                code, out2 = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(newer))
+                self.assertEqual(code, 0, out2)
+                self.assertNotIn('1.299.001', out2)
+                # guide and doctor still show it every time even after test noticed it.
+                _, guide2 = setk('guide', SETK_BIN64=str(newer))
+                self.assertIn('1.299.001', guide2.splitlines()[0])
 
+                code, out = setk('test', '--dummy', cwd=mod, SETK_BIN64=str(older))
+                self.assertEqual(code, 0, out)
+                self.assertNotIn('1.200.001', out)
+
+                if noticed.exists():
+                    noticed.unlink()
+                buf = io.StringIO()
+                fake_live = type('L', (), {'ctx': type('C', (), {'bin64': str(newer)})()})()
+                with redirect_stdout(buf):
+                    with self.assertRaises(AttributeError):
+                        scenarios.main(fake_live, [])
+                self.assertIn('1.299.001', buf.getvalue().splitlines()[0])
+            finally:
+                if saved_noticed is not None:
+                    noticed.write_bytes(saved_noticed)
+                elif noticed.exists():
+                    noticed.unlink()
+                if saved_news is not None:
+                    news_cache.write_bytes(saved_news)
+                elif news_cache.exists():
+                    news_cache.unlink()
+
+    def test_update_status_notes_and_lowcfg(self):
+        sample_news = {
+            'appnews': {
+                'newsitems': [
+                    {'title': 'Community Spotlight November 2026', 'date': 1796382444, 'contents': 'hi'},
+                    {'title': 'Space Engineers 2 Major Update Live Now!', 'date': 1796300000, 'contents': 'se2'},
+                    {'title': 'Space Engineers: Hotfix 1.299.002', 'date': 1796200000,
+                     'contents': '[img]x.png[/img][h2]Hotfix 1.299.002[/h2][list][*][b]Fixed[/b] a crash[/list]'},
+                    {'title': 'Space Engineers: Hotfix 1.211.019', 'date': 1795687766, 'contents': '[b]Old[/b]'},
+                ]
+            }
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            steamapps = root / 'steamapps'
+            bin64 = steamapps / 'common' / 'SpaceEngineers' / 'Bin64'
+            bin64.mkdir(parents=True)
+            self.fake_bin64(bin64, 1211019)
+            (steamapps / 'appmanifest_244850.acf').write_text(
+                '"AppState"\n{\n\t"StateFlags"\t\t"1026"\n\t"buildid"\t\t"26815036"\n\t"TargetBuildID"\t\t"26900000"\n\t"UpdateResult"\t\t"0"\n}\n',
+                encoding='utf-8')
+            cache = root / 'news.json'
+            notes_dir = root / 'notes'
+
+            st = update.steam_state(bin64)
+            self.assertEqual(st['buildid'], '26815036')
+            self.assertEqual(st['status'], 'Steam is downloading it')
+
+            line = update.status_line(bin64, fetch=lambda: sample_news, cache_file=cache)
+            self.assertEqual(len(line.splitlines()), 1, line)
+            self.assertIn('game=1.211.019 (build 26815036)', line)
+            self.assertIn('Keen released 1.299.002', line)
+            self.assertIn('Steam is downloading it', line)
+            self.assertIn('kit=' + version.GAME_VERSION, line)
+
+            # Offline and SETK_NO_NEWS=1 never raise or fail.
+            def fail_net():
+                raise urllib.error.URLError('offline')
+            off_line = update.status_line(bin64, fetch=fail_net, cache_file=cache)
+            self.assertIn('game=1.211.019', off_line)
+            with patch.dict(os.environ, {'SETK_NO_NEWS': '1'}):
+                items, offline = update.keen_news(cache_file=root / 'empty_cache.json')
+            self.assertEqual((items, offline), ([], True))
+
+            # --notes strips BBCode and saves once.
             buf = io.StringIO()
-            fake_live = type('L', (), {'ctx': type('C', (), {'bin64': str(newer)})()})()
             with redirect_stdout(buf):
-                with self.assertRaises(AttributeError):
-                    scenarios.main(fake_live, [])
-            self.assertIn('1.299.001', buf.getvalue().splitlines()[0])
+                rc = update.show_notes('', fetch=lambda: sample_news, cache_file=cache, notes_dir=notes_dir)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn('Hotfix 1.299.002', out)
+            self.assertIn('- Fixed a crash', out)
+            self.assertNotIn('[img]', out)
+            self.assertNotIn('[b]', out)
+            self.assertTrue((notes_dir / '1.299.002.txt').is_file())
+
+            # Missing SpaceEngineers.cfg key warning is printed once.
+            g = object.__new__(game.Game)
+            g.state = root / 'live_state'
+            cfg = root / 'SpaceEngineers.cfg'
+            backup = root / 'SpaceEngineers.cfg.user'
+            cfg.write_text('<Configuration><Data><dictionary>'
+                           '<item><Key>VerticalSync</Key><Value><Value xsi:type="xsd:string">1</Value></Value></item>'
+                           '<item><Key>ShadowMapResolution2</Key><Value><Value xsi:type="xsd:string">3</Value></Value></item>'
+                           '</dictionary></Data></Configuration>', encoding='utf-8')
+            missing = lowcfg.apply(str(cfg), str(backup), {}, base={'VerticalSync': '1', 'ShadowMapResolution': '3'})
+            self.assertEqual(missing, ['ShadowMapResolution'])
+            buf1, buf2 = io.StringIO(), io.StringIO()
+            with redirect_stdout(buf1):
+                g._warn_missing_cfg(missing)
+            with redirect_stdout(buf2):
+                g._warn_missing_cfg(missing)
+            self.assertIn('ShadowMapResolution', buf1.getvalue())
+            self.assertEqual(buf2.getvalue(), '')
 
 
 class Report(unittest.TestCase):

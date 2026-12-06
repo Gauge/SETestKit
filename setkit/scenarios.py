@@ -190,7 +190,7 @@ def _prepare(live, file, text, steps, chosen, need_clear, last_name, failed, rec
 def main(live, argv):
     names, repeat, changed = parse_args(argv)
     if not _version_noted:
-        note = kit_version.newer_game(live.ctx.bin64)
+        note = kit_version.newer_game_once(live.ctx.bin64)
         if note:
             print(note, flush=True)
     files, offline = find(live, names), isinstance(live, sim.Sim)

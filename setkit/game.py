@@ -101,8 +101,21 @@ class Game:
                 extra['ShowCrosshair2'] = '2'
                 extra['HudWarnings'] = 'False'
             base = lowcfg.NORMAL if gfx == 'normal' else (lowcfg.LOW if (gfx == 'low' or self.low) else {})
-            lowcfg.apply(str(self.cfg), str(self.cfg_backup), extra, base=base, insert=sync or hide_hud)
+            missing = lowcfg.apply(str(self.cfg), str(self.cfg_backup), extra, base=base, insert=sync or hide_hud)
+            self._warn_missing_cfg(missing)
         self.launch()
+
+    def _warn_missing_cfg(self, missing):
+        if not missing:
+            return
+        names = sorted(missing)
+        key = ','.join(names)
+        marker = self.state / 'missing_cfg_keys.txt'
+        if marker.is_file() and marker.read_text(encoding='utf-8').strip() == key:
+            return
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(key + '\n', encoding='utf-8')
+        print('setk: SpaceEngineers.cfg has no key%s: %s (low settings may not apply)' % ('s' if len(names) != 1 else '', ', '.join(names)), flush=True)
 
     def stop(self):
         """Stops the game this harness started (never one the player did) and restores their settings."""

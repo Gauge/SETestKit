@@ -306,6 +306,10 @@ class Sim(Live):
         remove(self.seen)
         self.game.start(self.world, self.mode)
         self.wait_ready(600)
+        out_log = self.game.roaming / 'output.txt'
+        if out_log.is_file():
+            for line in re.findall(r'^SETestKit: missing game members: .*', read_text(out_log), re.M):
+                print(line, flush=True)
         self.started('up', begun)
 
 
