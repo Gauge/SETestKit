@@ -1199,6 +1199,9 @@ def main(argv):
         print(__doc__.strip())
         return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd in ('find', 'show', 'copy', 'sprites', 'distort', 'film') and any(a in ('-h', '--help') for a in rest):
+        print(__doc__.strip())
+        return 0
     if cmd == 'find':
         return particles.cmd_find(rest)
     if cmd == 'show':

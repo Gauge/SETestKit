@@ -684,6 +684,9 @@ def test_engine():
     for command in ('fails nonsense', 'fails build b NoSuchBlock', 'fails remove nothing', 'fails set world nosuch=1', 'expect nothing exists=true'):
         code, out = setk('sim', 'do', command, cwd=features)
         check(code == 1 and 'passed' not in out, 'a name that does not exist fails a test: ' + command, out)
+    code, out = setk('sim', 'do', 'build distchk LargeBlockBatteryBlock at=here+0,0,-20; expect distchk distance:player<5; expect distchk speed>5; expect distchk pos=0,0,0; remove distchk', cwd=features)
+    check(code == 1 and 'distance:player is' in out and 'at ' in out and 'speed is 0m/s (vel' in out and 'm from 0,0,0)' in out,
+          'distance, speed and pos failures print measured values and positions', out)
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)
@@ -826,7 +829,8 @@ def main(argv):
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
                         ('Workspaces', 'workspace layouts, local props, and init edge cases work'),
                         ('EffectFilm', 'effect film analysis, APNG, contact sheets, and cfg restore work'),
-                        ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work')):
+                        ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work'),
+                        ('TestRunner', 'known defects, --repeat, --changed, --help, failure names, and client move sync work')):
         code, out = run_configured('python kit_cli.py ' + cases, KIT / 'tests/features')
         check(code == 0, what, out)
     if '--quick' not in argv:

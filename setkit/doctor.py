@@ -1,4 +1,5 @@
-"""setk doctor: what each part of the kit needs on this machine, what is there, and what is missing.
+"""setk doctor [--all]: what each part of the kit needs on this machine, what is there, and what is missing.
+By default prints only warnings, failures and ready; pass --all for the full list.
 Starts nothing. Writes the kit's local.ini when there is none, Steam knows where the game is, and
 SETK_BIN64 / SETK_MODS are unset. Exit 1 when something is missing.
 """
@@ -7,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import update, version
-from .common import KIT, WINDOWS, Context, heavy, load_average, write_text
+from .common import KIT, WINDOWS, Context, Fail, heavy, load_average, write_text
 
 if WINDOWS:
     from .game_windows import powershell_policy
@@ -31,19 +32,25 @@ def check_powershell(ok, warn, read_policy=None):
 
 
 def main(argv):
+    unknown = [a for a in argv if a != '--all']
+    if unknown:
+        raise Fail('usage: setk doctor [--all]')
+    show_all = '--all' in argv
     ctx = Context()
     counts = {'MISS': 0, 'warn': 0}
 
     def line(mark):
         def show(what, detail=''):
             counts[mark] = counts.get(mark, 0) + 1
-            print('  %-5s %-22s %s' % (mark, what, detail))
+            if show_all or mark != 'ok':
+                print('  %-5s %-22s %s' % (mark, what, detail))
         return show
     ok, missing, warn = line('ok'), line('MISS'), line('warn')
     has_game = bool(ctx.bin64) and (Path(ctx.bin64) / 'VRage.Game.dll').is_file()
 
     print('SETestKit ' + version.headline())
-    print('offline (setk check, lint, test, new)')
+    if show_all:
+        print('offline (setk check, lint, test, new)')
     ok('python', '%s, %s' % (sys.version.split()[0], sys.platform))
     check_powershell(ok, warn)
     code, sdks = heavy(['dotnet', '--list-sdks'])
@@ -79,7 +86,8 @@ def main(argv):
         (ok if local.exists() else warn)('kit local.ini', str(local) if local.exists() else 'none: the tests need binarypath there')
     (ok if ctx.config else warn)('mod (setk.ini)', str(ctx.config or 'none here; setk init writes one, setk new makes a mod'))
 
-    print('\nlive (setk live)')
+    if show_all:
+        print('\nlive (setk live)')
     if not (ctx.mods and os.path.isdir(ctx.mods)):
         missing('Mods folder (output)', "'%s': set output in local.ini or SETK_MODS" % ctx.mods)
     elif has_game:
@@ -95,5 +103,6 @@ def main(argv):
     load, gate = load_average(), float(os.environ.get('SETK_MAX_LOAD', '40'))
     ok('load', '%.1f (a full-size game, LIVE_LOW=0, waits above %g)' % (load, gate))
 
-    print('\n' + ('something is missing (MISS above)' if counts['MISS'] else 'ready, with warnings' if counts['warn'] else 'ready'))
+    summary = 'something is missing (MISS above)' if counts['MISS'] else 'ready, with warnings' if counts['warn'] else 'ready'
+    print(('\n' if show_all else '') + summary)
     return 1 if counts['MISS'] else 0

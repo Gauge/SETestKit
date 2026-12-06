@@ -142,10 +142,10 @@ class Report(unittest.TestCase):
 
 
 class Doctor(unittest.TestCase):
-    def run_doctor(self, policy):
+    def run_doctor(self, policy, argv=()):
         buf = io.StringIO()
         with patch.object(doctor, 'powershell_policy', return_value=policy), redirect_stdout(buf):
-            code = doctor.main([])
+            code = doctor.main(list(argv))
         return code, buf.getvalue()
 
     def test_powershell_execution_policy(self):
@@ -164,13 +164,16 @@ class Doctor(unittest.TestCase):
 
         for allowed in ('RemoteSigned', 'Unrestricted', 'Bypass'):
             with self.subTest(policy=allowed):
-                _, out = self.run_doctor(allowed)
-                ps_lines = [line for line in out.splitlines() if 'PowerShell' in line]
-                self.assertEqual(len(ps_lines), 1, out)
+                _, quiet = self.run_doctor(allowed)
+                self.assertNotIn('ok    PowerShell', quiet)
+                self.assertIn('ready', quiet)
+                _, full = self.run_doctor(allowed, ['--all'])
+                ps_lines = [line for line in full.splitlines() if 'PowerShell' in line]
+                self.assertEqual(len(ps_lines), 1, full)
                 self.assertIn('ok    PowerShell', ps_lines[0])
                 self.assertIn(allowed, ps_lines[0])
 
-        _, out = self.run_doctor('')
+        _, out = self.run_doctor('', ['--all'])
         self.assertNotIn('PowerShell', out)
 
 
@@ -1277,6 +1280,235 @@ class EffectTools(unittest.TestCase):
             code, out = setk('how', *q)
             self.assertEqual(code, 0, 'setk how %s failed: %s' % (q, out))
             self.assertIn('DISTORTION', out, 'setk how %s missed DISTORTION' % (q,))
+
+
+class _FakeGame:
+    def __init__(self):
+        self._running = True
+
+    def running(self):
+        return self._running
+
+
+class _FakeLive:
+    def __init__(self, root, *, offline=True):
+        self.ctx = Context(root)
+        self.ctx.need_mod()
+        self.game = _FakeGame()
+        self.mode = 'offline'
+        self.which = 'local'
+        self.workshop_id = ''
+        self.changed = self.ctx.state / 'changed'
+        self._offline = offline
+
+    def need_own_world(self): pass
+    def expect_players(self, text): pass
+    def outdated(self): return False
+    def build_world(self): pass
+    def up(self): self.game._running = True
+    def stop(self): self.game._running = False
+    def reload_session(self): pass
+    def players(self): return []
+    def new_faults(self): return []
+    def wrote(self): return False
+    def bridge_storage(self): return self.ctx.state / 'bridge'
+
+
+class TestRunner(unittest.TestCase):
+    def _make_mod(self, root, scen_dict):
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'setk.ini').write_text('[mod]\nname = RunnerTest\n', encoding='utf-8')
+        sdir = root / 'tests' / 'live' / 'scenarios'
+        sdir.mkdir(parents=True, exist_ok=True)
+        for name, text in scen_dict.items():
+            (sdir / (name + '.txt')).write_text(text, encoding='utf-8')
+        return root
+
+    def _run_scenarios(self, root, argv, outcomes, *, offline=True):
+        """Run scenarios.main with a mocked Control.send driven by outcomes[scenario_stem] queue."""
+        from setkit import control as ctrl_mod, sim as sim_mod
+        live = _FakeLive(root, offline=offline)
+        calls = {}
+
+        def fake_play(lv, file):
+            seq = outcomes[file.stem]
+            idx = calls.get(file.stem, 0)
+            calls[file.stem] = idx + 1
+            spec = seq[min(idx, len(seq) - 1)]
+            if spec == 'pass':
+                return 1, []
+            return 0, ['FAIL %s line 2: %s' % (file.stem, spec)]
+
+        buf = io.StringIO()
+        orig_isinstance = isinstance
+        with patch.object(scenarios, 'play', side_effect=fake_play), \
+             patch.object(ctrl_mod.Control, 'send', return_value=[('ok', 1, '')]), \
+             patch.object(sim_mod, 'needs_game', return_value=''), \
+             patch.object(sim_mod, 'needs_engine', return_value=False), \
+             redirect_stdout(buf):
+            if offline:
+                live.__class__ = type('_FakeSim', (_FakeLive, sim_mod.Sim), {})
+            code = scenarios.main(live, argv)
+        return code, buf.getvalue(), calls
+
+    def test_known_defects_and_failure_names(self):
+        with tempfile.TemporaryDirectory() as td:
+            mod = self._make_mod(Path(td) / 'mod', {
+                'buggy': '# known defect: thrust cap off by one\nexpect a b=1\n',
+                'fixed': '# known defect: old bug\nexpect a b=1\n',
+                'broken': 'expect a b=1\n',
+                'good': 'expect a b=1\n',
+            })
+            # Known defect fails as written -> passes quietly, no rerun
+            code, out, calls = self._run_scenarios(mod, ['buggy'], {'buggy': ['b is 2']})
+            self.assertEqual(code, 0, out)
+            self.assertIn('known defect buggy: thrust cap off by one', out)
+            self.assertEqual(calls['buggy'], 1)
+
+            # Known defect unexpectedly passes -> fails and tells you to remove the line
+            code, out, calls = self._run_scenarios(mod, ['fixed'], {'fixed': ['pass']})
+            self.assertEqual(code, 1, out)
+            self.assertIn('fixed passes now: the defect is fixed, remove the known defect line', out)
+            self.assertEqual(calls['fixed'], 1)
+
+            # Real failure: fails once (no automatic rerun) with scenario name + line
+            code, out, calls = self._run_scenarios(mod, ['broken', 'good'], {'broken': ['b is 2'], 'good': ['pass']})
+            self.assertEqual(code, 1, out)
+            self.assertEqual(calls['broken'], 1)
+            self.assertIn('FAIL broken line 2: b is 2', out)
+            self.assertNotIn('FLAKY', out)
+
+            # Live mode (offline=False) supports known defect identically
+            code, out, calls = self._run_scenarios(mod, ['buggy'], {'buggy': ['b is 2']}, offline=False)
+            self.assertEqual(code, 0, out)
+            self.assertIn('known defect buggy: thrust cap off by one', out)
+
+    def test_repeat_and_flaky(self):
+        with tempfile.TemporaryDirectory() as td:
+            mod = self._make_mod(Path(td) / 'mod', {
+                'flaky_one': 'expect a b=1\n',
+                'solid': 'expect a b=1\n',
+                'always_bad': 'expect a b=1\n',
+            })
+            # --repeat 3: solid passes 3/3, flaky passes 2/3 (labelled FLAKY), always_bad passes 0/3 (labelled FAIL)
+            code, out, calls = self._run_scenarios(mod, ['--repeat', '3', 'solid'], {'solid': ['pass', 'pass', 'pass']})
+            self.assertEqual(code, 0, out)
+            self.assertEqual(calls['solid'], 3)
+            self.assertIn('3/3 passed', out)
+
+            code, out, calls = self._run_scenarios(mod, ['--repeat=3', 'flaky_one'], {'flaky_one': ['pass', 'b is 0', 'pass']})
+            self.assertEqual(code, 1, out)
+            self.assertEqual(calls['flaky_one'], 3)
+            self.assertIn('FLAKY flaky_one: 2/3 passed', out)
+            self.assertIn('FAIL flaky_one line 2: b is 0', out)
+
+            code, out, calls = self._run_scenarios(mod, ['--repeat', '2', 'always_bad'], {'always_bad': ['b is 0', 'b is 0']})
+            self.assertEqual(code, 1, out)
+            self.assertEqual(calls['always_bad'], 2)
+            self.assertIn('FAIL always_bad: 0/2 passed', out)
+            self.assertNotIn('FLAKY', out)
+
+            # --repeat validation
+            from setkit.common import Fail
+            with self.assertRaises(Fail):
+                scenarios.parse_args(['--repeat', '0'])
+            with self.assertRaises(Fail):
+                scenarios.parse_args(['--repeat', 'abc'])
+
+    def test_changed(self):
+        with tempfile.TemporaryDirectory() as td:
+            mod = self._make_mod(Path(td) / 'mod', {
+                'alpha': 'expect a b=1\n',
+                'beta': 'expect a b=1\n',
+            })
+            git = lambda *a: subprocess.run(['git', *a], cwd=str(mod), check=True, capture_output=True, text=True)
+            git('init', '-b', 'main')
+            git('config', 'user.email', 'test@example.com')
+            git('config', 'user.name', 'Test')
+            git('add', '.')
+            git('commit', '-m', 'init')
+
+            # Feature branch with one modified and one added scenario
+            git('checkout', '-b', 'feat')
+            (mod / 'tests/live/scenarios/alpha.txt').write_text('expect a b=2\n', encoding='utf-8')
+            (mod / 'tests/live/scenarios/gamma.txt').write_text('expect a b=3\n', encoding='utf-8')
+
+            # --changed runs only alpha and gamma, skips beta and says it is not a full run
+            code, out, calls = self._run_scenarios(mod, ['--changed'], {'alpha': ['pass'], 'beta': ['pass'], 'gamma': ['pass']})
+            self.assertEqual(code, 0, out)
+            self.assertEqual(set(calls), {'alpha', 'gamma'})
+            self.assertIn('1 unchanged scenarios skipped', out)
+            self.assertIn('not a full run', out)
+
+            # Commit on feat, then back on main with no changed scenarios -> 0 changed scenarios, says not a full run
+            git('add', '.')
+            git('commit', '-m', 'feat')
+            git('checkout', 'main')
+            code, out, calls = self._run_scenarios(mod, ['--changed'], {'alpha': ['pass'], 'beta': ['pass']})
+            self.assertEqual(code, 0, out)
+            self.assertEqual(calls, {})
+            self.assertIn('0 changed scenarios (2 skipped; --changed is not a full run)', out)
+
+    def test_help_every_command_and_subcommand(self):
+        from setkit import main as main_mod, sim as sim_mod
+        targets = [[cmd] for cmd in sorted(main_mod.COMMANDS)]
+        targets += [['sim', sub] for sub in (*sim_mod.COMMANDS, 'do')]
+        targets += [['live', sub] for sub in ('up', 'down', 'reload', 'world', 'deploy', 'errors', 'log', 'shot', 'say', 'key', 'click', 'status', 'watch', 'test', 'do')]
+        targets += [['effect', sub] for sub in ('find', 'show', 'copy', 'sprites', 'distort', 'film')]
+        targets += [['workshop', 'comments']]
+        for parts in targets:
+            for flag in ('--help', '-h'):
+                with self.subTest(cmd=' '.join(parts + [flag])):
+                    buf = io.StringIO()
+                    try:
+                        with redirect_stdout(buf):
+                            code = main_mod.main(parts + [flag])
+                    except SystemExit as e:
+                        code = e.code if isinstance(e.code, int) else 0
+                    out = buf.getvalue()
+                    self.assertEqual(code, 0, '%s %s exited %d: %s' % (' '.join(parts), flag, code, out))
+                    self.assertTrue(out.strip(), '%s %s printed nothing' % (' '.join(parts), flag))
+                    self.assertNotIn('unknown option', out.lower(), out)
+        # Also verify the CLI entry point end-to-end on the previously broken subcommand
+        code, out = setk('effect', 'film', '--help')
+        self.assertEqual(code, 0, out)
+        self.assertIn('film', out)
+
+    def test_client_move_sync_control(self):
+        from setkit import control as ctrl_mod
+        # parts() splits right after 'move client ...'
+        chunked = list(ctrl_mod.parts(['build a LargeBlockBatteryBlock', 'move client a+0,3,3', 'expect a exists=true']))
+        self.assertEqual(len(chunked), 2)
+        self.assertEqual(chunked[0][2], ['build a LargeBlockBatteryBlock', 'move client a+0,3,3'])
+        self.assertEqual(chunked[1][2], ['expect a exists=true'])
+
+        # Control.run fails cleanly when server and client never agree on position
+        with tempfile.TemporaryDirectory() as td:
+            live = _FakeLive(self._make_mod(Path(td) / 'mod', {}))
+            live.player = lambda n: live
+            ctrl = ctrl_mod.Control(live)
+            def fake_send(lines, first=1, player=0):
+                cmd = lines[0]
+                if cmd.startswith('move client'):
+                    return [('ok', first, '')]
+                if cmd == 'get client pos':
+                    return [('say', first, 'pos=10,20,30')]
+                if cmd.startswith('until player distance:'):
+                    return [('err', first, 'timed out')]
+                if cmd == 'get player pos':
+                    return [('say', first, 'pos=0,0,0')]
+                return [('ok', first, '')]
+            with patch.object(ctrl, 'send', side_effect=fake_send):
+                res = ctrl.run(['move client 10,20,30', 'client expect player exists=true'])
+            self.assertEqual(res[-1][0], 'err')
+            self.assertEqual(res[-1][1], 1)
+            self.assertIn('server and client never agreed on position after move', res[-1][2])
+            self.assertIn('10,20,30', res[-1][2])
+            self.assertIn('0,0,0', res[-1][2])
+
+        # report() with scenario formats both fail and err as FAIL <scenario> line N: ...
+        lines = ctrl_mod.report([('fail', 3, 'charge is 0'), ('err', 7, 'timed out')], True, scenario='power')
+        self.assertEqual(lines, ['FAIL power line 3: charge is 0', 'FAIL power line 7: timed out'])
 
 
 if __name__ == '__main__':

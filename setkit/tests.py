@@ -1,11 +1,16 @@
-"""setk test [name ...]     all that can be checked without the game, in this order:
+"""setk test [options] [name ...]     all that can be checked without the game, in this order:
 
   lint, check      the mod's definitions and scripts; skipped while nothing changed since they passed
   unit tests       [tests] command in setk.ini
   scenarios        tests/live/scenarios, in the game's own engine (setk sim); with names, only these are run
 
-Arguments that start with - go to the unit tests, and only those run. Prints one line for each part that passes,
-else what failed. Exit 1 when anything did.
+Options:
+  --changed        run only scenario files added or changed since git merge-base with the default branch
+                   (a fast loop while iterating, not a full run)
+  --repeat N       run each selected scenario N times and print pass counts (labelled FLAKY when runs disagree)
+
+Other arguments that start with - go to the unit tests, and only those run. Prints one line for each part that
+passes, else what failed. Exit 1 when anything did.
 """
 import contextlib
 import io
@@ -76,12 +81,26 @@ def unit(ctx, arguments):
     return 1 if code or nothing else 0
 
 
+def _runner_argv(argv):
+    """True when argv uses only scenario names and setk test's own options (--changed, --repeat)."""
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == '--changed' or a.startswith('--repeat='):
+            pass
+        elif a == '--repeat':
+            i += 1
+        elif a.startswith('-'):
+            return False
+        i += 1
+    return True
+
+
 def main(argv):
     ctx = Context().need_mod()
-    options = [a for a in argv if a.startswith('-')]
-    if options and not ctx.cfg('tests', 'command'):
-        raise Fail('setk.ini has no [tests] command')
-    if options:
+    if argv and not _runner_argv(argv):
+        if not ctx.cfg('tests', 'command'):
+            raise Fail('setk.ini has no [tests] command')
         note = version.newer_game(ctx.bin64)
         if note:
             print(note, flush=True)
