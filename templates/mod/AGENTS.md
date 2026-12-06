@@ -1,8 +1,20 @@
 # {{name}}
 
-A Space Engineers mod, tested with [SETestKit](https://github.com/Gauge/SETestKit): run `setk guide`.
+A Space Engineers MDK2 mod. `Source/` holds the mod scripts (C# 6); `Content/` holds everything else that ships.
 
-- `setk test` runs every test. `python tools/validate.py` builds it and runs the unit tests only. `dotnet build {{folder}}.csproj` packs it into the game's Mods folder.
-- `Source/` is the code (C# 6), `Content/` everything else that ships.
-- Never rename the project `{{folder}}`: the game names every world's storage folder after it.
-- `mdk.local.ini` is this machine's game path and is not committed.
+## Test
+
+- `setk test` runs lint, script whitelist (`setk check`), unit tests, and engine scenarios.
+- `setk test <name>` runs one scenario from `tests/live/scenarios/`.
+- `python tools/validate.py` builds the mod and runs the unit tests only.
+- `dotnet build {{folder}}.csproj` packs the mod into the game's `Mods/` folder.
+
+## Rules
+
+- Never rename `{{folder}}` after publishing: every world stores this mod's data under that folder name.
+- Keep `Source/` valid C# 6 and within the game's mod script whitelist (`setk check`).
+- Do not commit `mdk.local.ini` or `tests/setk.local.props` (machine-local paths).
+
+## Reference
+
+Tested with [SETestKit](https://github.com/Gauge/SETestKit): run `setk guide` for the workflow, `setk how <topic>` for game features and kit options, and `setk search` / `setk decompile` for game code.
