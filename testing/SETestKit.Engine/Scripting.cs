@@ -141,8 +141,12 @@ namespace SETestKit.Testing
                 if (reads.Count == 0)
                     continue;
                 SemanticModel model = compilation.GetSemanticModel(tree);
+                string clock = "global::" + typeof(Clock).FullName;
+                // In $"{DateTime.Now:HH}" the first colon would end the expression: there it goes in parentheses.
                 var changes = reads.Where(m => model.GetSymbolInfo(m).Symbol?.ContainingType.ToString() == "System.DateTime")
-                    .Select(m => new TextChange(m.Expression.Span, "global::" + typeof(Clock).FullName));
+                    .Select(m => m.Ancestors().OfType<InterpolationSyntax>().Any()
+                        ? new TextChange(m.Span, "(" + clock + "." + m.Name.Identifier.Text + ")")
+                        : new TextChange(m.Expression.Span, clock));
                 compilation = compilation.ReplaceSyntaxTree(tree, tree.WithChangedText(tree.GetText().WithChanges(changes)));
             }
             return compilation;

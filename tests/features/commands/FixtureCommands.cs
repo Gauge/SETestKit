@@ -110,6 +110,7 @@ namespace SETestKit
 			});
 			Adds<IMySession>("stopwatch", "seconds since it was set, by DateTime.UtcNow", world => (DateTime.UtcNow - started).TotalSeconds, (world, text) => started = DateTime.UtcNow);
 			Adds<IMySession>("worked", "how often the work was done", world => worked);
+			Adds<IMySession>("hour", "the hour, formatted as mods write their log lines", world => $"{DateTime.Now:HH}h, {DateTime.UtcNow.Hour:00}h UTC");
 			On("work", "work", "0.2 s of background work", words =>
 			{
 				DateTime from = DateTime.UtcNow;

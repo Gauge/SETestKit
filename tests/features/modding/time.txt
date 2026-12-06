@@ -2,5 +2,7 @@
 set world stopwatch=0
 wait 5
 expect world stopwatch>=4.9
+# DateTime.Now inside $"{...:HH}", as many mods log
+expect world hour~"h UTC"
 work
 until world worked=1 within=1
