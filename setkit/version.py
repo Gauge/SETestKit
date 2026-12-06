@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .common import Context, Fail, kit_out, read_text, write_text
 
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 GAME_VERSION = '1.211.019'
 
 
