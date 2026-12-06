@@ -53,7 +53,6 @@ namespace SETestKitBridge
 			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
 			{
 				StopPilot();
-				StopPlayedEffects();
 				ClearCost();
 				StopWatching();
 				watched.Clear();
@@ -67,7 +66,7 @@ namespace SETestKitBridge
 				marks.Clear();
 				RestoreGround();
 				RestoreSettings();
-				RestorePlayer();
+				RestorePlayer(StopNewEffects());
 			});
 
 			Adds("owner", "who owns a grid or block: player, client, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
@@ -454,10 +453,37 @@ namespace SETestKitBridge
 
 		void StopPlayedEffects()
 		{
-			foreach (MyParticleEffect fx in playedEffects)
-				if (fx != null && !fx.IsStopped)
+			if (playedEffects.Count == 0)
+				return;
+			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
+				if (playedEffects.Contains(fx.Id) && !fx.IsStopped)
 					fx.Stop(true);
 			playedEffects.Clear();
+		}
+
+		HashSet<uint> StopNewEffects()
+		{
+			var stopping = new HashSet<uint>();
+			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
+			{
+				if (originalEffects.Contains(fx.Id) || !fx.Autodelete)
+					continue;
+				if (!fx.IsStopped)
+					fx.Stop(true);
+				stopping.Add(fx.Id);
+			}
+			playedEffects.Clear();
+			return stopping;
+		}
+
+		static bool AnyEffectActive(HashSet<uint> ids)
+		{
+			if (ids == null || ids.Count == 0)
+				return false;
+			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
+				if (ids.Contains(fx.Id))
+					return true;
+			return false;
 		}
 
 		/// <summary>Points the spectator camera at something, for a screenshot.</summary>

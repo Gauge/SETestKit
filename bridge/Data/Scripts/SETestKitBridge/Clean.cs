@@ -3,6 +3,7 @@ using Sandbox.Game;
 using Sandbox.Game.Components;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
+using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
 using VRage;
@@ -23,6 +24,7 @@ namespace SETestKitBridge
 
 		// What the world held when it became playable. A mod, a split or a drop can add things no command made.
 		readonly HashSet<long> original = new HashSet<long>();
+		readonly HashSet<uint> originalEffects = new HashSet<uint>();
 
 		static bool Passing(IMyEntity entity)
 		{
@@ -46,6 +48,8 @@ namespace SETestKitBridge
 			MyAPIGateway.Entities.GetEntities(all, Passing);
 			foreach (IMyEntity entity in all)
 				original.Add(entity.EntityId);
+			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
+				originalEffects.Add(fx.Id);
 		}
 
 		void RemoveNew()
@@ -144,34 +148,40 @@ namespace SETestKitBridge
 			settingsWere.Clear();
 		}
 
-		/// <summary>Alive and well, where the player was when the world loaded, seen through their own eyes.</summary>
-		void RestorePlayer()
+		/// <summary>Alive and well, where the player was when the world loaded, seen through their own eyes; also waits for stopped particle effects to finish tearing down.</summary>
+		void RestorePlayer(HashSet<uint> stopping)
 		{
 			IMyPlayer player = MyAPIGateway.Session.Player;
-			if (player == null)
+			bool playerRestored = player == null;
+			if (!playerRestored)
+				ReleaseActiveControl();
+			if (playerRestored && (stopping == null || stopping.Count == 0))
 				return;
-			ReleaseActiveControl();
 			WaitFor(() => // a dead one comes back by themselves: see Paused
 			{
-				IMyCharacter character = player.Character;
-				if (character == null || character.IsDead)
-					return false;
-				character.SetWorldMatrix(startedAt);
-				if (character.Physics != null)
-					character.Physics.ClearSpeed();
-				MyVisualScriptLogicProvider.SetPlayersHealth(player.IdentityId, 100);
-				MyVisualScriptLogicProvider.SetPlayersEnergyLevel(player.IdentityId, 1);
-				MyVisualScriptLogicProvider.SetPlayersOxygenLevel(player.IdentityId, 1);
-				MyVisualScriptLogicProvider.SetPlayersHydrogenLevel(player.IdentityId, 1);
-				// Nobody can eat while the last meal still works. (Health keeps its own effect: the game's auto-healing.)
-				var stats = character.Components.Get<MyCharacterStatComponent>();
-				if (stats != null)
-					foreach (MyEntityStat stat in stats.Stats)
-						if (stat != stats.Health)
-							stat.ClearEffects();
-				View("player", "", 0);
-				return true;
-			}, 10, "bringing the player back");
+				if (!playerRestored)
+				{
+					IMyCharacter character = player.Character;
+					if (character == null || character.IsDead)
+						return false;
+					character.SetWorldMatrix(startedAt);
+					if (character.Physics != null)
+						character.Physics.ClearSpeed();
+					MyVisualScriptLogicProvider.SetPlayersHealth(player.IdentityId, 100);
+					MyVisualScriptLogicProvider.SetPlayersEnergyLevel(player.IdentityId, 1);
+					MyVisualScriptLogicProvider.SetPlayersOxygenLevel(player.IdentityId, 1);
+					MyVisualScriptLogicProvider.SetPlayersHydrogenLevel(player.IdentityId, 1);
+					// Nobody can eat while the last meal still works. (Health keeps its own effect: the game's auto-healing.)
+					var stats = character.Components.Get<MyCharacterStatComponent>();
+					if (stats != null)
+						foreach (MyEntityStat stat in stats.Stats)
+							if (stat != stats.Health)
+								stat.ClearEffects();
+					View("player", "", 0);
+					playerRestored = true;
+				}
+				return !AnyEffectActive(stopping);
+			}, 10, playerRestored ? "stopping particle effects" : "bringing the player back");
 		}
 	}
 }
