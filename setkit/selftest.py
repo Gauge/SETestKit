@@ -825,6 +825,7 @@ def main(argv):
                         ('Workshop', 'Workshop comments and discussions read public pages and report failures'),
                         ('Publish', 'publish previews and verifies updates with stand-in Steam answers'),
                         ('Workspaces', 'workspace layouts, local props, and init edge cases work'),
+                        ('How Decompile', 'setk how ranking, capping, deduplication and decompile members work'),
                         ('EffectFilm', 'effect film analysis, APNG, contact sheets, and cfg restore work'),
                         ('EffectTools', 'effect find, show, copy, and BC7 sprites sheets work'),
                         ('EffectVisualReview', 'effect round folders, overview sheets, plain briefs, and review pages work')):

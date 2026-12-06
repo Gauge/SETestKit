@@ -150,6 +150,7 @@ namespace SETestKitBridge
 			IMyPlayer player = MyAPIGateway.Session.Player;
 			if (player == null)
 				return;
+			ReleaseActiveControl();
 			WaitFor(() => // a dead one comes back by themselves: see Paused
 			{
 				IMyCharacter character = player.Character;

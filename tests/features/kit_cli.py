@@ -590,34 +590,34 @@ class Search(unittest.TestCase):
         code, out = setk('search', 'MY CUBE', 'grid', '--limit', '1')
         self.assertEqual(code, 0, out)
         self.assertEqual(len(out.splitlines()), 2, out)
-        self.assertIn('type Sandbox.Game.Entities.MyCubeGrid\n', out)
+        self.assertIn('type Sandbox.Game.Entities.MyCubeGrid [allowed]\n', out)
         self.assertRegex(out, r'\d+ matches \(showing 1, .*--all\)')
         code, out = setk('search', 'MyCubeGrid::AddBlock', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('method Sandbox.Game.Entities.MyCubeGrid::AddBlock\n', out)
+        self.assertIn('method Sandbox.Game.Entities.MyCubeGrid::AddBlock [allowed]\n', out)
         self.assertEqual(out.splitlines()[-1], f'{len(out.splitlines()) - 1} matches')
 
     def test_exact_member_comes_before_types(self):
         code, out = setk('search', 'GridSize', '--limit', '1')
         self.assertEqual(code, 0, out)
-        self.assertRegex(out.splitlines()[0], r'::GridSize$')
+        self.assertRegex(out.splitlines()[0], r'::GridSize \[(?:allowed|forbidden)\]$')
 
     def test_member_uses(self):
         code, out = setk('search', 'uses', 'MyCubeGrid.AddBlock', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('method Sandbox.Game.Entities.MyCubeGrid::BuildBlock\n', out)
+        self.assertIn('method Sandbox.Game.Entities.MyCubeGrid::BuildBlock [allowed]\n', out)
         code, out = setk('search', 'uses', 'MyCubeGrid::GridSize', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('method Sandbox.Engine.Utils.MyThirdPersonSpectator::Update\n', out)
+        self.assertIn('method Sandbox.Engine.Utils.MyThirdPersonSpectator::Update [forbidden]\n', out)
 
     def test_inherited_member_uses(self):
         code, out = setk('search', 'uses', 'MyDoor.UpdateAfterSimulation', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('method Sandbox.Game.Entities.MyParallelEntityUpdateOrchestrator::UpdateAfterSimulation\n', out)
+        self.assertIn('method Sandbox.Game.Entities.MyParallelEntityUpdateOrchestrator::UpdateAfterSimulation [allowed]\n', out)
         self.assertIn('VRage.Game.Entity.MyEntity', out.splitlines()[-1])
         code, out = setk('search', 'uses', 'Sandbox.ModAPI.IMyDoor.OpenDoor')
         self.assertEqual(code, 0, out)
-        self.assertIn('method Sandbox.Game.Entities.MyDoor::Sandbox.ModAPI.Ingame.IMyDoor.OpenDoor\n', out)
+        self.assertIn('method Sandbox.Game.Entities.MyDoor::Sandbox.ModAPI.Ingame.IMyDoor.OpenDoor [allowed]\n', out)
         self.assertIn('declared in Sandbox.ModAPI.Ingame.IMyDoor', out.splitlines()[-1])
 
     def test_multiple_targets(self):
@@ -638,23 +638,23 @@ class Search(unittest.TestCase):
     def test_type_uses(self):
         code, out = setk('search', 'uses', 'Sandbox.Game.Entities.MyCubeGrid', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('field Sandbox.Definitions.MySpawnGroupDefinition::OnSpawnGroupGridsCreated\n', out)
+        self.assertIn('field Sandbox.Definitions.MySpawnGroupDefinition::OnSpawnGroupGridsCreated [allowed]\n', out)
 
     def test_descendants(self):
         code, out = setk('search', 'derives', 'Sandbox.ModAPI.IMyDoor', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('type Sandbox.Game.Entities.MyAirtightDoorGeneric\n', out)
-        self.assertIn('type Sandbox.Game.Entities.MyAirtightHangarDoor\n', out)
-        self.assertNotIn('type Sandbox.ModAPI.IMyDoor\n', out)
+        self.assertIn('type Sandbox.Game.Entities.MyAirtightDoorGeneric [allowed]\n', out)
+        self.assertIn('type Sandbox.Game.Entities.MyAirtightHangarDoor [allowed]\n', out)
+        self.assertNotIn('type Sandbox.ModAPI.IMyDoor ', out)
         code, out = setk('search', 'derives', 'MyAirtightDoorGeneric', '--all')
         self.assertEqual(code, 0, out)
-        self.assertIn('type Sandbox.Game.Entities.MyAirtightHangarDoor\n', out)
+        self.assertIn('type Sandbox.Game.Entities.MyAirtightHangarDoor [allowed]\n', out)
 
     def test_descendant_aliases(self):
         code, out = setk('search', 'derives', 'IMyDoor', '--all')
         self.assertEqual(code, 0, out)
         self.assertIn('for Sandbox.ModAPI.IMyDoor, Sandbox.ModAPI.Ingame.IMyDoor', out.splitlines()[-1])
-        self.assertIn('type Sandbox.Game.Entities.MyDoor\n', out)
+        self.assertIn('type Sandbox.Game.Entities.MyDoor [allowed]\n', out)
         for alias in ('implements', 'inherits'):
             self.assertEqual(setk('search', alias, 'IMyDoor', '--all'), (code, out))
 
@@ -662,7 +662,7 @@ class Search(unittest.TestCase):
         code, out = setk('search', 'safe', 'zone')
         self.assertEqual(code, 0, out)
         answers = out.splitlines()[:-1]
-        self.assertIn('type Sandbox.Game.Entities.MySafeZone', answers)
+        self.assertIn('type Sandbox.Game.Entities.MySafeZone [allowed]', answers)
         self.assertTrue(all(line.startswith('type ') for line in answers), out)
 
     def test_accessors_hidden(self):
@@ -670,9 +670,9 @@ class Search(unittest.TestCase):
                                      ('OnBlockAdded', 'event', ('add_', 'remove_'))):
             code, out = setk('search', 'Sandbox.Game.Entities.MyCubeGrid', name, '--all')
             self.assertEqual(code, 0, out)
-            self.assertIn(f'{kind} Sandbox.Game.Entities.MyCubeGrid::{name}\n', out)
+            self.assertIn(f'{kind} Sandbox.Game.Entities.MyCubeGrid::{name} [allowed]\n', out)
             for prefix in prefixes:
-                self.assertNotIn(f'::{prefix}{name}\n', out)
+                self.assertNotIn(f'::{prefix}{name} ', out)
         code, out = setk('search', 'MyCubeGrid::get_GridSiz')
         self.assertEqual(code, 1, out)
         self.assertIn('Try Sandbox.Game.Entities.MyCubeGrid::GridSize', out)
@@ -680,6 +680,23 @@ class Search(unittest.TestCase):
         code, out = setk('search', 'uses', 'MyCubeGrid::get_GridSiz')
         self.assertEqual(code, 2, out)
         self.assertNotIn('::get_GridSize', out.split('. Try ')[-1])
+
+    def test_whitelist_status(self):
+        code, out = setk('search', 'Sandbox.Game.World.MySession', '--limit', '1')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], 'type Sandbox.Game.World.MySession [forbidden]')
+        code, out = setk('search', 'VRageRender.MyRenderProxy', '--limit', '1')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], 'type VRageRender.MyRenderProxy [forbidden]')
+        code, out = setk('search', 'Sandbox.Game.Gui.MyHud', '--limit', '1')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], 'type Sandbox.Game.Gui.MyHud [allowed]')
+        code, out = setk('search', 'Sandbox.Game.Gui.MyHud::BlockInfo')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], 'field Sandbox.Game.Gui.MyHud::BlockInfo [allowed]')
+        code, out = setk('search', 'Sandbox.Game.Gui.MyHud::Notifications')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], 'field Sandbox.Game.Gui.MyHud::Notifications [forbidden]')
 
     def test_suggestions(self):
         code, out = setk('search', 'MyCubeGird')
@@ -717,6 +734,9 @@ class Workspaces(unittest.TestCase):
         self.assertTrue((mod / 'setk.ini').is_file())
         for rel in ('setk.ini', 'AGENTS.md', 'tests/Directory.Build.props'):
             self.assertNotIn(KIT.as_posix(), (mod / rel).read_text(encoding='utf-8'))
+        agents = (mod / 'AGENTS.md').read_text(encoding='utf-8')
+        self.assertLess(len(agents.split()), 250)
+        self.assertTrue(agents.index('## Test') < agents.index('## Rules') < agents.index('## Reference'))
         local_props = mod / 'tests/setk.local.props'
         self.assertTrue(local_props.is_file())
         self.assertIn('setk.local.props', (mod / '.gitignore').read_text(encoding='utf-8'))
@@ -1417,6 +1437,170 @@ class EffectVisualReview(unittest.TestCase):
             code, how_out = setk('how', 'blind', 'review')
             self.assertEqual(code, 0, how_out)
             self.assertIn('second agent', how_out.lower())
+
+
+class How(unittest.TestCase):
+    QUERIES = [
+        ('review visuals', 'LOOKS'),
+        ('cleanup', 'LIVE OPTIONS'),
+        ('interrupted', 'LIVE OPTIONS'),
+        ('restore', 'LIVE OPTIONS'),
+        ('flaky', 'EVERY TEST, GENERAL, TIMING'),
+        ('worktree', 'SETK.INI'),
+        ('film a jump', 'EFFECT'),
+        ('multiplayer', 'JOINED PLAYERS'),
+        ('joined players', 'JOINED PLAYERS'),
+        ('save and load', 'SAVING, RELOAD, PERSISTENCE'),
+        ('particles', 'EFFECT'),
+        ('sound', 'SOUND'),
+        ('terminal action', 'TERMINAL CONTROLS'),
+        ('programmable block', 'PROGRAMMABLE BLOCK'),
+        ('whitelist', 'WHITELIST'),
+        ('decompile', 'SETK DECOMPILE'),
+        ('settings', 'SETK.INI'),
+        ('publish', 'SETK PUBLISH'),
+        ('game update', 'GAME UPDATES'),
+        ('physics forces', 'GRID PHYSICS'),
+        ('screenshot', 'LOOKS'),
+        ('visual review', 'LOOKS'),
+        ('performance', 'COST'),
+        ('profile', 'COST'),
+        ('custom command', "COMMANDS OF A MOD'S OWN"),
+        ('unit test', 'UNIT TESTS'),
+        ('fake game', 'FAKEGAME'),
+        ('distortion', 'DISTORTION'),
+        ('dedicated server', 'JOINED PLAYERS'),
+        ('mod storage', 'MOD STORAGE COMPONENT'),
+        ('block damage', 'BLOCK DAMAGE'),
+    ]
+
+    def run_how(self, *args):
+        from setkit import how
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = how.main(list(args))
+        return code, buf.getvalue()
+
+    def test_ranking_regression(self):
+        for query, expected_prefix in self.QUERIES:
+            with self.subTest(query=query):
+                code, out = self.run_how(*query.split())
+                self.assertEqual(code, 0, f'setk how {query} failed: {out}')
+                first = out.splitlines()[0]
+                self.assertTrue(first.startswith(expected_prefix),
+                                f'setk how {query!r}: expected {expected_prefix!r}, got {first!r}')
+
+    def test_long_sections_capped_and_all_prints_rest(self):
+        code, short_out = self.run_how('distortion')
+        self.assertEqual(code, 0, short_out)
+        short_lines = short_out.splitlines()
+        self.assertLessEqual(len(short_lines), 18, short_out)
+        self.assertIn('setk how distortion --all', short_lines[-1])
+
+        code, full_out = self.run_how('distortion', '--all')
+        self.assertEqual(code, 0, full_out)
+        self.assertGreater(len(full_out.splitlines()), 40)
+        self.assertNotIn('--all', full_out.splitlines()[-1])
+
+    def test_duplicate_feature_rows_suppressed(self):
+        code, out = self.run_how('distortion')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count('DISTORTION, REFRACTION'), 1, out)
+
+        code, out = self.run_how('multiplayer')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('MULTIPLAYER, JOINED PLAYER', out)
+
+
+class Decompile(unittest.TestCase):
+    SAMPLE = '''using System;
+
+namespace Demo.Game;
+
+[MyAttr(new Type[]
+{
+	typeof(string)
+})]
+public class SampleBlock : BaseBlock
+{
+	private int m_count = 0;
+
+	public bool Active { get; set; }
+
+	[MyMethodAttr(new int[] { 1, 2 })]
+	public void Add(int a)
+	{
+		if (a > 0)
+		{
+			string s = "} not a brace";
+			m_count += a;
+		}
+	}
+
+	public void Add(int a, int b)
+	{
+		m_count += a + b;
+	}
+
+	void IBase.Open()
+	{
+		Active = true;
+	}
+
+	public SampleBlock()
+	{
+	}
+}
+'''
+
+    def test_parse_members_and_cli(self):
+        from setkit import decompile
+        members = decompile.parse_members(self.SAMPLE, 'Demo.Game.SampleBlock')
+        by_name = [m['names'][0] for m in members]
+        self.assertIn('m_count', by_name)
+        self.assertIn('Active', by_name)
+        self.assertEqual(sum(1 for m in members if 'Add' in m['names']), 2)
+        self.assertTrue(any('Open' in m['names'] for m in members))
+        self.assertTrue(any('.ctor' in m['names'] for m in members))
+
+        with tempfile.TemporaryDirectory() as td:
+            cached = Path(td) / 'Demo.Game.SampleBlock.cs'
+            cached.write_text(self.SAMPLE, encoding='utf-8')
+            with patch.object(decompile, 'decompile_type', return_value=cached):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    code = decompile.main(['Demo.Game.SampleBlock::'])
+                self.assertEqual(code, 0)
+                listing = buf.getvalue()
+                self.assertIn(str(cached), listing)
+                self.assertIn('public void Add(int a)', listing)
+                self.assertIn('public void Add(int a, int b)', listing)
+                self.assertIn('6 members in Demo.Game.SampleBlock', listing)
+
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    code = decompile.main(['Demo.Game.SampleBlock::Add'])
+                self.assertEqual(code, 0)
+                out = buf.getvalue()
+                self.assertEqual(out.count('// ' + str(cached) + ':'), 2, out)
+                self.assertIn('public void Add(int a)', out)
+                self.assertIn('public void Add(int a, int b)', out)
+                self.assertNotIn('Active', out)
+
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    code = decompile.main(['Demo.Game.SampleBlock::Open'])
+                self.assertEqual(code, 0)
+                self.assertIn('void IBase.Open()', buf.getvalue())
+
+                with self.assertRaisesRegex(decompile.Fail, "no member 'Missing'"):
+                    decompile.main(['Demo.Game.SampleBlock::Missing'])
+
+    def test_parse_enum(self):
+        from setkit import decompile
+        src = 'namespace Demo;\npublic enum Mode\n{\n\tOff = 0,\n\tOn = 1\n}\n'
+        members = decompile.parse_members(src, 'Demo.Mode')
+        self.assertEqual([m['names'][0] for m in members], ['Off', 'On'])
 
 
 if __name__ == '__main__':
