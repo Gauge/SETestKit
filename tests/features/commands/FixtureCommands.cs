@@ -110,6 +110,12 @@ namespace SETestKit
 			});
 			Adds<IMySession>("stopwatch", "seconds since it was set, by DateTime.UtcNow", world => (DateTime.UtcNow - started).TotalSeconds, (world, text) => started = DateTime.UtcNow);
 			Adds<IMySession>("worked", "how often the work was done", world => worked);
+			Adds<IMyTerminalBlock>("sight", "what a ray from the block's center 50 m up hits, as a turret checks its line of sight", block =>
+			{
+				Vector3D from = block.WorldMatrix.Translation;
+				IHitInfo hit;
+				return MyAPIGateway.Physics.CastRay(from, from + block.WorldMatrix.Up * 50, out hit) ? hit.HitEntity.DisplayName : "clear";
+			});
 			Adds<IMySession>("hour", "the hour, formatted as mods write their log lines", world => $"{DateTime.Now:HH}h, {DateTime.UtcNow.Hour:00}h UTC");
 			On("work", "work", "0.2 s of background work", words =>
 			{
