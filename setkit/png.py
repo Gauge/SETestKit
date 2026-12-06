@@ -256,22 +256,8 @@ def draw_text(canvas, cw, ch, x, y, text, color=(240, 240, 240), scale=2):
     return cx - x
 
 
-def load(path):
-    """(width, height, rgb) of an 8-bit RGB or RGBA PNG, as the game writes them."""
-    with open(path, 'rb') as f:
-        data = f.read()
-    if not data.endswith(b'IEND\xaeB`\x82'):
-        raise ValueError('incomplete PNG')
-    width, height, depth, kind, _, _, interlaced = struct.unpack('>IIBBBBB', data[16:29])
-    if depth != 8 or kind not in (2, 6) or interlaced:
-        raise ValueError('unsupported PNG')
-    packed, at = [], 8
-    while at < len(data):
-        size, name = struct.unpack('>I4s', data[at:at + 8])
-        if name == b'IDAT':
-            packed.append(data[at + 8:at + 8 + size])
-        at += size + 12
-    raw, n = zlib.decompress(b''.join(packed)), 3 if kind == 2 else 4
+def _unfilter_rgb(raw, width, height, n):
+    """Unfilters decompressed PNG scanlines into tightly packed 24-bit RGB bytes."""
     stride, above, rows = width * n, bytearray(width * n), []
     _abs = abs
     for y in range(height):
@@ -308,4 +294,90 @@ def load(path):
             rgb[0::3], rgb[1::3], rgb[2::3] = line[0::4], line[1::4], line[2::4]
             line = rgb
         rows.append(bytes(line))
-    return width, height, b''.join(rows)
+    return b''.join(rows)
+
+
+def load(path):
+    """(width, height, rgb) of an 8-bit RGB or RGBA PNG, as the game writes them."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if not data.endswith(b'IEND\xaeB`\x82'):
+        raise ValueError('incomplete PNG')
+    width, height, depth, kind, _, _, interlaced = struct.unpack('>IIBBBBB', data[16:29])
+    if depth != 8 or kind not in (2, 6) or interlaced:
+        raise ValueError('unsupported PNG')
+    packed, at = [], 8
+    while at < len(data):
+        size, name = struct.unpack('>I4s', data[at:at + 8])
+        if name == b'IDAT':
+            packed.append(data[at + 8:at + 8 + size])
+        at += size + 12
+    raw, n = zlib.decompress(b''.join(packed)), 3 if kind == 2 else 4
+    return width, height, _unfilter_rgb(raw, width, height, n)
+
+
+def load_apng(path):
+    """Decodes an 8-bit RGB/RGBA APNG (or plain PNG) -> (width, height, [(delay_sec, rgb), ...])."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if not data.startswith(b'\x89PNG\r\n\x1a\n') or not data.endswith(b'IEND\xaeB`\x82'):
+        raise ValueError('incomplete PNG')
+    width, height, depth, kind, _, _, interlaced = struct.unpack('>IIBBBBB', data[16:29])
+    if depth != 8 or kind not in (2, 6) or interlaced:
+        raise ValueError('unsupported PNG')
+    n = 3 if kind == 2 else 4
+
+    at = 8
+    idat_chunks = []
+    frame_defs = []  # list of (fcTL_tuple, [zlib_bytes, ...])
+    cur_fctl = None
+    cur_chunks = []
+    seen_fdat = False
+    while at < len(data):
+        size, name = struct.unpack('>I4s', data[at:at + 8])
+        payload = data[at + 8:at + 8 + size]
+        at += size + 12
+        if name == b'fcTL':
+            if cur_fctl is not None and cur_chunks:
+                frame_defs.append((cur_fctl, cur_chunks))
+            cur_fctl = struct.unpack('>IIIIIHHBB', payload)
+            cur_chunks = []
+        elif name == b'IDAT':
+            idat_chunks.append(payload)
+            if cur_fctl is not None:
+                cur_chunks.append(payload)
+        elif name == b'fdAT':
+            seen_fdat = True
+            if cur_fctl is not None:
+                cur_chunks.append(payload[4:])  # skip 4-byte sequence number
+        elif name == b'IEND':
+            if cur_fctl is not None and cur_chunks:
+                frame_defs.append((cur_fctl, cur_chunks))
+            break
+
+    if not frame_defs or (not seen_fdat and len(frame_defs) <= 1):
+        rgb = _unfilter_rgb(zlib.decompress(b''.join(idat_chunks)), width, height, n)
+        delay = 0.0
+        if frame_defs:
+            _, _, _, _, _, d_num, d_den, _, _ = frame_defs[0][0]
+            delay = d_num / float(d_den or 100)
+        return width, height, [(delay, rgb)]
+
+    canvas = bytearray(width * height * 3)
+    frames = []
+    for fctl, chunks in frame_defs:
+        _, fw, fh, fx, fy, d_num, d_den, dispose_op, _blend_op = fctl
+        delay = d_num / float(d_den or 100)
+        prev = bytes(canvas) if dispose_op == 2 else None
+        raw = zlib.decompress(b''.join(chunks))
+        frgb = _unfilter_rgb(raw, fw, fh, n)
+        if fw == width and fh == height and fx == 0 and fy == 0:
+            canvas[:] = frgb
+        else:
+            paste(canvas, width, height, frgb, fw, fh, fx, fy)
+        frames.append((delay, bytes(canvas)))
+        if dispose_op == 1:
+            fill_rect(canvas, width, height, fx, fy, fw, fh, (0, 0, 0))
+        elif dispose_op == 2 and prev is not None:
+            canvas[:] = prev
+    return width, height, frames

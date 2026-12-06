@@ -1,4 +1,4 @@
-"""setk effect <command>: find, inspect, copy, view sprites, and film Space Engineers particle effects.
+"""setk effect <command>: find, inspect, copy, view sprites, film, and review Space Engineers visual effects.
 
 usage:
   setk effect find <words> [options]         search game and mod effects (best first, one line each)
@@ -8,6 +8,14 @@ usage:
   setk effect distort <name> [options]       generate SHIELD distortion .mwm, .dds and .sbc files in the mod
   setk effect film <effect> [options]        film a vanilla or mod particle effect in the real game
   setk effect film --do "<cmds>" [options]   film what a mod does while setk do commands run
+  setk effect brief <round> [options]        write or show plain-text checkable statements (brief.md) before filming
+  setk effect overview <round> [options]     build one labelled overview sheet (key frame per view)
+  setk effect page <round> [options]         build a self-contained HTML + H.264 MP4 grid for humans
+
+workflow rules:
+  - Write one report.md per round inside its round folder next to its films, and keep index.md short so nobody rereads a growing report.
+  - A visual is called right only after a blind review: give a second agent only the round's overview/sheets (not brief.md), ask what each view shows, and then compare its description against the brief.
+  - Do NOT open APNG (*_anim.png) films as images: image viewers show only frame 1, which looks like the whole animation. Inspect overview.png first, per-view *_sheet.png only when needed, or setk effect page <round> to watch MP4s.
 
 options for find:
   --limit <n>           max results to print (default: 15)
@@ -32,13 +40,34 @@ options for film:
   --vel <x,y,z>         effect velocity in m/s (default: 0,0,0)
   --block <large|small> reference block size: large (2.5m) or small (0.5m)
   --moments <t1,t2,...> pick sheet frames closest to these seconds (default: 8 auto moments)
+  --panel <WxH>         contact sheet panel size (default: 320x180; nearly identical consecutive panels are dropped)
   --still [sec]         also save one full-resolution still PNG (at peak, or closest to sec)
   --realtime            capture live window frames without SyncRendering/-video_record (works on planets; frames not exact)
   --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
   --no-bright           skip the bright-background pass (dark space only)
+  --round <name>        write into <out>/<name>/ with manifest.json, overview.png, and short <out>/index.md
   --out <dir>           output folder (default: out/effect-film)
   --name <label>        output filename stem (default: effect name or mod_effect)
   --keep                keep the game running after filming for fast .sbc reload
+
+options for brief:
+  --add "<stmt>"        append a checkable line to <round>/brief.md (repeatable)
+  --file <path>         read lines from a file
+  --stdin               read lines from stdin
+  --clear               replace existing brief.md
+  --out <dir>           base rounds folder (default: out/effect-film)
+
+options for overview:
+  --at <spec>           key frame time: <sec> or <view=sec,...> (default: peak per view)
+  --panel <WxH>         panel size (default: 320x180)
+  --out <file.png>      output path (default: <round>/overview.png)
+  --base <dir>          base rounds folder (default: out/effect-film)
+
+options for page:
+  --out <dir>           output folder (default: <round>/page)
+  --title <text>        HTML page title
+  --encoder <name>      ffmpeg H.264 encoder override (default: auto-detect libx264, libopenh264, ...)
+  --base <dir>          base rounds folder (default: out/effect-film)
 
 Environment: LIVE_VIDEO_RECORD, LIVE_SYNC_RENDERING, LIVE_HIDE_HUD, LIVE_GFX, LT_NO_PLANET, LIVE_WIDTH, LIVE_HEIGHT, LIVE_FPS (set automatically).
 """
@@ -53,7 +82,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import bc7, control, distort, particles, png
+from . import bc7, control, distort, particles, png, visual
 from .common import Context, Fail, alone, kit_out, read_text, remove, write_text
 from .live import Live
 
@@ -667,9 +696,12 @@ def _compute_crop(width, height, union_bbox, include_center=True):
     return cx0, cy0, cw, ch
 
 
-def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=400, panel_h=225):
+def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=320, panel_h=180, dedup=True, cols=4):
     """Renders a labelled contact sheet PNG (dark rows + optional bright row) using stdlib only."""
-    cols = 4
+    if dedup:
+        dark_panels, _ = visual.dedup_panels(dark_panels)
+        bright_panels, _ = visual.dedup_panels(bright_panels)
+    cols = max(1, cols)
     dark_rows = (len(dark_panels) + cols - 1) // cols
     bright_rows = (len(bright_panels) + cols - 1) // cols if bright_panels else 0
     header_h = 54
@@ -692,14 +724,14 @@ def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=400,
             _, _, scaled = png.resize(w, h, rgb, panel_w, panel_h)
             png.paste(canvas, cw, ch, scaled, panel_w, panel_h, px, py)
             # Label pill at top-left of panel
-            pill_w = min(panel_w, max(120, len(label) * 7 + 16))
-            png.fill_rect(canvas, cw, ch, px, py, pill_w, 18, (10, 12, 16))
-            png.draw_text(canvas, cw, ch, px + 6, py + 5, label, (235, 240, 245), scale=1)
+            pill_w = min(panel_w, max(96, len(label) * 6 + 12))
+            png.fill_rect(canvas, cw, ch, px, py, pill_w, 16, (10, 12, 16))
+            png.draw_text(canvas, cw, ch, px + 5, py + 4, label, (235, 240, 245), scale=1)
             if tag:
-                tw = len(tag) * 7 + 12
+                tw = len(tag) * 6 + 10
                 tcol = (255, 210, 80) if tag == 'PEAK' else (120, 230, 150) if tag == 'START' else (230, 150, 120)
-                png.fill_rect(canvas, cw, ch, px + panel_w - tw, py, tw, 18, (15, 18, 24))
-                png.draw_text(canvas, cw, ch, px + panel_w - tw + 6, py + 5, tag, tcol, scale=1)
+                png.fill_rect(canvas, cw, ch, px + panel_w - tw, py, tw, 16, (15, 18, 24))
+                png.draw_text(canvas, cw, ch, px + panel_w - tw + 5, py + 4, tag, tcol, scale=1)
 
     _place_row(dark_panels, header_h + gap, 'DARK')
     if bright_rows:
@@ -793,7 +825,7 @@ def _parse_film_args(argv):
         'effect': None, 'do': None, 'setup': None, 'duration': None, 'dist': None,
         'scale': 1.0, 'vel': None, 'block': None, 'moments': None, 'still': False,
         'still_at': None, 'realtime': False, 'low': False, 'no_bright': False,
-        'out': None, 'name': None, 'keep': False,
+        'out': None, 'name': None, 'keep': False, 'round': None, 'panel': None,
     }
     i = 0
     while i < len(argv):
@@ -815,7 +847,7 @@ def _parse_film_args(argv):
                     i += 2
                     continue
             i += 1
-        elif a in ('--do', '--setup', '--duration', '--dist', '--scale', '--vel', '--block', '--moments', '--out', '--name'):
+        elif a in ('--do', '--setup', '--duration', '--dist', '--scale', '--vel', '--block', '--moments', '--out', '--name', '--round', '--panel'):
             if i + 1 >= len(argv):
                 raise Fail('missing value for %s' % a)
             key, val = a[2:], argv[i + 1]
@@ -824,6 +856,8 @@ def _parse_film_args(argv):
                     val = float(val)
                 except ValueError:
                     raise Fail('%s must be a number: %s' % (a, val))
+            elif key == 'panel':
+                val = visual.parse_panel_size(val)
             elif key == 'moments':
                 parts = [p.strip() for p in val.split(',') if p.strip()]
                 if not parts:
@@ -962,8 +996,10 @@ def film(argv):
     label = opts['name'] or (info['name'] if info else opts['effect'] or 'mod_effect')
     safe_label = re.sub(r'[^A-Za-z0-9._-]+', '_', label)
     suffix = '_low' if opts['low'] else ''
-    out_dir = Path(opts['out']) if opts['out'] else (live.ctx.root / 'out' / 'effect-film' if live.ctx.config else kit_out() / 'effect-film')
+    base_out = Path(opts['out']) if opts['out'] else (live.ctx.root / 'out' / 'effect-film' if live.ctx.config else kit_out() / 'effect-film')
+    out_dir = (base_out / visual._safe_name(opts['round'])) if opts['round'] else base_out
     out_dir.mkdir(parents=True, exist_ok=True)
+    panel_w, panel_h = opts['panel'] or (visual.DEFAULT_PANEL_W, visual.DEFAULT_PANEL_H)
 
     extent = info['extent'] if info else 3.0
     if opts['duration'] is not None:
@@ -1159,7 +1195,8 @@ def film(argv):
                 anim_path = out_dir / ('%s%s_anim.png' % (safe_label, suffix))
 
                 title_mode = '%s, %s%s' % (gfx, block_label if opts['effect'] else 'mod', ', REAL-TIME NOT EXACT' if realtime else '')
-                build_sheet(sheet_path, '%s (%s)' % (label, title_mode), summary, dark_panels, bright_panels)
+                build_sheet(sheet_path, '%s (%s)' % (label, title_mode), summary, dark_panels, bright_panels,
+                            panel_w=panel_w, panel_h=panel_h)
 
                 # Build compact browser-compatible APNG animation (< 3 MB, smooth real-time playback)
                 save_compact_apng(anim_path, dark_imgs, dark_rel, stats, crop_box, times=dark_times)
@@ -1168,11 +1205,40 @@ def film(argv):
                     still_path = out_dir / ('%s%s_still.png' % (safe_label, suffix))
                     save_still_png(still_path, dark_imgs, dark_rel, stats, crop_box, at_sec=opts['still_at'])
 
+                view_entry = {
+                    'name': label,
+                    'file_stem': safe_label + suffix,
+                    'sheet': sheet_path.name,
+                    'anim': anim_path.name,
+                    'still': still_path.name if still_path else None,
+                    'times': {
+                        'start': stats.get('t_start'),
+                        'peak': stats.get('t_peak'),
+                        'end': stats.get('t_end'),
+                        'moments': [round(stats['series'][mi]['t'], 4) for mi in moment_indices] if stats.get('series') else [],
+                    },
+                    'settings': {
+                        'gfx': gfx, 'realtime': realtime, 'duration': duration, 'dist': dist,
+                        'scale': opts['scale'], 'vel': opts['vel'],
+                        'block': block_kind if opts['effect'] else None,
+                        'effect': opts['effect'], 'do': opts['do'], 'setup': opts['setup'],
+                        'width': width, 'height': height,
+                    },
+                    'summary': summary,
+                }
+                commit = visual.git_commit_info(live.ctx.root if live.ctx.config else None)
+                visual.record_view(out_dir, view_entry, commit=commit, update_parent_index=bool(opts['round']))
+                overview_path = None
+                if opts['round']:
+                    overview_path, _ = visual.build_overview(out_dir, build_sheet, panel_w=panel_w, panel_h=panel_h)
+
                 live.clean_recording(finish=False)
                 clean_exit = True
                 print(summary)
                 if realtime:
                     print('timing: %s' % format_realtime_note(rt_stats))
+                if overview_path:
+                    print('overview: %s' % overview_path)
                 print('sheet: %s' % sheet_path)
                 print('anim:  %s' % anim_path)
                 if still_path:
@@ -1211,4 +1277,10 @@ def main(argv):
         return distort.cmd_distort(rest)
     if cmd == 'film':
         return film(rest)
-    raise Fail('usage: setk effect <find|show|copy|sprites|distort|film> ... (see setk effect help)')
+    if cmd == 'brief':
+        return visual.cmd_brief(rest)
+    if cmd == 'overview':
+        return visual.cmd_overview(rest, build_sheet)
+    if cmd == 'page':
+        return visual.cmd_page(rest)
+    raise Fail('usage: setk effect <find|show|copy|sprites|distort|film|brief|overview|page> ... (see setk effect help)')

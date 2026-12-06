@@ -1279,5 +1279,145 @@ class EffectTools(unittest.TestCase):
             self.assertIn('DISTORTION', out, 'setk how %s missed DISTORTION' % (q,))
 
 
+class EffectVisualReview(unittest.TestCase):
+    def test_round_folders_overview_brief_review_page(self):
+        from setkit import effect, png, visual
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / 'rounds'
+            r1 = base / 'r1'
+            r1.mkdir(parents=True)
+            w, h = 64, 36
+
+            def solid(col):
+                return bytes(col) * (w * h)
+
+            def box(cx, cy, r, col, bg=(10, 12, 16)):
+                buf = bytearray(bytes(bg) * (w * h))
+                png.fill_rect(buf, w, h, cx - r, cy - r, r * 2, r * 2, col)
+                return bytes(buf)
+
+            # 1. APNG roundtrip decode
+            f0 = box(32, 18, 3, (80, 100, 120))
+            f1 = box(32, 18, 12, (250, 220, 90))
+            f2 = box(32, 18, 5, (120, 150, 180))
+            apng1 = r1 / 'start_anim.png'
+            png.save_apng(str(apng1), w, h, [f0, f1, f2], delay_num=1, delay_den=10)
+            dw, dh, decoded = png.load_apng(str(apng1))
+            self.assertEqual((dw, dh), (w, h))
+            self.assertEqual(len(decoded), 3)
+            self.assertAlmostEqual(decoded[0][0], 0.1, places=3)
+            self.assertEqual(decoded[1][1], f1)
+
+            apng2 = r1 / 'landing_anim.png'
+            png.save_apng(str(apng2), w, h, [solid((10, 12, 16)), box(32, 18, 14, (255, 255, 255))], delay_num=1, delay_den=10)
+
+            # 2. Panel deduplication + 320x180 default contact sheet
+            dup_panels = [
+                ('t=0.00s', 'START', f0, w, h),
+                ('t=0.10s', '', f0, w, h),       # identical -> dropped
+                ('t=0.20s', '', f0, w, h),       # identical -> dropped
+                ('t=0.30s', 'PEAK', f1, w, h),
+                ('t=0.40s', '', f1, w, h),       # identical -> dropped
+                ('t=0.50s', '', f2, w, h),
+                ('t=0.60s', '', f2, w, h),       # identical -> dropped
+                ('t=0.70s', 'END', f2, w, h),    # identical -> dropped
+            ]
+            kept, dropped = visual.dedup_panels(dup_panels)
+            self.assertEqual(len(kept), 3)
+            self.assertEqual(dropped, 5)
+            sheet1 = r1 / 'start_sheet.png'
+            effect.build_sheet(sheet1, 'start', 'summary', dup_panels, [])
+            sw, sh, _ = png.load(str(sheet1))
+            # 4 cols * 320 + 5*4 = 1300; dedup reduced 8 panels (2 rows) to 3 panels (1 row) -> 54 + 184 + 4 = 242
+            self.assertEqual(sw, 1300)
+            self.assertEqual(sh, 242)
+
+            # 3. Round manifest + short index + --round / --panel arg parsing
+            opts = effect._parse_film_args(['--do', 'wait 1', '--round', 'r1', '--panel', '320x180'])
+            self.assertEqual(opts['round'], 'r1')
+            self.assertEqual(opts['panel'], (320, 180))
+
+            visual.record_view(r1, {
+                'name': 'start', 'file_stem': 'start', 'sheet': 'start_sheet.png',
+                'anim': 'start_anim.png', 'still': None,
+                'times': {'start': 0.0, 'peak': 0.1, 'end': 0.2, 'moments': [0.0, 0.1, 0.2]},
+                'settings': {'gfx': 'low', 'duration': 0.3}, 'summary': 'start ok',
+            }, commit='abc1234', update_parent_index=True)
+            visual.record_view(r1, {
+                'name': 'landing', 'file_stem': 'landing', 'sheet': None,
+                'anim': 'landing_anim.png', 'still': None,
+                'times': {'start': 0.0, 'peak': 0.1, 'end': 0.1, 'moments': [0.0, 0.1]},
+                'settings': {'gfx': 'low', 'duration': 0.2}, 'summary': 'landing ok',
+            }, commit='abc1234', update_parent_index=True)
+            manifest = visual.load_manifest(r1)
+            self.assertEqual(manifest['commit'], 'abc1234')
+            self.assertEqual(sorted(manifest['views'].keys()), ['landing', 'start'])
+            idx_text = (base / 'index.md').read_text(encoding='utf-8')
+            self.assertIn('`r1`', idx_text)
+            self.assertIn('`abc1234`', idx_text)
+
+            # 4. Overview contact sheet (peak and custom --at)
+            code, out = setk('effect', 'overview', str(r1))
+            self.assertEqual(code, 0, out)
+            ov = r1 / 'overview.png'
+            self.assertTrue(ov.is_file())
+            ow, oh, _ = png.load(str(ov))
+            # 2 views -> 2 cols * 320 + 3*4 = 652
+            self.assertEqual(ow, 652)
+            self.assertGreater(oh, 180)
+            ov_at = r1 / 'overview_at.png'
+            code, out = setk('effect', 'overview', str(r1), '--at', 'start=0.2,landing=0.0', '--out', str(ov_at))
+            self.assertEqual(code, 0, out)
+            self.assertTrue(ov_at.is_file())
+
+            # 5. Plain-file brief: write, read back, and replace with --clear
+            code, out = setk(
+                'effect', 'brief', str(r1),
+                '--add', 'start, t=0.1s: dark disc twice ship size hides ship',
+                '--add', 'landing, t=0.1s: bright white flash lights up ship',
+            )
+            self.assertEqual(code, 0, out)
+            self.assertIn('2 lines', out)
+            self.assertTrue((r1 / 'brief.md').is_file())
+            code, out = setk('effect', 'brief', str(r1))
+            self.assertEqual(code, 0, out)
+            self.assertIn('dark disc twice ship size hides ship', out)
+            self.assertIn('brief.md', (base / 'index.md').read_text(encoding='utf-8'))
+
+            # 6. Review page: encoder detection + HTML + MP4 output + missing encoder error
+            with patch.object(visual.subprocess, 'run', side_effect=FileNotFoundError()):
+                with self.assertRaises(visual.Fail) as ctx_err:
+                    visual.find_h264_encoder('nonexistent_ffmpeg')
+                self.assertIn('ffmpeg not found', str(ctx_err.exception))
+
+            fake_res = SimpleNamespace(returncode=0, stdout=' V..... vp9  VP9\n', stderr='')
+            with patch.object(visual.subprocess, 'run', return_value=fake_res):
+                with self.assertRaises(visual.Fail) as ctx_err:
+                    visual.find_h264_encoder()
+                self.assertIn('no H.264 encoder', str(ctx_err.exception))
+
+            code, out = setk('effect', 'page', str(r1))
+            self.assertEqual(code, 0, out)
+            page_dir = r1 / 'page'
+            self.assertTrue((page_dir / 'index.html').is_file())
+            self.assertTrue((page_dir / 'start.mp4').is_file())
+            self.assertTrue((page_dir / 'landing.mp4').is_file())
+            self.assertTrue((page_dir / 'overview.png').is_file())
+            html_out = (page_dir / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('start.mp4', html_out)
+            self.assertIn('landing.mp4', html_out)
+
+            # 7. Help text and setk how rules (blind review guidance, APNG warning, per-round report)
+            code, help_out = setk('effect', 'help')
+            self.assertEqual(code, 0, help_out)
+            self.assertIn('blind review', help_out.lower())
+            self.assertIn('apng', help_out.lower())
+            self.assertIn('report.md', help_out)
+            code, how_out = setk('how', 'blind', 'review')
+            self.assertEqual(code, 0, how_out)
+            self.assertIn('second agent', how_out.lower())
+
+
 if __name__ == '__main__':
     unittest.main()
