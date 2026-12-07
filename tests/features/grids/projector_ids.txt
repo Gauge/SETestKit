@@ -17,7 +17,7 @@ expect p blocks>2 within=5
 # A grid with a rotor (its head and a block on it on a subgrid) projects its own grid, as project always does.
 # The rotor is its only block with an entity, so it is the one that keeps an id; built, it gets a new head.
 remove src p
-build src LargeBlockArmorBlock@0,0,0 LargeStator@1,0,0:Forward,Up noplate
+build src LargeBlockArmorBlock@0,0,0 LargeStator@1,0,0:Forward,Right noplate
 until src/Rotor attached=true within=5
 place Subgrid LargeBlockArmorBlock@0,1,0
 expect src construct=2 blocks=2
@@ -27,6 +27,11 @@ project p/Projector src offset=0,1,0 keepids
 expect p/Projector status~Projecting remaining=2
 expect p/Projector ProjectedGrids/MyObjectBuilder_CubeGrid/CubeBlocks~EntityId
 expect world ui.page=None
+# The source stands where the projection is built
+remove src Subgrid
+# The rotor mounts on the armour block, so it builds once that is built
+project p/Projector build instant
+expect p blocks=3 within=5
 project p/Projector build instant
 expect p blocks=4 construct=2 within=5
 expect p/Rotor attached=true within=5
