@@ -681,7 +681,7 @@ def pick_moments_at(stats, requested_times):
 
 
 def _compute_crop(width, height, union_bbox, include_center=True):
-    """Computes a 16:9 crop box around the effect + reference block so the effect fills the frame well."""
+    """Computes a 16:9 crop box around the effect and the frame centre (the reference block, or what a mod scene's view aims at)."""
     if not union_bbox:
         return 0, 0, width, height
     x0, y0, x1, y1 = union_bbox
@@ -1218,7 +1218,7 @@ def film(argv):
                     dark_imgs, dark_rel, base_w, base_h, dark_base_rgb, dark_times, rt_stats = _capture(setup_cmds, trigger_cmds)
                     stats = analyze_sequence(dark_imgs, dark_rel, dark_base_rgb, base_w, base_h, dist, times=dark_times)
                     moment_indices = pick_moments_at(stats, opts['moments']) if opts['moments'] else pick_moments(stats, count=8)
-                    crop_box = _twin_crop(out_dir if opts['round'] else None, label, base_w, base_h, _compute_crop(base_w, base_h, stats['union_bbox'], include_center=False))
+                    crop_box = _twin_crop(out_dir if opts['round'] else None, label, base_w, base_h, _compute_crop(base_w, base_h, stats['union_bbox']))
                     bright_panels = []
                     _do(ctrl, ['clear'])
 
