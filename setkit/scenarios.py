@@ -10,7 +10,8 @@ A scenario with an upgrade line starts on the published version ([mod] workshop)
 code on the world it saved.
 
 A comment "# known defect: <text>" marks a scenario that shows a known bug and fails on purpose: it passes when
-it fails as written (printing one quiet line) and fails once the scenario passes, so the marker is removed.
+it fails as written (printing its note and the line it failed at, to check that it fails for the bug's reason)
+and fails once the scenario passes, so the marker is removed.
 
   --repeat N       run each selected scenario N times and print pass counts (labelled FLAKY when runs disagree)
   --changed        run only scenario files added or changed since git merge-base with the default branch
@@ -258,7 +259,7 @@ def main(live, argv):
                 if problems:
                     line = 'known defect %s: %s' % (file.stem, defect)
                     record += [line] + ['  ' + p for p in problems]
-                    print(line, flush=True)
+                    print(line + '\n  failed at: ' + problems[0], flush=True)
                 else:
                     line = 'FAIL %s passes now: the defect is fixed, remove the known defect line' % file.stem
                     failed.append(file.stem)

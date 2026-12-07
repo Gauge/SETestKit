@@ -43,7 +43,7 @@ At the mod's root, paths relative to it (so git worktrees work independently); p
 
 ## scenarios | keep a test, regression, live test, sim test, changed
 tests/live/scenarios/<name>.txt: setk do commands, one per line, # for comments. setk test runs them in the engine (setk test <name>: just that one), setk live test in the game. Prints failures only, naming the scenario and line (FAIL <scenario> line N: ...), and failures of distance, pos, speed, altitude and gravity include the measured values and positions involved. Each starts clean. One that checks nothing fails.
-Shots and looks need the game, so setk test leaves those scenarios to setk live test. A comment "# needs the game: <why>" does the same, "# needs the engine: <why>" the opposite. A comment "# known defect: <text>" marks a scenario that fails on purpose until a known bug is fixed: it passes quietly while failing and fails once the scenario passes so you remove the marker.
+Shots and looks need the game, so setk test leaves those scenarios to setk live test. A comment "# needs the game: <why>" does the same, "# needs the engine: <why>" the opposite. A comment "# known defect: <text>" marks a scenario that fails on purpose until a known bug is fixed: it passes while failing, printing the line it failed at (check that this is the bug, not a mistake in the scenario), and fails once the scenario passes so you remove the marker.
     save; reload          does it survive a save?
     upgrade               the world so far was made by the published version, from here your code runs
     setk test --changed   run only scenario files added or changed since git merge-base with the default branch (a fast loop while iterating, not a full run; same for setk live test --changed)
