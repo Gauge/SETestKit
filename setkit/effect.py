@@ -33,7 +33,7 @@ options for sprites:
   --out <dir>           output folder (default: out/effect-sprites)
 
 options for film:
-  --do "<cmds>"         run setk do commands at t=0 instead of play <effect>
+  --do "<cmds>"         run setk do commands from t=0 instead of play <effect> (waits in them are filmed)
   --setup "<cmds>"      setk do commands to run before filming starts (with --do)
   --duration <sec>      clip length in game seconds (default: auto from .sbc, else 3.0)
   --dist <m>            camera distance in metres (default: auto from .sbc)
@@ -97,6 +97,7 @@ import re
 import shutil
 import signal
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -932,10 +933,11 @@ def _film_pass(live, ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0
     # Wait for eye adaptation to settle on the stage before capturing baseline
     _wait_chunks(ctrl, 1.5)
     f_base, offset = _calibrate_offset(ctrl, rec_dir, ignore=keep)
-    # Run trigger and read frame in the SAME bridge batch so f_start is exact to the tick
-    _, says = _do(ctrl, list(trigger_cmds) + ['get world frame'])
+    # Read the frame and run the trigger in the SAME bridge batch, so f_start is exact to the tick
+    # and waits inside the trigger are filmed rather than spent before t=0
+    _, says = _do(ctrl, ['get world frame'] + list(trigger_cmds))
     f_start = None
-    for s in reversed(says):
+    for s in says:
         m = re.search(r'frame=(\d+)', s)
         if m:
             f_start = int(m.group(1))
@@ -943,7 +945,9 @@ def _film_pass(live, ctrl, rec_dir, setup_cmds, trigger_cmds, duration, fps=60.0
     if f_start is None:
         f_start = _get_frame(ctrl)
     target_frames = max(1, int(round(duration * fps)))
-    _wait_chunks(ctrl, duration)
+    left = duration - (_get_frame(ctrl) - f_start) / fps
+    if left > 0:
+        _wait_chunks(ctrl, left)
     f_end = min(_get_frame(ctrl), f_start + target_frames)
     time.sleep(0.35)  # let final PNG finish flushing
 
@@ -975,8 +979,16 @@ def _film_pass_realtime(live, ctrl, setup_cmds, trigger_cmds, duration, target_f
     _do(ctrl, setup_cmds)
     _wait_chunks(ctrl, 1.5)
     base_img = live.game.frame()
-    _do(ctrl, list(trigger_cmds))
+    # Run the trigger alongside the capture, so waits inside it are filmed rather than spent before t=0
+    trigger_error = []
+    def _trigger():
+        try:
+            _do(ctrl, list(trigger_cmds))
+        except BaseException as e:
+            trigger_error.append(e)
+    trigger = threading.Thread(target=_trigger, daemon=True)
     t0 = time.monotonic()
+    trigger.start()
     min_step = 1.0 / target_fps if target_fps > 0 else 0.0
     imgs = {}
     keys = []
@@ -999,6 +1011,9 @@ def _film_pass_realtime(live, ctrl, setup_cmds, trigger_cmds, duration, target_f
         rem = min_step - (ta - tb)
         if rem > 0.002:
             time.sleep(min(rem, max(0.0, duration - elapsed)))
+    trigger.join()
+    if trigger_error:
+        raise trigger_error[0]
     return base_img, imgs, keys, times, realtime_timing_stats(raw_times)
 
 
