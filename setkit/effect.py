@@ -40,8 +40,8 @@ options for film:
   --scale <n>           effect UserScale (default: 1)
   --vel <x,y,z>         effect velocity in m/s (default: 0,0,0)
   --block <large|small> reference block size: large (2.5m) or small (0.5m)
-  --moments <t1,t2,...> pick sheet frames closest to these seconds (default: 8 auto moments)
-  --panel <WxH>         contact sheet panel size (default: 320x180; nearly identical consecutive panels are dropped)
+  --moments <t1,t2,...> pick sheet frames closest to these seconds, all kept (default: 8 auto moments)
+  --panel <WxH>         contact sheet panel size (default: 320x180; without --moments, nearly identical consecutive panels are dropped)
   --still [sec]         also save one full-resolution still PNG (at peak, or closest to sec)
   --realtime            capture live window frames without SyncRendering/-video_record (works on planets; frames not exact)
   --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
@@ -1238,7 +1238,7 @@ def film(argv):
 
                 title_mode = '%s, %s%s' % (gfx, block_label if opts['effect'] else 'mod', ', REAL-TIME NOT EXACT' if realtime else '')
                 build_sheet(sheet_path, '%s (%s)' % (label, title_mode), summary, dark_panels, bright_panels,
-                            panel_w=panel_w, panel_h=panel_h)
+                            panel_w=panel_w, panel_h=panel_h, dedup=not opts['moments'])
 
                 # Build compact browser-compatible APNG animation (< 3 MB, smooth real-time playback)
                 save_compact_apng(anim_path, dark_imgs, dark_rel, stats, crop_box, times=dark_times)
