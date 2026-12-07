@@ -47,7 +47,8 @@ options for film:
   --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
   --no-bright           skip the bright-background pass (dark space only)
   --round <name>        write into <out>/<name>/ with manifest.json, overview.png, and short <out>/index.md
-                        (views named X and X_off share one crop, so on/off twins show the same area)
+                        (views named X and X_off share one crop, so on/off twins show the same area;
+                        film X first: an X_off filmed first is not cropped)
   --out <dir>           output folder (default: out/effect-film)
   --name <label>        output filename stem (default: effect name or mod_effect)
   --keep                keep the game running after filming for fast .sbc reload
@@ -715,7 +716,9 @@ def _compute_crop(width, height, union_bbox, include_center=True):
 
 
 def _twin_crop(out_dir, label, width, height, crop_box):
-    """Returns the crop box of label's on/off twin (X and X_off) already filmed in this round at the same size, else crop_box."""
+    """Returns the crop box of label's on/off twin (X and X_off) already filmed in this round at the same size.
+
+    Otherwise X keeps crop_box, and X_off is not cropped, since it cannot see where X's effect will be."""
     if not out_dir:
         return crop_box
     twin = label[:-4] if label.endswith('_off') else label + '_off'
@@ -724,6 +727,8 @@ def _twin_crop(out_dir, label, width, height, crop_box):
     st = entry.get('settings') or {}
     if isinstance(box, list) and len(box) == 4 and st.get('width') == width and st.get('height') == height:
         return tuple(int(v) for v in box)
+    if label.endswith('_off'):
+        return 0, 0, width, height  # filmed before its effect view: never crop the effect's area away
     return crop_box
 
 

@@ -1960,7 +1960,8 @@ class EffectVisualReview(unittest.TestCase):
             }, commit='abc1234')
             self.assertEqual(effect._twin_crop(r1, 'glow_off', 960, 540, (0, 0, 960, 540)), (100, 50, 480, 270))
             self.assertEqual(effect._twin_crop(r1, 'glow_off', 1280, 720, (0, 0, 1280, 720)), (0, 0, 1280, 720))
-            self.assertEqual(effect._twin_crop(r1, 'start_off', 960, 540, (1, 2, 3, 4)), (1, 2, 3, 4))
+            self.assertEqual(effect._twin_crop(r1, 'start_off', 960, 540, (1, 2, 3, 4)), (0, 0, 960, 540))
+            self.assertEqual(effect._twin_crop(r1, 'start', 960, 540, (1, 2, 3, 4)), (1, 2, 3, 4))
             self.assertEqual(effect._twin_crop(None, 'glow_off', 960, 540, (1, 2, 3, 4)), (1, 2, 3, 4))
             visual.record_view(r1, {
                 'name': 'glow_off', 'file_stem': 'glow_off', 'sheet': None, 'anim': None, 'still': None,
