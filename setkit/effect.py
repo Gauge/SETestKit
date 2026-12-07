@@ -47,6 +47,7 @@ options for film:
   --low                 film at low graphics settings (ShaderQuality=0, PostProcessing=False)
   --no-bright           skip the bright-background pass (dark space only)
   --round <name>        write into <out>/<name>/ with manifest.json, overview.png, and short <out>/index.md
+                        (views named X and X_off share one crop, so on/off twins show the same area)
   --out <dir>           output folder (default: out/effect-film)
   --name <label>        output filename stem (default: effect name or mod_effect)
   --keep                keep the game running after filming for fast .sbc reload
@@ -713,6 +714,19 @@ def _compute_crop(width, height, union_bbox, include_center=True):
     return cx0, cy0, cw, ch
 
 
+def _twin_crop(out_dir, label, width, height, crop_box):
+    """Returns the crop box of label's on/off twin (X and X_off) already filmed in this round at the same size, else crop_box."""
+    if not out_dir:
+        return crop_box
+    twin = label[:-4] if label.endswith('_off') else label + '_off'
+    entry = ((visual.load_manifest(out_dir) or {}).get('views') or {}).get(twin) or {}
+    box = entry.get('crop')
+    st = entry.get('settings') or {}
+    if isinstance(box, list) and len(box) == 4 and st.get('width') == width and st.get('height') == height:
+        return tuple(int(v) for v in box)
+    return crop_box
+
+
 def build_sheet(path, title, meta_line, dark_panels, bright_panels, panel_w=320, panel_h=180, dedup=True, cols=4):
     """Renders a labelled contact sheet PNG (dark rows + optional bright row) using stdlib only."""
     if dedup:
@@ -1176,7 +1190,7 @@ def film(argv):
                             if cand not in pick4:
                                 pick4.append(cand)
                         pick4 = sorted(pick4)[:4]
-                        crop_box = _compute_crop(base_w, base_h, stats['union_bbox'])
+                        crop_box = _twin_crop(out_dir if opts['round'] else None, label, base_w, base_h, _compute_crop(base_w, base_h, stats['union_bbox']))
                         used_b = set()
                         for mi in pick4:
                             if not bright_rel:
@@ -1190,7 +1204,7 @@ def film(argv):
                             bt = bright_times[best] if bright_times is not None else (best / 60.0)
                             bright_panels.append((_panel_label(bt, best), tag, crgb, cw, ch))
                     else:
-                        crop_box = _compute_crop(base_w, base_h, stats['union_bbox'])
+                        crop_box = _twin_crop(out_dir if opts['round'] else None, label, base_w, base_h, _compute_crop(base_w, base_h, stats['union_bbox']))
                     _do(ctrl, ['clear'])
                 else:
                     # Mod command mode (--do / --setup)
@@ -1199,7 +1213,7 @@ def film(argv):
                     dark_imgs, dark_rel, base_w, base_h, dark_base_rgb, dark_times, rt_stats = _capture(setup_cmds, trigger_cmds)
                     stats = analyze_sequence(dark_imgs, dark_rel, dark_base_rgb, base_w, base_h, dist, times=dark_times)
                     moment_indices = pick_moments_at(stats, opts['moments']) if opts['moments'] else pick_moments(stats, count=8)
-                    crop_box = _compute_crop(base_w, base_h, stats['union_bbox'], include_center=False)
+                    crop_box = _twin_crop(out_dir if opts['round'] else None, label, base_w, base_h, _compute_crop(base_w, base_h, stats['union_bbox'], include_center=False))
                     bright_panels = []
                     _do(ctrl, ['clear'])
 
@@ -1248,6 +1262,7 @@ def film(argv):
                         'width': width, 'height': height,
                     },
                     'summary': summary,
+                    'crop': list(crop_box),
                 }
                 commit = visual.git_commit_info(live.ctx.root if live.ctx.config else None)
                 visual.record_view(out_dir, view_entry, commit=commit, update_parent_index=bool(opts['round']))

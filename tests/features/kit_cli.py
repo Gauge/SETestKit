@@ -1953,6 +1953,24 @@ class EffectVisualReview(unittest.TestCase):
                 'times': {'start': 0.0, 'peak': 0.1, 'end': 0.1, 'moments': [0.0, 0.1]},
                 'settings': {'gfx': 'low', 'duration': 0.2}, 'summary': 'landing ok',
             }, commit='abc1234', update_parent_index=True)
+            # Twins X and X_off share one crop box, whichever was filmed first, at the same frame size
+            visual.record_view(r1, {
+                'name': 'glow', 'file_stem': 'glow', 'sheet': None, 'anim': None, 'still': None,
+                'times': {}, 'settings': {'width': 960, 'height': 540}, 'summary': 'glow ok', 'crop': [100, 50, 480, 270],
+            }, commit='abc1234')
+            self.assertEqual(effect._twin_crop(r1, 'glow_off', 960, 540, (0, 0, 960, 540)), (100, 50, 480, 270))
+            self.assertEqual(effect._twin_crop(r1, 'glow_off', 1280, 720, (0, 0, 1280, 720)), (0, 0, 1280, 720))
+            self.assertEqual(effect._twin_crop(r1, 'start_off', 960, 540, (1, 2, 3, 4)), (1, 2, 3, 4))
+            self.assertEqual(effect._twin_crop(None, 'glow_off', 960, 540, (1, 2, 3, 4)), (1, 2, 3, 4))
+            visual.record_view(r1, {
+                'name': 'glow_off', 'file_stem': 'glow_off', 'sheet': None, 'anim': None, 'still': None,
+                'times': {}, 'settings': {'width': 960, 'height': 540}, 'summary': 'glow_off ok', 'crop': [100, 50, 480, 270],
+            }, commit='abc1234')
+            self.assertEqual(effect._twin_crop(r1, 'glow', 960, 540, (0, 0, 960, 540)), (100, 50, 480, 270))
+            m = visual.load_manifest(r1)
+            for twin in ('glow', 'glow_off'):
+                m['views'].pop(twin)
+            (r1 / 'manifest.json').write_text(json.dumps(m, indent=2) + '\n', encoding='utf-8')
             manifest = visual.load_manifest(r1)
             self.assertEqual(manifest['commit'], 'abc1234')
             self.assertEqual(sorted(manifest['views'].keys()), ['landing', 'start'])
