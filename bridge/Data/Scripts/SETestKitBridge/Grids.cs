@@ -115,7 +115,7 @@ namespace SETestKitBridge
 				"splits, merges, jumps, deforms or applies a physics impulse to a grid", args => RunGridOp(args));
 
 			On("project", "project <projector> <grid|blueprint|prefab|file.sbc> [offset=x,y,z] [rot=x,y,z] [keepids] | project <projector> build [instant]",
-				"loads a grid or blueprint onto a projector, sets offset and rotation, or builds buildable blocks; keepids loads it as the blueprint screen does, so the projected blocks keep their (remapped) EntityIds instead of 0", args => RunProject(args));
+				"loads a grid or blueprint onto a projector, sets offset and rotation, or builds buildable blocks; keepids loads it as the blueprint screen does, so the projected blocks keep EntityIds", args => RunProject(args));
 
 			On("invoke", "invoke <block> [arg] [action=<id>]",
 				"runs a programmable block, camera raycast, broadcast message, transponder signal, laser antenna connect or parameterized action", args => RunInvoke(args));
@@ -965,8 +965,9 @@ namespace SETestKitBridge
 				throw new Mistake("no grid, blueprint or prefab '" + source + "' to project");
 			Vector3I? off = offText == null ? (Vector3I?)null : Vector3I.Round(Vector(offText));
 			Vector3I? rot = rotText == null ? (Vector3I?)null : Vector3I.Round(Vector(rotText));
+			bool closeTerminal = false, closing = false;
 			if (args.Flag("keepids"))
-				LoadProjectionKeepingIds(proj, ob);
+				closeTerminal = LoadProjectionKeepingIds(proj, ob);
 			else
 				proj.SetProjectedGrid(ob);
 			bool adjusted = false;
@@ -974,6 +975,14 @@ namespace SETestKitBridge
 			int maxSettleAt = 0;
 			WaitFor(() =>
 			{
+				// The terminal LoadBlueprint opened closes only from a later tick: closed at once, it stays open and the next terminal command opens nothing.
+				if (closeTerminal && MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.None)
+				{
+					if (!closing)
+						MyAPIGateway.Gui.CloseTerminalScreen();
+					closing = true;
+					return false;
+				}
 				if (!proj.IsProjecting || proj.ProjectedGrid == null) return false;
 				if (!adjusted)
 				{
@@ -993,8 +1002,9 @@ namespace SETestKitBridge
 		/// SetProjectedGrid runs ProcessCubeGrid on the clone it keeps, which zeroes every block's EntityId. The blueprint screen
 		/// (IMyProjector.LoadBlueprint) zeroes the originals and keeps the remapped clones, so the projected blocks have ids.
 		/// LoadBlueprint takes a file path, so the grid goes through a throwaway blueprint file in the mod's storage folder.
+		/// True when the game opened the terminal, which the caller closes.
 		/// </summary>
-		void LoadProjectionKeepingIds(IMyProjector proj, MyObjectBuilder_CubeGrid ob)
+		bool LoadProjectionKeepingIds(IMyProjector proj, MyObjectBuilder_CubeGrid ob)
 		{
 			if (!ob.PositionAndOrientation.HasValue)
 				ob.PositionAndOrientation = new MyPositionAndOrientation(Vector3D.Zero, Vector3.Forward, Vector3.Up);
@@ -1009,16 +1019,14 @@ namespace SETestKitBridge
 					}
 				}
 			};
-			const string file = "keepids.sbc";
-			string service = ModContext.ModServiceName;
-			string folder = (string.IsNullOrEmpty(service) || string.Equals(service, "steam", StringComparison.OrdinalIgnoreCase) ? "" : service + "_")
-				+ ModContext.ModId + "_SETestKitBridge";
+			const string file = "keepids.sbc", cache = file + "B5"; // the game reads a binary copy beside it first, and writes one
 			try
 			{
+				Delete(cache);
 				// SerializeToXML declares utf-16 and the storage file is utf-8: the game's XML reader refuses that.
 				Write(file, MyAPIGateway.Utilities.SerializeToXML(defs).Replace("encoding=\"utf-16\"", "encoding=\"utf-8\""));
-				string path = System.IO.Path.Combine(MyAPIGateway.Utilities.GamePaths.UserDataPath, "Storage", folder, file);
-				bool hadScreen = !string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen);
+				string path = System.IO.Path.Combine(MyAPIGateway.Utilities.GamePaths.UserDataPath, "Storage", MyAPIGateway.Utilities.GamePaths.ModScopeName, file);
+				bool hadTerminal = MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.None;
 				bool loaded;
 				try
 				{
@@ -1026,21 +1034,20 @@ namespace SETestKitBridge
 				}
 				catch (Exception e)
 				{
-					// LoadBlueprint ends by opening the projector's control panel, as when the blueprint screen closes. That throws in the
-					// engine, which has no panel to switch, but only after the projection was requested.
-					if (e.StackTrace == null || !e.StackTrace.Contains("MyTerminalControlPanel"))
+					// LoadBlueprint ends by opening the projector's control panel, as when the blueprint screen closes, after the projection
+					// was requested. A dedicated server has no terminal to open.
+					if (!MyAPIGateway.Utilities.IsDedicated || e.StackTrace == null || !e.StackTrace.Contains("MyGuiScreenTerminal.Show"))
 						throw;
 					loaded = true;
 				}
-				if (!hadScreen && !string.IsNullOrEmpty(MyAPIGateway.Gui.ActiveGamePlayScreen))
-					MyAPIGateway.Gui.CloseTerminalScreen();
 				if (!loaded)
 					throw new Exception("the game could not load the projection from " + path);
+				return !hadTerminal && MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.None;
 			}
 			finally
 			{
 				Delete(file);
-				Delete(file + "B5"); // the game caches a blueprint it loads in a binary copy beside it
+				Delete(cache);
 			}
 		}
 
