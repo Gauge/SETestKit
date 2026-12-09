@@ -1009,6 +1009,9 @@ namespace SETestKitBridge
 		/// </summary>
 		bool LoadProjectionKeepingIds(IMyProjector proj, MyObjectBuilder_CubeGrid ob)
 		{
+			var def = MyDefinitionManager.Static.GetCubeBlockDefinition(proj.BlockDefinition) as MyProjectorDefinition;
+			if ((def == null || !def.IgnoreSize) && ob.GridSizeEnum != proj.CubeGrid.GridSizeEnum)
+				throw new Exception("the projector refused the grid: its grid size (" + ob.GridSizeEnum + ") differs from the projector's (" + proj.CubeGrid.GridSizeEnum + ")");
 			if (!ob.PositionAndOrientation.HasValue)
 				ob.PositionAndOrientation = new MyPositionAndOrientation(Vector3D.Zero, Vector3.Forward, Vector3.Up);
 			var defs = new MyObjectBuilder_Definitions

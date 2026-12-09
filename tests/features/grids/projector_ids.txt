@@ -35,3 +35,8 @@ expect p blocks=3 within=5
 project p/Projector build instant
 expect p blocks=4 construct=2 within=5
 expect p/Rotor attached=true within=5
+
+# A grid whose size differs from the projector's is refused at once with no screen left open
+build small_src SmallBlockArmorBlock@0,0,0 noplate
+fails project p/Projector small_src offset=0,1,0 keepids
+expect world ui.page=None
