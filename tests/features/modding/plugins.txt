@@ -1,14 +1,14 @@
 # A client plugin (SIM_PLUGINS): the kit's test plugin (testing/SETestKit.FeaturePlugin) is loaded for these scenarios. Its session
 # component answers a mod message, as Multigrid Projector answers a mod that asks for its API, saying it got Init with the game
-# and Update every tick since it was last asked. Its Harmony patch renames a block called "plugin probe".
+# and how many Updates it got since it was last asked (one a tick). Its Harmony patch renames a block called "plugin probe".
 watch clear
 watch modmsg 5354446979
 modmsg 5354446978 ask
-expect world events~"modmsg:5354446979:init=1 game=SpaceEngineersGame updating=yes"
-wait 1
+expect world events~"modmsg:5354446979:init=1 game=SpaceEngineersGame updates=60+"
 watch clear
+wait 1
 modmsg 5354446978 ask
-expect world events~"updating=yes"
+expect world events~"updates=60+"
 watch off
 watch clear
 

@@ -75,7 +75,7 @@ def plugin(bin64):
         code, out = dotnet_build(project / 'SETestKit.FeaturePlugin.csproj', '-t:Rebuild', '-o', to, env={'SETK_BIN64': str(bin64)})
         if code:
             raise Fail('the test plugin did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
-    return Build('plugin', 'SETestKit.FeaturePlugin.dll', '-'.join((game(bin64), stamp(project.glob('*.cs*')))), make)
+    return Build('plugin', 'SETestKit.FeaturePlugin.dll', '-'.join((game(bin64), stamp([*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props']))), make)
 
 
 def adapt(bin64):

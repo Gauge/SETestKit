@@ -48,9 +48,9 @@ namespace SETestKit.FeaturePlugin
 
         static void Ask(object message)
         {
-            string updating = Plugin.Updates > Plugin.UpdatesAsked ? "yes" : "no";
+            int updates = Plugin.Updates - Plugin.UpdatesAsked;     // since it was last asked: a second of the game is 60
             Plugin.UpdatesAsked = Plugin.Updates;
-            MyAPIGateway.Utilities.SendModMessage(Answer, "init=" + Plugin.Inits + " game=" + Plugin.Game + " updating=" + updating);
+            MyAPIGateway.Utilities.SendModMessage(Answer, "init=" + Plugin.Inits + " game=" + Plugin.Game + " updates=" + (updates >= 60 ? "60+" : updates.ToString()));
         }
     }
 }

@@ -219,8 +219,11 @@ namespace SETestKit.Testing
                     MyNetworkReader.Process();
                 }
                 if (!Network.Dedicated)
-                {
                     MyGuiSandbox.Update(16);
+                foreach (IHandleInputPlugin plugin in MyPlugins.HandleInputPlugins)
+                    plugin.HandleInput();
+                if (!Network.Dedicated)
+                {
                     MyGuiSandbox.HandleInput();
                     MySession.Static.HandleInput();
                 }
@@ -234,13 +237,14 @@ namespace SETestKit.Testing
                     MyMultiplayer.Static?.ReplicationLayer.AdvanceSyncTime();
                 MySession.Static.Update(MySandboxGame.Static.TotalTime);
                 if (!Network.Dedicated)
-                {
                     MyGuiSandbox.HandleInputAfterSimulation();
+                foreach (IPlugin plugin in MyPlugins.Plugins)
+                    plugin.Update();
+                if (!Network.Dedicated)
+                {
                     Screens.Draw();
                     Sounds.Static.Tick();
                 }
-                foreach (IPlugin plugin in MyPlugins.Plugins)
-                    plugin.Update();
                 Particles.Tick();
                 Later.EndTick();
                 if (Network.Active)
@@ -289,7 +293,7 @@ namespace SETestKit.Testing
         {
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
                 Look.Field(typeof(MyPlugins), part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
-            // Client plugins, as the game's -plugin loads them: their types join the game's (session components, blocks), their IPlugin runs.
+            // Client plugins (SIM_PLUGINS), loaded as the dedicated server loads its plugins: their types join the game's (session components, blocks), their IPlugin runs.
             string plugins = Environment.GetEnvironmentVariable("SIM_PLUGINS");
             if (string.IsNullOrWhiteSpace(plugins))
                 return;
