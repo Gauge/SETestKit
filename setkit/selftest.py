@@ -743,8 +743,16 @@ def test_engine():
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)
-    engine = sim.Engine(Context(features))
-    setk('sim', 'do', 'expect player exists=true', cwd=features, SIM_IDLE='0.05')
+
+
+def test_plugins():
+    print('client plugins (tests/plugins, apart from tests/features: there no plugin loads)')
+    folder = KIT / 'tests/plugins'
+    code, out = setk('sim', 'test', cwd=folder)
+    setk('sim', 'down', cwd=folder)
+    check(code == 0 and re.search(r'^(\d+) of \1 scenarios passed', out, re.M), "the kit's test plugin loads, runs every tick and patches the game, for joined players too", out)
+    engine = sim.Engine(Context(folder))
+    setk('sim', 'do', 'expect player exists=true', cwd=folder, SIM_IDLE='0.05')
     for _ in range(240):
         if not engine.running():
             break
@@ -927,6 +935,7 @@ def main(argv):
         check(code == 0, 'game code search finds names, references and descendants', out)
         test_library()
         test_engine()
+        test_plugins()
         test_plain_mod(work)
         test_scaffold(work, '--live' in argv)
         test_update(work)

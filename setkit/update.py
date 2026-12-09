@@ -38,6 +38,7 @@ from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotne
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
+PLUGINS = KIT / 'tests' / 'plugins'     # client plugins, apart: tests/features runs with none
 HOME = kit_out() / 'game'
 FITTED = HOME / 'fitted'    # the code of the last game that all scenarios passed on: to build and compare with, never to run
 NEWS_URL = 'https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=%s&feeds=steam_community_announcements&count=20' % APP
@@ -68,7 +69,7 @@ def build(bin64):
 
 
 def plugin(bin64):
-    """The kit's test plugin, which the engine loads for tests/features as SIM_PLUGINS loads a player's."""
+    """The kit's test plugin, which the engine loads for tests/plugins as SIM_PLUGINS loads a player's."""
     project = KIT / 'testing' / 'SETestKit.FeaturePlugin'
 
     def make(to):

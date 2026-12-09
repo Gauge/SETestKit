@@ -24,7 +24,8 @@ separated by the path separator, loaded as the dedicated server loads its plugin
 Init at start, Update every tick, Dispose when it stops by itself (setk sim down ends it at once). Joined players load
 them too. A new list or a rebuilt plugin starts a new engine at setk test, up and reload; setk sim do keeps the running
 one, so setk sim down first. The engine holds the files open while it runs: stop it before Pulsar rebuilds them.
-The kit's own scenarios load only its test plugin (testing/SETestKit.FeaturePlugin), never SIM_PLUGINS.
+The kit's own scenarios (tests/features) load none; its plugin scenarios (tests/plugins) load only its test plugin
+(testing/SETestKit.FeaturePlugin). Neither reads SIM_PLUGINS.
 """
 import functools
 import hashlib
@@ -45,9 +46,11 @@ USER = '76561190000000001'    # the engine's player: the game keeps a world, and
 
 
 def plugins(ctx, bin64, build=False):
-    """The plugin files the engine loads, path-separated: SIM_PLUGINS, or for the kit's own scenarios only its test plugin
-    (built only when the engine starts)."""
+    """The plugin files the engine loads, path-separated: SIM_PLUGINS; for the kit's own scenarios none, and for its plugin
+    scenarios (tests/plugins) only its test plugin, built only when the engine starts."""
     if ctx.root == update.FEATURES:
+        return ''
+    if ctx.root == update.PLUGINS:
         return _test_plugin(bin64) if build else str(update.plugin(bin64).program)
     files = [Path(f.strip()).resolve() for f in env('SIM_PLUGINS').split(os.pathsep) if f.strip()]
     missing = [str(f) for f in files if not f.is_file()]

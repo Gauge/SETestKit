@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The kit's test plugin: setk sim loads it for tests/features as SIM_PLUGINS loads a player's (see Plugin.cs). Built like Pulsar's plugins, for .NET Framework. -->
+  <!-- The kit's test plugin: setk sim loads it for tests/plugins as SIM_PLUGINS loads a player's (see Plugin.cs). Built like Pulsar's plugins, for .NET Framework. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>

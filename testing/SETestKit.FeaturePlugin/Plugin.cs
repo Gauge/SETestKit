@@ -9,7 +9,7 @@ using VRage.Utils;
 namespace SETestKit.FeaturePlugin
 {
     /// <summary>
-    /// A client plugin as Pulsar would load one, for tests/features (modding/plugins): it answers a mod message, as Multigrid Projector
+    /// A client plugin as Pulsar would load one, for tests/plugins: it answers a mod message, as Multigrid Projector
     /// answers mods that ask for its API, with what the engine did to it, and renames a block called "plugin probe" with a Harmony patch.
     /// </summary>
     public class Plugin : IPlugin

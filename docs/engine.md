@@ -10,7 +10,7 @@
 - Null renderer: `Screens.cs`, `Particles.cs`
 - Simulation loop: `Host.cs` (time passes only while a command runs, by the mods' clock too in `Clock.cs`)
 - Joined players: a second process (`Guest.cs`) that ticks when the server does, using the game's own replication over `Network*.cs`
-- Client plugins (`SIM_PLUGINS`): `Engine.Assemblies`, `Start`, `Tick` and `Stop`, loaded as the dedicated server loads its plugins; `tests/features` loads only the test plugin in `testing/SETestKit.FeaturePlugin`
+- Client plugins (`SIM_PLUGINS`): `Engine.Assemblies`, `Start`, `Tick` and `Stop`, loaded as the dedicated server loads its plugins; `tests/features` loads none, `tests/plugins` only the test plugin in `testing/SETestKit.FeaturePlugin`
 
 Rules:
 
