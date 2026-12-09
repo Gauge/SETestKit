@@ -41,11 +41,20 @@ def changed(a, b):
     return 100.0 * sum(map(max, far[0::3], far[1::3], far[2::3])) / (a[0] * a[1])
 
 
+def not_held(game, names):
+    """A key or click on what is held would let go of it in the game, but not in the engine: neither does."""
+    held = [n for n in names if game.is_held(n)]
+    if held:
+        raise Fail('%s is held: release it first' % '+'.join(held))
+
+
 def key(live, chord, hold='200'):
+    not_held(live.game, chord.split('+'))
     live.game.key(chord, int(hold))
 
 
 def click(live, x, y, button='1'):
+    not_held(live.game, ['mouse%s' % button])
     width, height = live.game.size()
     live.game.click(pixels(x, width), pixels(y, height), int(button))
 
@@ -63,7 +72,7 @@ def hold(live, chord, x=None, y=None):
         x, y = pixels(x, width), pixels(y, height)
     if game not in HOLDING:
         HOLDING.append(game)
-    game.press(chord, x, y)
+    game.hold(chord, x, y)
 
 
 def release(live, chord=''):
@@ -75,11 +84,10 @@ def let_go():
     failed = []
     while HOLDING:
         game = HOLDING.pop()
-        if game.held:
-            try:
-                game.release()
-            except Fail as e:
-                failed.append(str(e))
+        try:
+            game.release()   # also with nothing held: on Windows that gives the player's window back
+        except Fail as e:
+            failed.append(str(e))
     return failed
 
 

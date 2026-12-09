@@ -142,12 +142,13 @@ int main(int argc, char **argv)
     }
     else if ((!strcmp(cmd, "down") || !strcmp(cmd, "up")) && argc > 2) {
         Bool down = !strcmp(cmd, "down");
-        int b = !strncasecmp(argv[2], "mouse", 5) ? atoi(argv[2] + 5) : 0;
+        int b = !strncasecmp(argv[2], "mouse", 5) && argv[2][5] >= '1' && argv[2][5] <= '3' && !argv[2][6] ? argv[2][5] - '0' : 0;
         if (b) {
             if (down && argc > 4) { XTestFakeMotionEvent(d, -1, atoi(argv[3]), atoi(argv[4]), CurrentTime); XFlush(d); usleep(80000); }
             XTestFakeButtonEvent(d, b, down, CurrentTime); XFlush(d);
         }
         else press(code(sym(argv[2]), argv[2]), down);
+        usleep(50000);     // a frame, so the game sees it
     }
     else if (!strcmp(cmd, "shot") && argc > 3) return shot(strtoul(argv[2], NULL, 0), argv[3]);
     else { fprintf(stderr, "bad command\n"); return 2; }

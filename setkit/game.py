@@ -684,36 +684,45 @@ class Game:
     def shot(self, path, scale):
         png.save(path, *png.shrink(*self.frame(), scale))
 
-    # Keys and mouse buttons held down by setk do hold until release: hold(name, down, x, y) does one.
+    # Keys and mouse buttons held down by setk do hold until release: hold_one(name, down, x, y) does one. A hold_one that
+    # raises has left its key up.
     held = ()
 
-    def press(self, chord, x=None, y=None):
+    def is_held(self, name):
+        return name.lower() in (h.lower() for h in self.held)
+
+    def hold(self, chord, x=None, y=None):
         """Keys and mouse buttons (mouse1-3, numbered as click numbers them) go down and stay down."""
-        for name in chord.split('+'):
-            if name.lower() in map(str.lower, self.held):
-                continue
-            self.held += (name,)
-            try:
-                self.hold(name, True, x, y)
-            except BaseException:
-                self.held = self.held[:-1]
-                if not self.held:
-                    self.let_go()
-                raise
+        try:
+            for name in chord.split('+'):
+                if not self.is_held(name):
+                    self.hold_one(name, True, x, y)
+                    self.held += (name,)
+        finally:
+            if not self.held:
+                self.let_go()
 
     def release(self, chord=''):
-        """Lets go of these, or of all that are held."""
-        names = chord.split('+') if chord else list(reversed(self.held))
-        for name in names:
-            mine = [h for h in self.held if h.lower() == name.lower()]
-            if not mine:
-                raise Fail('%s is not held (held: %s)' % (name, '+'.join(self.held) or 'nothing'))
-            try:
-                self.hold(name, False)
-            finally:
-                self.held = tuple(h for h in self.held if h not in mine)
-        if not self.held:
-            self.let_go()
+        """Lets go of these, or of all that are held. Every one is tried, whatever the others do."""
+        names = list(dict.fromkeys(n.lower() for n in chord.split('+'))) if chord else [h.lower() for h in reversed(self.held)]
+        missing = [n for n in names if not self.is_held(n)]
+        if missing:
+            raise Fail('%s %s not held (held: %s)' % ('+'.join(missing), 'is' if len(missing) == 1 else 'are', '+'.join(self.held) or 'nothing'))
+        failed = []
+        try:
+            for name in names:
+                mine = next(h for h in self.held if h.lower() == name)
+                try:
+                    self.hold_one(mine, False)
+                except Fail as e:
+                    failed.append(str(e))
+                finally:
+                    self.held = tuple(h for h in self.held if h != mine)
+        finally:
+            if not self.held:
+                self.let_go()
+        if failed:
+            raise Fail('; '.join(failed))
 
     def let_go(self):
         """What follows the last release: the player's window back, on Windows."""

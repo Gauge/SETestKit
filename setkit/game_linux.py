@@ -254,7 +254,7 @@ class LinuxGame(Game):
     def key(self, chord, hold=200): self._xse('key', chord, hold)
     def type(self, text): self._xse('type', text)
 
-    def hold(self, name, down, x=None, y=None):
+    def hold_one(self, name, down, x=None, y=None):
         place = (self.width // 2 if x is None else x, self.height // 2 if y is None else y) if down else ()
         self._xse('down' if down else 'up', name, *place)
 
