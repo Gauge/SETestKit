@@ -965,8 +965,10 @@ namespace SETestKitBridge
 				throw new Mistake("no grid, blueprint or prefab '" + source + "' to project");
 			Vector3I? off = offText == null ? (Vector3I?)null : Vector3I.Round(Vector(offText));
 			Vector3I? rot = rotText == null ? (Vector3I?)null : Vector3I.Round(Vector(rotText));
+			bool keepids = args.Flag("keepids");
 			bool closeTerminal = false, closing = false;
-			if (args.Flag("keepids"))
+			IMyCubeGrid previous = keepids ? proj.ProjectedGrid : null;
+			if (keepids)
 				closeTerminal = LoadProjectionKeepingIds(proj, ob);
 			else
 				proj.SetProjectedGrid(ob);
@@ -984,6 +986,7 @@ namespace SETestKitBridge
 					return false;
 				}
 				if (!proj.IsProjecting || proj.ProjectedGrid == null) return false;
+				if (keepids && proj.ProjectedGrid == previous) return false;
 				if (!adjusted)
 				{
 					if (off.HasValue) proj.ProjectionOffset = off.Value;
@@ -1034,14 +1037,19 @@ namespace SETestKitBridge
 				}
 				catch (Exception e)
 				{
-					// LoadBlueprint ends by opening the projector's control panel, as when the blueprint screen closes, after the projection
-					// was requested. A dedicated server has no terminal to open.
+					// LoadBlueprint ends by opening the projector's control panel, as when the blueprint screen closes, whether
+					// reading the file worked or not. A dedicated server has no terminal to open; MyBlueprintUtils.LoadPrefab
+					// writes the B5 cache only after DeserializeXML succeeded.
 					if (!MyAPIGateway.Utilities.IsDedicated || e.StackTrace == null || !e.StackTrace.Contains("MyGuiScreenTerminal.Show"))
 						throw;
-					loaded = true;
+					loaded = Exists(cache);
 				}
 				if (!loaded)
+				{
+					if (!hadTerminal && MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.None)
+						MyAPIGateway.Gui.CloseTerminalScreen();
 					throw new Exception("the game could not load the projection from " + path);
+				}
 				return !hadTerminal && MyAPIGateway.Gui.GetCurrentScreen != MyTerminalPageEnum.None;
 			}
 			finally
