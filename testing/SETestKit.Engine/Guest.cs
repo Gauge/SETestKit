@@ -53,6 +53,7 @@ namespace SETestKit.Testing
                     File.Delete(Path.Combine(storage, "ready.txt"));
                 used = DateTime.UtcNow;
             }
+            Engine.Stop();
             return 0;
         }
 

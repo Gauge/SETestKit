@@ -19,6 +19,9 @@ It makes no pictures, but knows which sounds play, what LCDs show, and what glow
 looks, or that say "# needs the game", are left to setk live test.
 
 SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
+SIM_PLUGINS: client plugin .dll files (Pulsar builds them in %APPDATA%/Pulsar/Legacy/GitHub/<name>/Bin/plugin.dll),
+separated by the path separator, loaded as the game's own -plugin does: Init at start, Update every tick, Dispose at exit.
+The kit's own engine check runs without them.
 """
 import hashlib
 import os
@@ -34,6 +37,11 @@ from .live import BRIDGE, CRASH, Live, run
 
 COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 'deploy', 'say', 'key', 'click')
 USER = '76561190000000001'    # the engine's player: the game keeps a world, and what mods write in it, in a folder of that name
+
+
+def plugins():
+    """SIM_PLUGINS, for the engine's stamp: another list of plugins starts a new engine."""
+    return ' plugins=' + env('SIM_PLUGINS').strip() if env('SIM_PLUGINS').strip() else ''
 
 
 class Engine(Game):
@@ -67,7 +75,7 @@ class Engine(Game):
 
     def version(self):
         """The build of the engine and game that would start now."""
-        return str(update.program(self.bin64, update.state(self.bin64).get('use')).program)
+        return str(update.program(self.bin64, update.state(self.bin64).get('use')).program) + plugins()
 
     def start(self, *arguments):
         program, note = update.settle(self.ctx)
@@ -82,7 +90,7 @@ class Engine(Game):
             started = program.start((self.roaming, *arguments), prefix=prefix, cwd=str(self.roaming),
                                     env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdout=out, stderr=out, **detached)
         self.pid.write_text(str(started.pid), encoding='utf-8')
-        write_text(self.made, str(program.program))
+        write_text(self.made, str(program.program) + plugins())
         while not self.running():
             if started.poll() is not None:
                 raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:]

@@ -410,7 +410,7 @@ def fit(bin64):
 
 def scenarios(bin64, *names):
     """(how many there are, those that fail, all it printed)"""
-    env = {k: v for k, v in os.environ.items() if k not in ('SETK_CONFIG', 'LT_MOD', 'LT_SOURCE')}
+    env = {k: v for k, v in os.environ.items() if k not in ('SETK_CONFIG', 'LT_MOD', 'LT_SOURCE', 'SIM_PLUGINS')}
     out, _ = [subprocess.run([sys.executable, str(KIT / 'setk'), 'sim', *command], cwd=str(FEATURES), env=dict(env, SETK_BIN64=str(bin64), SETK_NO_NEWS='1'), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace').replace('\r\n', '\n') for command in (['test', *names], ['down'])]
     total = re.search(r'^\d+ of (\d+) scenarios passed', out, re.M)

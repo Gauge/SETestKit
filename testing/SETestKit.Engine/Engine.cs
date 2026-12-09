@@ -124,6 +124,21 @@ namespace SETestKit.Testing
             MyFakes.ENABLE_SCRIPTS = false;     // LoadingStep loads them
             MySession.LoadingStep += LoadingStep;
             Look.Report();
+            Thread screens = MyScreenManager.UpdateThread;
+            MyScreenManager.UpdateThread = Thread.CurrentThread;     // in the game the screens are up before plugins start; here they come with the world
+            foreach (IPlugin plugin in MyPlugins.Plugins)
+            {
+                MyLog.Default.WriteLine("Plugin Init: " + plugin.GetType());
+                plugin.Init(game);
+            }
+            MyScreenManager.UpdateThread = screens;
+        }
+
+        /// <summary>What the game does at exit: each plugin's Dispose.</summary>
+        internal static void Stop()
+        {
+            if (MyPlugins.Loaded)
+                MyPlugins.Unload();
         }
 
         static readonly AnyCaseFiles Files = new AnyCaseFiles();
@@ -224,6 +239,8 @@ namespace SETestKit.Testing
                     Screens.Draw();
                     Sounds.Static.Tick();
                 }
+                foreach (IPlugin plugin in MyPlugins.Plugins)
+                    plugin.Update();
                 Particles.Tick();
                 Later.EndTick();
                 if (Network.Active)
@@ -272,6 +289,12 @@ namespace SETestKit.Testing
         {
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
                 Look.Field(typeof(MyPlugins), part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
+            // Client plugins, as the game's -plugin loads them: their types join the game's (session components, blocks), their IPlugin runs.
+            string plugins = Environment.GetEnvironmentVariable("SIM_PLUGINS");
+            if (string.IsNullOrWhiteSpace(plugins))
+                return;
+            MyPlugins.RegisterUserAssemblyFiles(plugins.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Path.GetFullPath).ToList());
+            MyPlugins.Load();
         }
     }
 }
