@@ -21,7 +21,7 @@ namespace SETestKit.Testing
         };
 
         readonly HashSet<MyKeys> down = new HashSet<MyKeys>();
-        readonly HashSet<MyKeys> held = new HashSet<MyKeys>();     // by press, until release
+        readonly HashSet<MyKeys> held = new HashSet<MyKeys>();     // by setk do hold, until release
         readonly List<char> typed = new List<char>();
         MyMouseState mouse, heldMouse;
 
@@ -86,12 +86,21 @@ namespace SETestKit.Testing
             mouse.RightButton = button == 3;
         }
 
-        /// <summary>Lets go of what key and click pressed; what press holds stays down.</summary>
+        /// <summary>Lets go of what key and click pressed; what hold holds stays down.</summary>
         internal void Release()
         {
             down.Clear();
             down.UnionWith(held);
             mouse = default(MyMouseState);
+        }
+
+        /// <summary>Lets go of everything, held or not: a world that unloads leaves nothing down for the next.</summary>
+        internal void Clear()
+        {
+            held.Clear();
+            heldMouse = default(MyMouseState);
+            typed.Clear();
+            Release();
         }
 
         public void AddChar(char letter) { typed.Add(letter); }
