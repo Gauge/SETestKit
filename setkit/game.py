@@ -539,6 +539,12 @@ def recover_if_needed(check_mods=False):
     return recover(game(ctx))
 
 
+def mouse_button(name):
+    """1, 2 or 3 for mouse1, mouse2, mouse3 (left, middle, right); 0 for a key."""
+    found = re.fullmatch(r'mouse([123])', name, re.I)
+    return int(found.group(1)) if found else 0
+
+
 def game(ctx):
     if WINDOWS:
         from .game_windows import WindowsGame
@@ -677,6 +683,40 @@ class Game:
 
     def shot(self, path, scale):
         png.save(path, *png.shrink(*self.frame(), scale))
+
+    # Keys and mouse buttons held down by setk do hold until release: hold(name, down, x, y) does one.
+    held = ()
+
+    def press(self, chord, x=None, y=None):
+        """Keys and mouse buttons (mouse1-3, numbered as click numbers them) go down and stay down."""
+        for name in chord.split('+'):
+            if name.lower() in map(str.lower, self.held):
+                continue
+            self.held += (name,)
+            try:
+                self.hold(name, True, x, y)
+            except BaseException:
+                self.held = self.held[:-1]
+                if not self.held:
+                    self.let_go()
+                raise
+
+    def release(self, chord=''):
+        """Lets go of these, or of all that are held."""
+        names = chord.split('+') if chord else list(reversed(self.held))
+        for name in names:
+            mine = [h for h in self.held if h.lower() == name.lower()]
+            if not mine:
+                raise Fail('%s is not held (held: %s)' % (name, '+'.join(self.held) or 'nothing'))
+            try:
+                self.hold(name, False)
+            finally:
+                self.held = tuple(h for h in self.held if h not in mine)
+        if not self.held:
+            self.let_go()
+
+    def let_go(self):
+        """What follows the last release: the player's window back, on Windows."""
 
     @staticmethod
     def wait(done, seconds):

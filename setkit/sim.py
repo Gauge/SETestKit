@@ -127,6 +127,10 @@ class Engine(Game):
     def type(self, text): self.use('type ' + text)
     def click(self, x, y, button=1): self.use('click %s %s %s' % (x, y, button))
 
+    def hold(self, name, down, x=None, y=None):
+        w, h = self.size()
+        self.use('%s %s %s %s' % ('press' if down else 'release', name, w // 2 if x is None else x, h // 2 if y is None else y))
+
     def frame(self):
         raise Fail('pictures need the real game: setk live')
 

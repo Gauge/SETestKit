@@ -2523,6 +2523,30 @@ class TestRunner(unittest.TestCase):
             self.assertIn('10,20,30', res[-1][2])
             self.assertIn('0,0,0', res[-1][2])
 
+        # hold keeps keys and buttons down across commands; the end of the run lets go, even after a failure
+        class Hands(game.Game):
+            def __init__(self):
+                self.calls = []
+            def size(self): return 1000, 500
+            def hold(self, name, down, x=None, y=None): self.calls.append((name, down, x, y))
+            def let_go(self): self.calls.append('back')
+        with tempfile.TemporaryDirectory() as td:
+            live = _FakeLive(self._make_mod(Path(td) / 'mod', {}))
+            live.game = hands = Hands()
+            ctrl = ctrl_mod.Control(live)
+            with patch.object(ctrl, 'send', return_value=[('err', 3, 'no answer')]):
+                res = ctrl.run(['hold mouse3', 'hold shift+mouse2 50% 10%', 'expect player lock=wall', 'release mouse3'])
+            self.assertEqual(hands.calls, [('mouse3', True, None, None), ('shift', True, 500, 50), ('mouse2', True, 500, 50),
+                                           ('mouse2', False, None, None), ('shift', False, None, None), ('mouse3', False, None, None), 'back'])
+            self.assertEqual(hands.held, ())
+            hands.calls = []
+            res = ctrl.run(['hold mouse3', 'release mouse3', 'release mouse1'])
+            self.assertEqual(hands.calls, [('mouse3', True, None, None), ('mouse3', False, None, None), 'back'])
+            self.assertEqual(res[-1][:2], ('err', 3))
+            self.assertIn('mouse1 is not held', res[-1][2])
+            res = ctrl.run(['hold mouse3 50%'])
+            self.assertIn('a place needs both', res[-1][2])
+
         # report() with scenario formats both fail and err as FAIL <scenario> line N: ...
         lines = ctrl_mod.report([('fail', 3, 'charge is 0'), ('err', 7, 'timed out')], True, scenario='power')
         self.assertEqual(lines, ['FAIL power line 3: charge is 0', 'FAIL power line 7: timed out'])

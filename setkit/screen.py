@@ -50,6 +50,39 @@ def click(live, x, y, button='1'):
     live.game.click(pixels(x, width), pixels(y, height), int(button))
 
 
+HOLDING = []  # games that hold a key or button: let go when the commands end, whatever happened
+
+
+def hold(live, chord, x=None, y=None):
+    """Keys and mouse buttons (mouse1-3) stay down until release, or until the commands end."""
+    game = live.game
+    if (x is None) != (y is None):
+        raise Fail('hold <chord> [<x> <y>]: a place needs both')
+    if x is not None:
+        width, height = game.size()
+        x, y = pixels(x, width), pixels(y, height)
+    if game not in HOLDING:
+        HOLDING.append(game)
+    game.press(chord, x, y)
+
+
+def release(live, chord=''):
+    live.game.release(chord)
+
+
+def let_go():
+    """Lets go of everything still held. Real input left down would stay down after setk ends."""
+    failed = []
+    while HOLDING:
+        game = HOLDING.pop()
+        if game.held:
+            try:
+                game.release()
+            except Fail as e:
+                failed.append(str(e))
+    return failed
+
+
 def type_(live, *text):
     live.game.type(' '.join(text))
 
@@ -92,4 +125,4 @@ def looks(live, name, where='', *options):
     return 'fail', '%.3g%% of %s looks different (%s, was %s). If that is right: SETK_ACCEPT=1' % (share, name, path, kept)
 
 
-STEPS = {'key': key, 'click': click, 'type': type_, 'shot': shot, 'looks': looks}
+STEPS = {'key': key, 'click': click, 'hold': hold, 'release': release, 'type': type_, 'shot': shot, 'looks': looks}

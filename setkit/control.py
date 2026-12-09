@@ -19,6 +19,8 @@ ERRORS   throws <text>     passes when the mod logged an error with that text si
 
 SCREEN   for what scripts cannot reach. Places are pixels or percent (50%); a part is left,top,width,height
   key <chord> [ms]            like ctrl+shift+t     click <x> <y> [button]     type <text>
+  hold <chord> [<x> <y>]      keys and mouse1-3 (left, middle, right) stay down     release [chord]  lets go (of all)
+                              until release or the end of the commands; a button goes down at x y, or mid-window
   shot [name] [part]          a screenshot to look at
   looks <name> [part] [within=3] [off=1]    it still looks as it did the first time (off: percent that may differ)
 
@@ -33,7 +35,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import steps
+from . import screen, steps
 from .common import KIT, Context, Fail, alone, read_text, remove, replace_file, write_text
 from .game import check_lease, finish_lease, lease_alive, recover, write_lease
 from .live import Live
@@ -194,6 +196,14 @@ class Control:
     def run(self, lines):
         """Runs a script, across reloads and machines. A failed command stops what follows it."""
         results = []
+        try:
+            self._run(lines, results)
+        finally:  # a key or button still held stays down after setk ends: on the player's own machine, on Windows
+            for problem in screen.let_go():
+                results.append(('err', self.last_line, 'could not let go: ' + problem))
+        return results
+
+    def _run(self, lines, results):
         lines = [clean(i, line) for i, line in enumerate(lines, 1)]
         if any(line.lower().split()[:1] in (['save'], ['reload'], ['upgrade']) for line in lines):
             self.live.changed.touch()
@@ -218,7 +228,6 @@ class Control:
                     results.append(('err', first, str(e)))
             if results and results[-1][0] == 'err':
                 break
-        return results
 
     def outside(self, words, number, player):
         """One command that is not the bridge's."""
@@ -228,7 +237,7 @@ class Control:
             if not player:
                 raise Fail('leave is for a joined player: client leave')
             self.live.player(player).leave()
-        elif player and step not in ('key', 'click', 'type'):
+        elif player and step not in ('key', 'click', 'hold', 'release', 'type'):
             raise Fail('%s is not for a joined player' % step)
         elif step == 'upgrade':
             failed = [r for r in self.send(['save'], number) if r[0] == 'err']
