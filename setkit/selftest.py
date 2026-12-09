@@ -18,11 +18,12 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import control, faults, how, lint, live as livegame, png, scenarios, screen, update, version, world
+from . import control, faults, how, lint, live as livegame, png, scenarios, screen, sim, update, version, world
 from .common import KIT, Context, Fail, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
 from .game import Game
 
@@ -713,7 +714,7 @@ def test_knowledge():
     section = dict(how.reference())[next(n for n, _ in how.reference() if n.startswith('setk.ini'))]
     check(len(settings) > 15 and all(re.search(r'\b%s\b' % key, section) for _, key in settings), 'every setting of setk.ini is explained',
           sorted(key for _, key in settings if not re.search(r'\b%s\b' % key, section)))
-    variables = set(re.findall(r"(?:env|environ\.get)\('((?:LT|LIVE|SETK)_\w+)'", code)) | {'SETK_ACCEPT'}
+    variables = set(re.findall(r"(?:env|environ\.get)\('((?:LT|LIVE|SETK|SIM)_\w+)'", code)) | {'SETK_ACCEPT', 'SIM_IDLE'}
     check(all(v in texts for v in variables), 'every environment variable is explained', sorted(v for v in variables if v not in texts))
 
 
@@ -742,6 +743,14 @@ def test_engine():
     setk('sim', 'down', cwd=features)
     code, out = setk('sim', 'status', cwd=features)
     check('not running' in out, 'down stops it', out)
+    engine = sim.Engine(Context(features))
+    setk('sim', 'do', 'expect player exists=true', cwd=features, SIM_IDLE='0.05')
+    for _ in range(240):
+        if not engine.running():
+            break
+        time.sleep(.25)
+    log = read_text(engine.roaming / 'game.log') if (engine.roaming / 'game.log').is_file() else ''
+    check(not engine.running() and re.search(r'SETestKit plugin: Dispose after [1-9]', log), 'a plugin gets Dispose when the engine stops by itself', log[-1500:])
 
 
 def test_update(work):

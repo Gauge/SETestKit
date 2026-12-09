@@ -67,6 +67,17 @@ def build(bin64):
     return Build('engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), sources())), make)
 
 
+def plugin(bin64):
+    """The kit's test plugin, which the engine loads for tests/features as SIM_PLUGINS loads a player's."""
+    project = KIT / 'testing' / 'SETestKit.FeaturePlugin'
+
+    def make(to):
+        code, out = dotnet_build(project / 'SETestKit.FeaturePlugin.csproj', '-t:Rebuild', '-o', to, env={'SETK_BIN64': str(bin64)})
+        if code:
+            raise Fail('the test plugin did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
+    return Build('plugin', 'SETestKit.FeaturePlugin.dll', '-'.join((game(bin64), stamp(project.glob('*.cs*')))), make)
+
+
 def adapt(bin64):
     """The engine built for the last game it fitted, without what is gone in this one."""
     fitted = FITTED / 'Bin64'

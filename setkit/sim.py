@@ -20,13 +20,15 @@ looks, or that say "# needs the game", are left to setk live test.
 
 SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT_SOURCE: as in setk live.
 SIM_PLUGINS: client plugin .dll files (Pulsar builds them in %APPDATA%/Pulsar/Legacy/GitHub/<name>/Bin/plugin.dll),
-separated by the path separator, loaded as the game's own -plugin does: Init at start, Update every tick, Dispose at exit.
-The kit's own engine check runs without them.
+separated by the path separator, loaded as the game's own -plugin does: Init at start, Update every tick, Dispose when it
+stops by itself (setk sim down ends it at once). Joined players load them too. The kit's own scenarios use only its test
+plugin (testing/SETestKit.FeaturePlugin).
 """
 import hashlib
 import os
 import re
 import signal
+import sys
 import time
 from pathlib import Path
 
@@ -39,9 +41,22 @@ COMMANDS = ('up', 'down', 'reload', 'test', 'errors', 'log', 'status', 'world', 
 USER = '76561190000000001'    # the engine's player: the game keeps a world, and what mods write in it, in a folder of that name
 
 
-def plugins():
-    """SIM_PLUGINS, for the engine's stamp: another list of plugins starts a new engine."""
-    return ' plugins=' + env('SIM_PLUGINS').strip() if env('SIM_PLUGINS').strip() else ''
+def plugins(ctx, bin64):
+    """SIM_PLUGINS, and for the kit's own scenarios its test plugin. Part of the engine's stamp: another list starts a new engine."""
+    files = [f.strip() for f in env('SIM_PLUGINS').split(os.pathsep) if f.strip()]
+    if ctx.root == update.FEATURES:
+        plugin = update.plugin(bin64)
+        try:
+            plugin.ensure()
+            files.append(str(plugin.program))
+        except Fail as e:       # the engine goes on without it; modding/plugins then fails
+            if not _unbuilt:
+                print('setk: %s' % e, file=sys.stderr, flush=True)
+            _unbuilt.append(e)
+    return os.pathsep.join(files)
+
+
+_unbuilt = []
 
 
 class Engine(Game):
@@ -75,7 +90,8 @@ class Engine(Game):
 
     def version(self):
         """The build of the engine and game that would start now."""
-        return str(update.program(self.bin64, update.state(self.bin64).get('use')).program) + plugins()
+        loaded = plugins(self.ctx, self.bin64)
+        return str(update.program(self.bin64, update.state(self.bin64).get('use')).program) + (' plugins=' + loaded if loaded else '')
 
     def start(self, *arguments):
         program, note = update.settle(self.ctx)
@@ -86,11 +102,12 @@ class Engine(Game):
         self.roaming.mkdir(parents=True, exist_ok=True)
         for old in (self.newest_log(), self.roaming / 'paused.txt', self.port):
             remove(old)
+        loaded = plugins(self.ctx, self.bin64)
         with open(self.roaming / 'output.txt', 'wb') as out:
             started = program.start((self.roaming, *arguments), prefix=prefix, cwd=str(self.roaming),
-                                    env=dict(os.environ, SETK_BIN64=str(self.bin64)), stdout=out, stderr=out, **detached)
+                                    env=dict(os.environ, SETK_BIN64=str(self.bin64), SIM_PLUGINS=loaded), stdout=out, stderr=out, **detached)
         self.pid.write_text(str(started.pid), encoding='utf-8')
-        write_text(self.made, str(program.program) + plugins())
+        write_text(self.made, str(program.program) + (' plugins=' + loaded if loaded else ''))
         while not self.running():
             if started.poll() is not None:
                 raise Fail('the engine did not start\n' + read_text(self.roaming / 'output.txt')[-2000:]
