@@ -2592,7 +2592,7 @@ class TestRunner(unittest.TestCase):
             sent = []
 
             @contextmanager
-            def front():
+            def front(keep=False):
                 yield 1
             with patch.object(gw, 'mouse', side_effect=sent.append), patch.object(win, 'focused', front), \
                     patch.object(win, 'client', return_value=(960, 540)), patch.object(win, '_point'), \
@@ -2601,6 +2601,16 @@ class TestRunner(unittest.TestCase):
                     win.hold('mouse3')
             self.assertEqual(sent, list(gw.BUTTONS[3]))
             self.assertEqual(win.held, ())
+
+            # the first hold keeps the game in front: behind another window the game lets go of the button
+            win = object.__new__(gw.WindowsGame)
+            with patch.object(gw, 'mouse'), patch.object(win, '_take', return_value=1), \
+                    patch.object(win, 'client', return_value=(960, 540)), patch.object(win, '_point'), \
+                    patch.object(gw.time, 'sleep'), patch.object(win, '_give_back') as give_back:
+                win.hold('mouse3')
+                self.assertFalse(give_back.called)
+                win.release()
+                self.assertTrue(give_back.called)
 
         # report() with scenario formats both fail and err as FAIL <scenario> line N: ...
         lines = ctrl_mod.report([('fail', 3, 'charge is 0'), ('err', 7, 'timed out')], True, scenario='power')

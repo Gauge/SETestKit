@@ -277,15 +277,16 @@ class WindowsGame(Game):
         return self.client(self.window())
 
     @contextmanager
-    def focused(self):
+    def focused(self, keep=False):
         """The game in front, for as long as the input takes; then the player's window and cursor back.
-        While a key or button is held (setk do hold) it stays in front: the game lets go of all input in a frame it is not."""
+        While a key or button is held (setk do hold) it stays in front, and keep leaves it there for the one
+        going down now: the game lets go of all input in a frame it is not in front."""
         hwnd = self._take()
         try:
             yield hwnd
             time.sleep(.2)
         finally:
-            if not self.held:
+            if not (keep or self.held):
                 self._give_back()
 
     def _take(self):
@@ -371,7 +372,7 @@ class WindowsGame(Game):
             return
         sent = False
         try:
-            with self.focused() as hwnd:
+            with self.focused(keep=True) as hwnd:
                 if button:
                     width, height = self.client(hwnd)
                     self._point(hwnd, width // 2 if x is None else x, height // 2 if y is None else y)
