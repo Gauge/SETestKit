@@ -1,0 +1,22 @@
+# Keys and mouse buttons held across commands: hold, then release, or the end of the commands lets go.
+expect world held=none
+hold mouse3
+wait 1
+expect world held=mouse3
+# other input meanwhile leaves it held
+click 50% 50% 2
+key page_down
+wait 1
+expect world held=mouse3
+hold shift+mouse2
+wait 1
+expect world held=mouse2+mouse3+shift
+release mouse2
+wait 1
+expect world held=mouse3+shift
+release
+wait 1
+expect world held=none
+hold mouse1 50% 50%
+wait 1
+expect world held=mouse1

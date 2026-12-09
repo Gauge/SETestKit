@@ -193,6 +193,12 @@ namespace SETestKit.Testing
                     Hands.Both.AddChar(letter);
             else if (words[0] == "click")
                 Hands.Both.Click(int.Parse(rest[0]), int.Parse(rest[1]), int.Parse(rest[2]));
+            else if (words[0] == "hold" || words[0] == "release")
+            {
+                if (!Hands.Both.Hold(rest[0], words[0] == "hold", int.Parse(rest[1]), int.Parse(rest[2])))
+                    File.WriteAllText(Path.Combine(data, "refused.txt"), "no such key: " + rest[0]);
+                time = 1;
+            }
             else if (Hands.Both.Press(rest[0]))
                 time = Math.Max(1, int.Parse(rest[1]) * 60 / 1000);
             else
@@ -200,7 +206,7 @@ namespace SETestKit.Testing
             return time + 2;
         }
 
-        /// <summary>key ctrl+t 200, click 960 540 1, or type some text. Done when the file is gone.</summary>
+        /// <summary>key ctrl+t 200, click 960 540 1, hold mouse3 960 540, release mouse3 960 540, or type some text. Done when the file is gone.</summary>
         static void Use(string input)
         {
             int total = BeginInput(input);

@@ -41,7 +41,7 @@ class Engine(Game):
     low = True
 
     def __init__(self, ctx, player=''):
-        self.ctx, self.bin64 = ctx, Path(ctx.bin64)
+        self.ctx, self.bin64, self.player = ctx, Path(ctx.bin64), player
         self.library = steamapps_of(ctx.bin64)
         home = kit_out() / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
         self.mods = home / 'Mods'
@@ -105,17 +105,20 @@ class Engine(Game):
     def size(self):
         return 1920, 1080
 
-    def use(self, text):
-        """The keyboard or the mouse: Host.Use."""
+    def use(self, text, patience=None):
+        """The keyboard or the mouse: Host.Use. Patience: real seconds to wait for the engine to take it."""
         if self.mode() == 'dedicated':
             raise Fail('a dedicated server has no keyboard, mouse or screen: client %s' % text)
-        place = self.roaming / 'input.txt'
+        place, limit = self.roaming / 'input.txt', patience and time.time() + patience
         write_text(self.roaming / 'input.tmp', text)
         replace_file(self.roaming / 'input.tmp', place)
         while place.is_file():
             if not self.running():
                 remove(place)
                 raise Fail('the engine stopped during: %s' % text)
+            if limit and time.time() > limit:
+                remove(place)
+                raise Fail('the engine did not take "%s" within %d s: it is frozen, paused or still on the last command' % (text, patience))
             time.sleep(.01)
         refused = self.roaming / 'refused.txt'
         if refused.is_file():
@@ -126,6 +129,13 @@ class Engine(Game):
     def key(self, chord, hold=200): self.use('key %s %s' % (chord, hold))
     def type(self, text): self.use('type ' + text)
     def click(self, x, y, button=1): self.use('click %s %s %s' % (x, y, button))
+
+    def hold_one(self, name, down, x=None, y=None):
+        if not down and self.player and not (self.roaming / 'Storage' / ('%s_%s' % (BRIDGE, BRIDGE)) / 'ready.txt').is_file():
+            return  # a player who left: the engine let go of everything when it left the world
+        w, h = self.size()
+        self.use('%s %s %s %s' % ('hold' if down else 'release', name, w // 2 if x is None else x, h // 2 if y is None else y),
+                 None if down else 10)
 
     def frame(self):
         raise Fail('pictures need the real game: setk live')
@@ -192,6 +202,7 @@ class Sim(Live):
     inbox = 'ask.txt'   # Host.cs hands them on
 
     def __init__(self):
+        self._machines = {}
         super().__init__()
         self.mode = self.game.mode()    # how to load the world: offline, hosted (players can join) or dedicated
 
@@ -276,16 +287,22 @@ class Sim(Live):
     def expect_players(self, text):
         """Starts the machines of the players a script names, while something else goes on: it takes a while."""
         for number in set(re.findall(r'^\s*client(\d*)\s', text, re.I | re.M)):
-            Player(self, int(number or 1)).start()
+            self.machine(int(number or 1)).start()
+
+    def machine(self, number):
+        """One object per player, so what they hold is known from one command to the next."""
+        if number not in self._machines:
+            self._machines[number] = Player(self, number)
+        return self._machines[number]
 
     def players(self):
         """Their machines, joined or not."""
-        found = (Player(self, int(p.name[6:] or 1)) for p in sorted((self.game.state / 'players').glob('client*')))
+        found = (self.machine(int(p.name[6:] or 1)) for p in sorted((self.game.state / 'players').glob('client*')))
         return [p for p in found if p.game.running()]
 
     def player(self, number):
         """Joins when not there."""
-        player = Player(self, number)
+        player = self.machine(number)
         if not player.joined():
             player.join()
         return player
