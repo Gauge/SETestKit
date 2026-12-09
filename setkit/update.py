@@ -38,6 +38,7 @@ from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotne
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
+PLUGINS = KIT / 'tests' / 'plugins'     # client plugins, apart: tests/features runs with none
 HOME = kit_out() / 'game'
 FITTED = HOME / 'fitted'    # the code of the last game that all scenarios passed on: to build and compare with, never to run
 NEWS_URL = 'https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=%s&feeds=steam_community_announcements&count=20' % APP
@@ -65,6 +66,17 @@ def build(bin64):
         if code:
             raise Fail('the engine did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
     return Build('engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), sources())), make)
+
+
+def plugin(bin64):
+    """The kit's test plugin, which the engine loads for tests/plugins as SIM_PLUGINS loads a player's."""
+    project = KIT / 'testing' / 'SETestKit.FeaturePlugin'
+
+    def make(to):
+        code, out = dotnet_build(project / 'SETestKit.FeaturePlugin.csproj', '-t:Rebuild', '-o', to, env={'SETK_BIN64': str(bin64)})
+        if code:
+            raise Fail('the test plugin did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
+    return Build('plugin', 'SETestKit.FeaturePlugin.dll', '-'.join((game(bin64), stamp([*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props']))), make)
 
 
 def adapt(bin64):
@@ -410,7 +422,7 @@ def fit(bin64):
 
 def scenarios(bin64, *names):
     """(how many there are, those that fail, all it printed)"""
-    env = {k: v for k, v in os.environ.items() if k not in ('SETK_CONFIG', 'LT_MOD', 'LT_SOURCE')}
+    env = {k: v for k, v in os.environ.items() if k not in ('SETK_CONFIG', 'LT_MOD', 'LT_SOURCE', 'SIM_PLUGINS')}
     out, _ = [subprocess.run([sys.executable, str(KIT / 'setk'), 'sim', *command], cwd=str(FEATURES), env=dict(env, SETK_BIN64=str(bin64), SETK_NO_NEWS='1'), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace').replace('\r\n', '\n') for command in (['test', *names], ['down'])]
     total = re.search(r'^\d+ of (\d+) scenarios passed', out, re.M)

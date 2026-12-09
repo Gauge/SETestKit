@@ -124,6 +124,21 @@ namespace SETestKit.Testing
             MyFakes.ENABLE_SCRIPTS = false;     // LoadingStep loads them
             MySession.LoadingStep += LoadingStep;
             Look.Report();
+            Thread screens = MyScreenManager.UpdateThread;
+            MyScreenManager.UpdateThread = Thread.CurrentThread;     // in the game the screens are up before plugins start; here they come with the world
+            foreach (IPlugin plugin in MyPlugins.Plugins)
+            {
+                MyLog.Default.WriteLine("Plugin Init: " + plugin.GetType());
+                plugin.Init(game);
+            }
+            MyScreenManager.UpdateThread = screens;
+        }
+
+        /// <summary>What the game does at exit: each plugin's Dispose.</summary>
+        internal static void Stop()
+        {
+            if (MyPlugins.Loaded)
+                MyPlugins.Unload();
         }
 
         static readonly AnyCaseFiles Files = new AnyCaseFiles();
@@ -204,8 +219,11 @@ namespace SETestKit.Testing
                     MyNetworkReader.Process();
                 }
                 if (!Network.Dedicated)
-                {
                     MyGuiSandbox.Update(16);
+                foreach (IHandleInputPlugin plugin in MyPlugins.HandleInputPlugins)
+                    plugin.HandleInput();
+                if (!Network.Dedicated)
+                {
                     MyGuiSandbox.HandleInput();
                     MySession.Static.HandleInput();
                 }
@@ -219,8 +237,11 @@ namespace SETestKit.Testing
                     MyMultiplayer.Static?.ReplicationLayer.AdvanceSyncTime();
                 MySession.Static.Update(MySandboxGame.Static.TotalTime);
                 if (!Network.Dedicated)
-                {
                     MyGuiSandbox.HandleInputAfterSimulation();
+                foreach (IPlugin plugin in MyPlugins.Plugins)
+                    plugin.Update();
+                if (!Network.Dedicated)
+                {
                     Screens.Draw();
                     Sounds.Static.Tick();
                 }
@@ -272,6 +293,12 @@ namespace SETestKit.Testing
         {
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
                 Look.Field(typeof(MyPlugins), part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
+            // Client plugins (SIM_PLUGINS), loaded as the dedicated server loads its plugins: their types join the game's (session components, blocks), their IPlugin runs.
+            string plugins = Environment.GetEnvironmentVariable("SIM_PLUGINS");
+            if (string.IsNullOrWhiteSpace(plugins))
+                return;
+            MyPlugins.RegisterUserAssemblyFiles(plugins.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Path.GetFullPath).ToList());
+            MyPlugins.Load();
         }
     }
 }

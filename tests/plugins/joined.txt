@@ -1,0 +1,7 @@
+# A joined player's game loads the same client plugins (SIM_PLUGINS) as the host: the kit's test plugin answers there too.
+client watch clear
+client watch modmsg 5354446979
+client modmsg 5354446978 ask
+client expect world events~"modmsg:5354446979:init=1 game=SpaceEngineersGame updates=60+" within=2
+client watch off
+client watch clear

@@ -44,6 +44,7 @@ namespace SETestKit.Testing
                     Engine.Start(data, Engine.PlayerId, "Player", mode == "dedicated");
                     while (Play(world))
                         Engine.Unload();
+                    Engine.Stop();
                     Network.Stop();
                     return 0;
                 }
