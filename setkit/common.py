@@ -345,6 +345,34 @@ def niceness(value):
     return ['nice', '-n', str(value)], 0
 
 
+def has_console():
+    """Whether this process is attached to a console, with or without a window (False when started detached or by pythonw)."""
+    return bool(ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_ulong * 1)(), 1))
+
+
+def hidden_options(options):
+    """options for subprocess that open no console window on Windows when setk has no console at all.
+
+    A setk with no console (the update watcher, a pythonw parent) gives every console program it starts a fresh
+    window that flashes up and vanishes. A setk with any console, including one with no window, is left as it
+    was: its children share that console and their output still reaches it.
+    """
+    flags = options.get('creationflags', 0)
+    if WINDOWS and not has_console() and not flags & (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_CONSOLE):
+        return dict(options, creationflags=flags | subprocess.CREATE_NO_WINDOW)
+    return options
+
+
+def hidden_run(*args, **options):
+    """subprocess.run that never opens a console window."""
+    return subprocess.run(*args, **hidden_options(options))
+
+
+def hidden_popen(*args, **options):
+    """subprocess.Popen that never opens a console window."""
+    return subprocess.Popen(*args, **hidden_options(options))
+
+
 _TESTING_WRITABLE = None
 
 
@@ -367,7 +395,7 @@ def heavy(cmd, cwd=None, env=None, shell=False):
     if not _testing_writable():
         run_env.setdefault('_SETK_ARTIFACTS', str(kit_out() / 'artifacts'))
     try:
-        p = subprocess.run(cmd, cwd=cwd and str(cwd), env=run_env, shell=shell, creationflags=flags,
+        p = hidden_run(cmd, cwd=cwd and str(cwd), env=run_env, shell=shell, creationflags=flags,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except FileNotFoundError as e:
         return 127, 'not found: %s' % e

@@ -14,7 +14,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
-from .common import KIT, NOT_SHIPPED, Context, Fail, inside, mdk_projects, read_text, rel_or_abs, write_text
+from .common import KIT, NOT_SHIPPED, Context, Fail, hidden_run, inside, mdk_projects, read_text, rel_or_abs, write_text
 from .lint import definition_id
 
 SKIP = {'bin', 'obj', 'out', '.git'}
@@ -231,7 +231,7 @@ def main(argv):
     print('  ' + ('workshop %s' % workshop[0] if workshop else 'no workshop id (modinfo.sbmi not found)'))
     print('  ' + ('AGENTS.md and CLAUDE.md point to setk guide' if told else
                   'add to %s: test with SETestKit, run setk guide' % next(f.name for f in notes if f.exists())))
-    if shutil.which('git') and subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', 'setk.ini'], stderr=subprocess.DEVNULL).returncode == 0:
+    if shutil.which('git') and hidden_run(['git', '-C', str(root), 'check-ignore', '-q', 'setk.ini'], stderr=subprocess.DEVNULL).returncode == 0:
         print('  git ignores setk.ini: add !setk.ini to .gitignore')
     print('next: setk test')
     return 0
