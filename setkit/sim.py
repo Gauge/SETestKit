@@ -43,7 +43,8 @@ class Engine(Game):
     def __init__(self, ctx, player=''):
         self.ctx, self.bin64 = ctx, Path(ctx.bin64)
         self.library = steamapps_of(ctx.bin64)
-        home = kit_out() / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6]))
+        # No 'gs-': the game's save (MyGridStorageHelper.CopyGridFilesTo) copies every file whose path holds it over the new save.
+        home = kit_out() / 'sim' / ('%s-%s' % (ctx.root.name, hashlib.sha256(str(ctx.config).encode()).hexdigest()[:6])).replace('gs-', 'gs_')
         self.mods = home / 'Mods'
         self.mods.mkdir(parents=True, exist_ok=True)
         self.roaming = self.state = home / 'players' / player if player else home
