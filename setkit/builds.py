@@ -3,7 +3,7 @@ import contextlib
 import os
 import subprocess
 
-from .common import WINDOWS, Fail, alone, kit_out, niceness, remove, write_text
+from .common import WINDOWS, Fail, alone, hidden_popen, kit_out, niceness, remove, write_text
 
 if WINDOWS:
     from .game_windows import started
@@ -60,7 +60,7 @@ class Build:
 
     def start(self, args, prefix=(), **options):
         with self._ready():
-            process = subprocess.Popen([*prefix, 'dotnet', str(self.program), *map(str, args)], stdin=subprocess.DEVNULL, **options)
+            process = hidden_popen([*prefix, 'dotnet', str(self.program), *map(str, args)], stdin=subprocess.DEVNULL, **options)
             token = started(process.pid)
             if token:
                 leases = self.home / 'running' / self.output.name

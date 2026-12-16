@@ -29,7 +29,7 @@ import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
-from .common import (APP, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors,
+from .common import (APP, NOT_SHIPPED, WINDOWS, Context, Fail, alone, build_errors, hidden_run,
                      dotnet_build, find_config, inside, is_link, is_relative_to, read_text, remove, shared_state, steam_libraries, write_text)
 from .workshop import item_id
 from .workshop_posts import COMMUNITY, Steam, clean, number
@@ -43,7 +43,7 @@ else:
 def git(repo, *args, optional=False):
     env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_LFS_SKIP_SMUDGE='1', GIT_NO_LAZY_FETCH='1')
     try:
-        result = subprocess.run(['git', '-C', str(repo), *map(str, args)], capture_output=True,
+        result = hidden_run(['git', '-C', str(repo), *map(str, args)], capture_output=True,
                                 encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL, env=env,
                                 timeout=30 if args[0] == 'ls-remote' else None)
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:

@@ -21,12 +21,11 @@ Prints failures and one line of totals; the whole record is in out/setk/scenario
 up is left up. Exit 1 on any failure.
 """
 import re
-import subprocess
 import time
 from pathlib import Path
 
 from . import sim, version as kit_version
-from .common import Fail, read_text, write_text
+from .common import Fail, hidden_run, read_text, write_text
 from .control import Control, mode, report
 
 _version_noted = False
@@ -72,7 +71,7 @@ def parse_args(argv):
 def _git(cwd, *args):
     """(returncode, stdout) of git in cwd, or (1, '') if git is unavailable."""
     try:
-        r = subprocess.run(['git', *args], cwd=str(cwd), capture_output=True, text=True, check=False)
+        r = hidden_run(['git', *args], cwd=str(cwd), capture_output=True, text=True, check=False)
         return r.returncode, r.stdout.strip()
     except OSError:
         return 1, ''

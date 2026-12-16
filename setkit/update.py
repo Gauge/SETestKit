@@ -34,7 +34,7 @@ from pathlib import Path
 
 from . import version
 from .builds import Build
-from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, kit_out, read_text, remove, steamapps_of, write_text
+from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotnet_build, hidden_run, kit_out, read_text, remove, steamapps_of, write_text
 
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
@@ -411,7 +411,7 @@ def fit(bin64):
 def scenarios(bin64, *names):
     """(how many there are, those that fail, all it printed)"""
     env = {k: v for k, v in os.environ.items() if k not in ('SETK_CONFIG', 'LT_MOD', 'LT_SOURCE')}
-    out, _ = [subprocess.run([sys.executable, str(KIT / 'setk'), 'sim', *command], cwd=str(FEATURES), env=dict(env, SETK_BIN64=str(bin64), SETK_NO_NEWS='1'), stdin=subprocess.DEVNULL,
+    out, _ = [hidden_run([sys.executable, str(KIT / 'setk'), 'sim', *command], cwd=str(FEATURES), env=dict(env, SETK_BIN64=str(bin64), SETK_NO_NEWS='1'), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace').replace('\r\n', '\n') for command in (['test', *names], ['down'])]
     total = re.search(r'^\d+ of (\d+) scenarios passed', out, re.M)
     return int(total.group(1)) if total else 0, re.findall(r'^FAIL (\S+) \(', out, re.M), out
