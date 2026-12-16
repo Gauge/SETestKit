@@ -22,7 +22,7 @@ SIM_IDLE (10): minutes without a command after which it stops itself. LT_MOD, LT
 SIM_PLUGINS: client plugin .dll files (Pulsar builds them in %APPDATA%/Pulsar/Legacy/GitHub/<name>/Bin/plugin.dll),
 separated by the path separator, loaded as the dedicated server loads its plugins (no check of the client's loader):
 Init at start, Update every tick, Dispose when it stops by itself (setk sim down ends it at once). Joined players load
-them too. A new list or a rebuilt plugin starts a new engine at setk test, up and reload; setk sim do keeps the running
+them too. A new list or a rebuilt plugin starts a new engine at setk test and reload; setk sim up and do keep the running
 one, so setk sim down first. The engine holds the files open while it runs: stop it before Pulsar rebuilds them.
 The kit's own scenarios (tests/features) load none; its plugin scenarios (tests/plugins) load only its test plugin
 (testing/SETestKit.FeaturePlugin). Neither reads SIM_PLUGINS.
