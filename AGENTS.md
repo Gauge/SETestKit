@@ -8,6 +8,7 @@ Test changes with:
     ./setk selftest                                 full: library, engine, game update, scaffold (~4 min)
     cd tests/features && ../../setk test [name]     engine scenarios (~2 min)
     cd tests/features && ../../setk live test [name]  real game scenarios (~4 min; must pass in both)
+    cd tests/plugins && ../../setk test             client plugins (SIM_PLUGINS), with the kit's test plugin
     cd bridge && ../setk check                      compile the bridge against the whitelist
 
 ## How it should work
