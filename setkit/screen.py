@@ -41,13 +41,54 @@ def changed(a, b):
     return 100.0 * sum(map(max, far[0::3], far[1::3], far[2::3])) / (a[0] * a[1])
 
 
+def not_held(game, names):
+    """A key or click on what is held would let go of it in the game, but not in the engine: neither does."""
+    held = [n for n in names if game.is_held(n)]
+    if held:
+        raise Fail('%s is held: release it first' % '+'.join(held))
+
+
 def key(live, chord, hold='200'):
+    not_held(live.game, chord.split('+'))
     live.game.key(chord, int(hold))
 
 
 def click(live, x, y, button='1'):
+    not_held(live.game, ['mouse%s' % button])
     width, height = live.game.size()
     live.game.click(pixels(x, width), pixels(y, height), int(button))
+
+
+HOLDING = []  # games that hold a key or button: let go when the commands end, whatever happened
+
+
+def hold(live, chord, x=None, y=None):
+    """Keys and mouse buttons (mouse1-3) stay down until release, or until the commands end."""
+    game = live.game
+    if (x is None) != (y is None):
+        raise Fail('hold <chord> [<x> <y>]: a place needs both')
+    if x is not None:
+        width, height = game.size()
+        x, y = pixels(x, width), pixels(y, height)
+    if game not in HOLDING:
+        HOLDING.append(game)
+    game.hold(chord, x, y)
+
+
+def release(live, chord=''):
+    live.game.release(chord)
+
+
+def let_go():
+    """Lets go of everything still held. Real input left down would stay down after setk ends."""
+    failed = []
+    while HOLDING:
+        game = HOLDING.pop()
+        try:
+            game.release()   # also with nothing held: on Windows that gives the player's window back
+        except Fail as e:
+            failed.append(str(e))
+    return failed
 
 
 def type_(live, *text):
@@ -92,4 +133,4 @@ def looks(live, name, where='', *options):
     return 'fail', '%.3g%% of %s looks different (%s, was %s). If that is right: SETK_ACCEPT=1' % (share, name, path, kept)
 
 
-STEPS = {'key': key, 'click': click, 'type': type_, 'shot': shot, 'looks': looks}
+STEPS = {'key': key, 'click': click, 'hold': hold, 'release': release, 'type': type_, 'shot': shot, 'looks': looks}

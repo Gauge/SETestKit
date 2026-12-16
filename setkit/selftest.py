@@ -24,7 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import control, faults, how, lint, live as livegame, png, scenarios, screen, sim, update, version, world
-from .common import KIT, Context, Fail, alone, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
+from .common import KIT, WINDOWS, Context, Fail, alone, hidden_options, hidden_popen, hidden_run, is_link, is_relative_to, kit_out, link_folder, load_average, read_ini, read_text, remove, heavy, run_configured, steamapps_of, write_text
 from .game import Game
 
 SECTOR = '''<MyObjectBuilder_Sector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -89,7 +89,7 @@ def check(ok, what, detail=''):
 def setk(*args, cwd=None, **more):
     """Runs setk as its own process, so each test sees what a person would."""
     env = dict({k: v for k, v in os.environ.items() if k != 'SETK_CONFIG'}, SETK_NO_NEWS='1', **more)
-    p = subprocess.run([sys.executable, str(KIT / 'setk')] + [str(a) for a in args], cwd=cwd and str(cwd), env=env,
+    p = hidden_run([sys.executable, str(KIT / 'setk')] + [str(a) for a in args], cwd=cwd and str(cwd), env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.returncode, p.stdout.decode('utf-8', 'replace').replace('\r\n', '\n')
 
@@ -594,6 +594,23 @@ def test_control(work):
     check(names('a') == ['one', 'two'] and names('three') == ['three'], 'scenarios: by folder or by name')
 
 
+def test_no_console_window():
+    print('no console window')
+    if not WINDOWS:
+        check(hidden_options({'cwd': '.'}) == {'cwd': '.'}, 'other systems start programs as before')
+        return
+    code = 'from setkit.common import hidden_options as h; print(h({}), h({"creationflags": 0x4000}), h({"creationflags": 0x208}))'
+
+    def seen(flags):
+        return subprocess.run([sys.executable, '-c', code], cwd=str(KIT), creationflags=flags, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL).stdout.decode().strip()
+
+    found = seen(subprocess.CREATE_NO_WINDOW)
+    check(found == "{} {'creationflags': 16384} {'creationflags': 520}", 'a setk with a console but no window is left as it was', found)
+    found = seen(subprocess.DETACHED_PROCESS)
+    check(found == "{'creationflags': 134217728} {'creationflags': %d} {'creationflags': 520}" % (0x4000 | subprocess.CREATE_NO_WINDOW),
+          'a setk with no console hides its programs, keeping their flags, and leaves a detached one alone', found)
+
+
 def test_mods_folder(work):
     print('the Mods folder')
     mods, kept = work / 'Mods', work / 'source'
@@ -653,7 +670,7 @@ def test_mods_folder(work):
     check(is_link(mods / 'Linked'), 'an existing link in Mods is not treated as a real folder')
     remove(mods / 'Linked')
 
-    holder = subprocess.Popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
+    holder = hidden_popen([sys.executable, '-c', 'import sys, time; sys.path.insert(0, %r)\nfrom setkit.common import alone\nfrom pathlib import Path\n'
                                'with alone(Path(%r), "a long test"):\n    print("held", flush=True); time.sleep(60)' % (str(KIT), str(work / 'busy'))],
                               stdout=subprocess.PIPE)
     holder.stdout.readline()
@@ -914,6 +931,7 @@ def main(argv):
     test_lint_particles(work)
     test_models(work)
     test_control(work)
+    test_no_console_window()
     test_mods_folder(work)
     test_pulsar(work)
     test_knowledge()

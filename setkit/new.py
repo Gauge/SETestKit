@@ -17,11 +17,10 @@ come from templates/mod/:
 import argparse
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from .common import KIT, Context, Fail, read_text, write_text
+from .common import KIT, Context, Fail, hidden_run, read_text, write_text
 
 
 def main(argv):
@@ -65,7 +64,7 @@ def main(argv):
         raise Fail('cannot write to %s (%s); use --dir <writable folder>' % (dest.parent, e.strerror or e))
 
     if not args.no_git and shutil.which('git'):
-        subprocess.run(['git', '-C', str(dest), 'init', '-q', '-b', 'main'])
+        hidden_run(['git', '-C', str(dest), 'init', '-q', '-b', 'main'])
     print('created %s' % dest)
     print('  next, in that folder: setk test, setk lint, setk check')
     return 0

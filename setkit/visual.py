@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import png
-from .common import Context, Fail, kit_out, read_text, write_text
+from .common import Context, Fail, hidden_run, kit_out, read_text, write_text
 
 DEFAULT_PANEL_W = 320
 DEFAULT_PANEL_H = 180
@@ -52,11 +52,11 @@ def git_commit_info(root=None):
     """Returns short git commit hash (with -dirty if modified), or None if not a git repo."""
     cwd = str(root) if root else None
     try:
-        head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=cwd, capture_output=True, text=True, timeout=5)
+        head = hidden_run(['git', 'rev-parse', '--short', 'HEAD'], cwd=cwd, capture_output=True, text=True, timeout=5)
         sha = head.stdout.strip() if head.returncode == 0 else ''
         if not sha:
             return None
-        st = subprocess.run(['git', 'status', '--porcelain'], cwd=cwd, capture_output=True, text=True, timeout=5)
+        st = hidden_run(['git', 'status', '--porcelain'], cwd=cwd, capture_output=True, text=True, timeout=5)
         return (sha + '-dirty') if (st.returncode == 0 and st.stdout.strip()) else sha
     except (OSError, subprocess.SubprocessError):
         return None
@@ -398,7 +398,7 @@ def cmd_brief(argv):
 def find_h264_encoder(ffmpeg_bin='ffmpeg'):
     """Returns the best available H.264 encoder in ffmpeg, or raises Fail if none exist."""
     try:
-        res = subprocess.run([ffmpeg_bin, '-hide_banner', '-encoders'], capture_output=True, text=True, timeout=10)
+        res = hidden_run([ffmpeg_bin, '-hide_banner', '-encoders'], capture_output=True, text=True, timeout=10)
     except FileNotFoundError:
         raise Fail('ffmpeg not found on PATH (needed to encode H.264 MP4 videos for review page)')
     except (OSError, subprocess.SubprocessError) as exc:
@@ -421,7 +421,7 @@ def encode_apng_to_mp4(apng_path, mp4_path, encoder, ffmpeg_bin='ffmpeg'):
     if encoder == 'libx264':
         cmd.extend(['-crf', '20', '-preset', 'medium'])
     cmd.append(str(mp4_path))
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    res = hidden_run(cmd, capture_output=True, text=True, timeout=120)
     if res.returncode != 0:
         raise Fail('ffmpeg (%s) failed on %s: %s' % (encoder, Path(apng_path).name, res.stderr.strip() or 'unknown error'))
     return Path(mp4_path)

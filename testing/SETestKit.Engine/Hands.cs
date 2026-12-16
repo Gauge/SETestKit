@@ -21,22 +21,59 @@ namespace SETestKit.Testing
         };
 
         readonly HashSet<MyKeys> down = new HashSet<MyKeys>();
+        readonly HashSet<MyKeys> held = new HashSet<MyKeys>();     // by setk do hold, until release
         readonly List<char> typed = new List<char>();
-        MyMouseState mouse;
+        MyMouseState mouse, heldMouse;
 
         /// <summary>chord: keys joined by +, named as setk live key names them. False when there is no such key.</summary>
         internal bool Press(string chord)
         {
             foreach (string name in chord.Split('+'))
             {
-                MyKeys key;
-                MyKeys[] keys;
-                if (Names.TryGetValue(name, out keys))
-                    down.UnionWith(keys);
-                else if (Enum.TryParse(name.Length == 1 && char.IsDigit(name[0]) ? "D" + name : name, true, out key))
-                    down.Add(key);
-                else
+                MyKeys[] keys = Keys(name);
+                if (keys == null)
                     return false;
+                down.UnionWith(keys);
+            }
+            return true;
+        }
+
+        static MyKeys[] Keys(string name)
+        {
+            MyKeys key;
+            MyKeys[] keys;
+            if (Names.TryGetValue(name, out keys))
+                return keys;
+            if (Enum.TryParse(name.Length == 1 && char.IsDigit(name[0]) ? "D" + name : name, true, out key))
+                return new[] { key };
+            return null;
+        }
+
+        /// <summary>One key, or mouse1-3 (left, middle, right), down until it is let go. False when there is no such key.</summary>
+        internal bool Hold(string name, bool press, int x, int y)
+        {
+            string lower = name.ToLowerInvariant();
+            if (lower == "mouse1" || lower == "mouse2" || lower == "mouse3")
+            {
+                if (press)
+                    MousePosition = new Vector2(x, y);
+                if (lower == "mouse1") heldMouse.LeftButton = press;
+                else if (lower == "mouse2") heldMouse.MiddleButton = press;
+                else heldMouse.RightButton = press;
+                return true;
+            }
+            MyKeys[] keys = Keys(name);
+            if (keys == null)
+                return false;
+            if (press)
+            {
+                held.UnionWith(keys);
+                down.UnionWith(keys);
+            }
+            else
+            {
+                held.ExceptWith(keys);
+                down.ExceptWith(keys);
             }
             return true;
         }
@@ -49,10 +86,21 @@ namespace SETestKit.Testing
             mouse.RightButton = button == 3;
         }
 
+        /// <summary>Lets go of what key and click pressed; what hold holds stays down.</summary>
         internal void Release()
         {
             down.Clear();
+            down.UnionWith(held);
             mouse = default(MyMouseState);
+        }
+
+        /// <summary>Lets go of everything, held or not: a world that unloads leaves nothing down for the next.</summary>
+        internal void Clear()
+        {
+            held.Clear();
+            heldMouse = default(MyMouseState);
+            typed.Clear();
+            Release();
         }
 
         public void AddChar(char letter) { typed.Add(letter); }
@@ -77,7 +125,13 @@ namespace SETestKit.Testing
                 bits[(int)key / 8] |= (byte)(1 << (int)key % 8);
         }
 
-        public void GetMouseState(out MyMouseState state) { state = mouse; }
+        public void GetMouseState(out MyMouseState state)
+        {
+            state = mouse;
+            state.LeftButton |= heldMouse.LeftButton;
+            state.MiddleButton |= heldMouse.MiddleButton;
+            state.RightButton |= heldMouse.RightButton;
+        }
 
         public uint[] DeveloperKeys { get { return new uint[4]; } }
         public bool IsCorrectlyInitialized { get { return true; } }

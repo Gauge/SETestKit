@@ -330,6 +330,7 @@ public class ParticleCopyTests
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
+            CreateNoWindow = true,
         };
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(script);

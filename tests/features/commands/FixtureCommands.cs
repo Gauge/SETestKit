@@ -49,11 +49,23 @@ namespace SETestKit
 
 		public override void UpdateAfterSimulation() { ticks++; }
 
+		static string Held()
+		{
+			var input = MyAPIGateway.Input;
+			var down = new List<string>();
+			if (input.IsLeftMousePressed()) down.Add("mouse1");
+			if (input.IsMiddleMousePressed()) down.Add("mouse2");
+			if (input.IsRightMousePressed()) down.Add("mouse3");
+			if (input.IsAnyShiftKeyPressed()) down.Add("shift");
+			return down.Count == 0 ? "none" : string.Join("+", down);
+		}
+
 		protected override void Register()
 		{
 			Adds<IMySession>("ticks", "how often the fixture's own test code has run", world => ticks);
 			Adds<IMySession>("presses", "how often a fixture's button was pressed", world => Fixture.Presses, (world, text) => Fixture.Presses = int.Parse(text));
 			Adds<IMySession>("fixture.load", "synthetic per-tick workload scale in Fixture (0 = off)", world => Fixture.Workload, (world, text) => Fixture.Workload = int.Parse(text));
+			Adds<IMySession>("held", "the mouse buttons and shift the game reads as down, or none", world => Held());
 			Adds<IMyTerminalBlock>("shout", "a block's name in capitals", block => block.CustomName.ToUpper());
 			Adds<MyCubeBlock>("ownerrelation", "the game's relation from the local player to the block owner",
 				block => block.GetPlayerRelationToOwner().ToString());
