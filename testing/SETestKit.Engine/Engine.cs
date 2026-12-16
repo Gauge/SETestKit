@@ -169,6 +169,7 @@ namespace SETestKit.Testing
         internal static void Unload()
         {
             Profiler.Reset();
+            Hands.Both.Clear();
             if (MySession.Static != null)
                 MySession.Static.Unload();
             MySession.Static = null;

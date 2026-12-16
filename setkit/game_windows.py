@@ -1,6 +1,7 @@
 """The game on Windows. There is no headless display here and the game reads the real cursor through
 DirectInput, so it runs in a small window that stays behind yours. For each click, key press or
 screenshot the window comes forward for a moment; then your window and cursor go back where they were.
+From a hold to its release it stays in front: the game lets go of all input while it is behind.
 
 Environment: LIVE_LOW (1: a 960x540 window, lowest graphics, muted, low priority and pinned; 0: your
 own settings), LIVE_WIDTH/HEIGHT, LIVE_NICE (10), LIVE_CPUS (0-7), LIVE_PULSAR. LIVE_FPS has no effect:
@@ -18,7 +19,7 @@ from ctypes import wintypes as w
 
 from . import png
 from .common import APP, Fail, niceness, read_text, write_text
-from .game import Game, env
+from .game import Game, env, mouse_button
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -128,6 +129,12 @@ def press(vk, down):
     send(keyboard(vk, user32.MapVirtualKeyW(vk, 0), (0 if down else 2) | (1 if vk in EXTENDED else 0)))
 
 
+def mouse(flags):
+    event = INPUT(type=0)
+    event.mi = MOUSEINPUT(0, 0, 0, flags, 0, 0)
+    send(event)
+
+
 def key_code(name):
     if name.lower() in KEYS:
         return KEYS[name.lower()]
@@ -174,6 +181,7 @@ def powershell_policy():
 class WindowsGame(Game):
     defaults = {'LIVE_WIDTH': 960, 'LIVE_HEIGHT': 540, 'LIVE_FPS': 20}
     GAMES = ('spaceengineers.exe', 'legacy.exe')
+    _kept = None    # the player's window and cursor while the game is in front
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -269,10 +277,26 @@ class WindowsGame(Game):
         return self.client(self.window())
 
     @contextmanager
-    def focused(self):
-        """The game in front, for as long as the input takes; then the player's window and cursor back."""
-        hwnd, before, cursor = self.window(), user32.GetForegroundWindow(), w.POINT()
-        user32.GetCursorPos(ctypes.byref(cursor))
+    def focused(self, keep=False):
+        """The game in front, for as long as the input takes; then the player's window and cursor back.
+        While a key or button is held (setk do hold) it stays in front, and keep leaves it there for the one
+        going down now: the game lets go of all input in a frame it is not in front."""
+        hwnd = self._take()
+        try:
+            yield hwnd
+            time.sleep(.2)
+        finally:
+            if not (keep or self.held):
+                self._give_back()
+
+    def _take(self):
+        hwnd = self.window()
+        if self._kept is None:
+            cursor = w.POINT()
+            user32.GetCursorPos(ctypes.byref(cursor))
+            self._kept = user32.GetForegroundWindow(), cursor
+        if user32.GetForegroundWindow() == hwnd:
+            return hwnd
         self._front(hwnd)
         # The switch completes when the game's thread next reads its messages: a busy frame later.
         for _ in range(60):
@@ -280,17 +304,28 @@ class WindowsGame(Game):
                 break
             time.sleep(.05)
         else:
-            if before:
-                self._front(before)
+            if not self.held:
+                self._give_back()
             raise Fail('Windows would not bring the game to the front')
         time.sleep(.4)  # the game takes the mouse and keyboard on its next frames
+        return hwnd
+
+    def let_go(self):
+        self._give_back()
+
+    def _give_back(self):
+        """The player's window and cursor, as they were before the game came forward."""
+        if self._kept is None:
+            return
+        (before, cursor), self._kept = self._kept, None
+        user32.SetCursorPos(cursor.x, cursor.y)
         try:
-            yield hwnd
-            time.sleep(.2)
-        finally:
-            user32.SetCursorPos(cursor.x, cursor.y)
-            if before and before != hwnd:
-                self._front(before)
+            hwnd = self.window()
+        except Fail:  # the game is gone
+            hwnd = None
+        if before and before != hwnd:
+            self._front(before)
+            if hwnd:
                 user32.SetWindowPos(hwnd, w.HWND(1), 0, 0, 0, 0, 0x13)  # to the bottom, without moving or activating
 
     @staticmethod
@@ -308,18 +343,48 @@ class WindowsGame(Game):
 
     # --- input and frames ---
 
+    @staticmethod
+    def _point(hwnd, x, y):
+        point = w.POINT(int(x), int(y))
+        user32.ClientToScreen(hwnd, ctypes.byref(point))
+        user32.SetCursorPos(point.x, point.y)
+        time.sleep(.2)
+
     def click(self, x, y, button=1):
         down, up = BUTTONS[int(button)]
         with self.focused() as hwnd:
-            point = w.POINT(int(x), int(y))
-            user32.ClientToScreen(hwnd, ctypes.byref(point))
-            user32.SetCursorPos(point.x, point.y)
-            time.sleep(.2)
+            self._point(hwnd, x, y)
             for flags in (down, up):
-                event = INPUT(type=0)
-                event.mi = MOUSEINPUT(0, 0, 0, flags, 0, 0)
-                send(event)
+                mouse(flags)
                 time.sleep(.12)
+
+    def hold_one(self, name, down, x=None, y=None):
+        """One key or mouse button (mouse1-3) down or up, until the other. The cursor goes to x, y of the window,
+        or its middle, before a button goes down: never over another window."""
+        button = mouse_button(name)
+        code = None if button else key_code(name)
+
+        def up():
+            mouse(BUTTONS[button][1]) if button else press(code, False)
+        if not down:   # even when the game is no longer in front: Windows would keep it down
+            up()
+            time.sleep(.05)  # a frame, so the game sees it let go before its window goes behind
+            return
+        sent = False
+        try:
+            with self.focused(keep=True) as hwnd:
+                if button:
+                    width, height = self.client(hwnd)
+                    self._point(hwnd, width // 2 if x is None else x, height // 2 if y is None else y)
+                    mouse(BUTTONS[button][0])
+                else:
+                    press(code, True)
+                sent = True
+                time.sleep(.05)
+        except BaseException:  # Ctrl+C while the game takes it: not held, so not left down either
+            if sent:
+                up()
+            raise
 
     def key(self, chord, hold=200):
         codes = [key_code(k) for k in chord.split('+')]
@@ -358,4 +423,4 @@ class WindowsGame(Game):
         return str(path)
 
     def doctor(self, ok, missing, warn):
-        ok('game window', 'a small window behind yours; it comes forward briefly for clicks, keys and screenshots')
+        ok('game window', 'a small window behind yours; it comes forward briefly for clicks, keys and screenshots, and stays in front while a key is held')

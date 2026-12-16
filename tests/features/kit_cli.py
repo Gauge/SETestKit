@@ -2523,6 +2523,95 @@ class TestRunner(unittest.TestCase):
             self.assertIn('10,20,30', res[-1][2])
             self.assertIn('0,0,0', res[-1][2])
 
+        # hold keeps keys and buttons down across commands; the end of the run lets go, even after a failure
+        class Hands(game.Game):
+            def __init__(self, broken=()):
+                self.calls, self.broken = [], broken
+            def size(self): return 1000, 500
+            def hold_one(self, name, down, x=None, y=None):
+                self.calls.append((name, down, x, y))
+                if name in self.broken and not down:
+                    raise game.Fail('Windows refused the input')
+            def let_go(self): self.calls.append('back')
+        with tempfile.TemporaryDirectory() as td:
+            live = _FakeLive(self._make_mod(Path(td) / 'mod', {}))
+            live.game = hands = Hands()
+            ctrl = ctrl_mod.Control(live)
+            with patch.object(ctrl, 'send', return_value=[('err', 3, 'no answer')]):
+                res = ctrl.run(['hold mouse3', 'hold shift+mouse2 50% 10%', 'expect player lock=wall', 'release mouse3'])
+            self.assertEqual(hands.calls, [('mouse3', True, None, None), ('shift', True, 500, 50), ('mouse2', True, 500, 50),
+                                           ('mouse2', False, None, None), ('shift', False, None, None), ('mouse3', False, None, None), 'back'])
+            self.assertEqual(hands.held, ())
+            # a release naming something not held lets go of nothing, and the end of the run still gives the window back
+            hands.calls = []
+            res = ctrl.run(['hold mouse3', 'release mouse3+mouse1'])
+            self.assertEqual(hands.calls, [('mouse3', True, None, None), ('mouse3', False, None, None), 'back'])
+            self.assertEqual(res[-1][:2], ('err', 2))
+            self.assertIn('mouse1 is not held (held: mouse3)', res[-1][2])
+            hands.calls = []
+            res = ctrl.run(['hold mouse3', 'release mouse3', 'release mouse1'])
+            self.assertEqual(hands.calls, [('mouse3', True, None, None), ('mouse3', False, None, None), 'back', 'back'])
+            self.assertIn('mouse1 is not held', res[-1][2])
+            res = ctrl.run(['hold mouse3 50%'])
+            self.assertIn('a place needs both', res[-1][2])
+            # key and click on what is held are refused: in the game they would let go of it
+            res = ctrl.run(['hold shift+mouse2', 'key shift+t'])
+            self.assertIn('shift is held: release it first', res[1][2])
+            res = ctrl.run(['hold mouse2', 'click 50% 50% 2'])
+            self.assertIn('mouse2 is held', res[1][2])
+            self.assertEqual(hands.held, ())
+            # one that will not let go does not keep the others down, nor the window in front
+            live.game = hands = Hands(broken=('shift',))
+            res = ctrl.run(['hold mouse3+shift+mouse2'])
+            self.assertEqual([c for c in hands.calls if c == 'back' or not c[1]],
+                             [('mouse2', False, None, None), ('shift', False, None, None), ('mouse3', False, None, None), 'back'])
+            self.assertEqual(hands.held, ())
+            self.assertIn('could not let go: Windows refused the input', res[-1][2])
+
+        # the engine: a release it does not take in time fails instead of waiting for ever; a player who left holds nothing
+        from setkit import sim as sim_mod
+        with tempfile.TemporaryDirectory() as td:
+            engine = object.__new__(sim_mod.Engine)
+            engine.roaming, engine.player = Path(td), ''
+            with patch.object(sim_mod.Engine, 'running', return_value=True), patch.object(sim_mod.Engine, 'mode', return_value='offline'):
+                started = time.time()
+                with self.assertRaises(game.Fail) as caught:
+                    engine.use('release mouse3 960 540', 0.3)
+                self.assertLess(time.time() - started, 5)
+                self.assertIn('did not take', str(caught.exception))
+                self.assertFalse((Path(td) / 'input.txt').exists())
+                engine.player = 'client'
+                engine.hold_one('mouse3', False)
+                self.assertFalse((Path(td) / 'input.txt').exists())
+
+        # Windows: Ctrl+C while the game takes a held button sends it back up, so Windows does not keep it down
+        if os.name == 'nt':
+            from contextlib import contextmanager
+            from setkit import game_windows as gw
+            win = object.__new__(gw.WindowsGame)
+            sent = []
+
+            @contextmanager
+            def front(keep=False):
+                yield 1
+            with patch.object(gw, 'mouse', side_effect=sent.append), patch.object(win, 'focused', front), \
+                    patch.object(win, 'client', return_value=(960, 540)), patch.object(win, '_point'), \
+                    patch.object(gw.time, 'sleep', side_effect=KeyboardInterrupt), patch.object(win, 'let_go'):
+                with self.assertRaises(KeyboardInterrupt):
+                    win.hold('mouse3')
+            self.assertEqual(sent, list(gw.BUTTONS[3]))
+            self.assertEqual(win.held, ())
+
+            # the first hold keeps the game in front: behind another window the game lets go of the button
+            win = object.__new__(gw.WindowsGame)
+            with patch.object(gw, 'mouse'), patch.object(win, '_take', return_value=1), \
+                    patch.object(win, 'client', return_value=(960, 540)), patch.object(win, '_point'), \
+                    patch.object(gw.time, 'sleep'), patch.object(win, '_give_back') as give_back:
+                win.hold('mouse3')
+                self.assertFalse(give_back.called)
+                win.release()
+                self.assertTrue(give_back.called)
+
         # report() with scenario formats both fail and err as FAIL <scenario> line N: ...
         lines = ctrl_mod.report([('fail', 3, 'charge is 0'), ('err', 7, 'timed out')], True, scenario='power')
         self.assertEqual(lines, ['FAIL power line 3: charge is 0', 'FAIL power line 7: timed out'])

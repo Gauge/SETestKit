@@ -1,0 +1,18 @@
+# A joined player holds keys and mouse buttons across commands, by name and all at once; one held when the player leaves is let go.
+client expect world held=none
+client hold mouse3
+wait 1
+client expect world held=mouse3
+expect world held=none
+client hold shift+mouse2
+wait 1
+client expect world held=mouse2+mouse3+shift
+client release mouse2
+wait 1
+client expect world held=mouse3+shift
+client release
+wait 1
+client expect world held=none
+client hold mouse1
+client leave
+client expect world held=none
