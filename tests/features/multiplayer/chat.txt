@@ -11,3 +11,6 @@ chat /fixture ping
 expect world chat.sent=false
 wait 1
 client expect world events!~ping
+# The player hosting the game is Owner, and the game keeps it
+expect player promote=Owner
+fails set player promote=Admin

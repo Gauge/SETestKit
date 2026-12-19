@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces.Terminal;
@@ -18,7 +19,8 @@ namespace SETestKit
 	public class FixtureCommands : ModCommands
 	{
 		int ticks;
-		string memory = "none";
+		string memory = "none", asked = "none";
+		const ushort Asking = 4210;
 		DateTime started;
 		volatile int worked;
 		MyParticleEffect activeParticle;
@@ -27,6 +29,8 @@ namespace SETestKit
 		{
 			base.LoadData();
 			MyAPIGateway.Utilities.MessageEntered += Heard;
+			if (MyAPIGateway.Multiplayer.IsServer)
+				MyAPIGateway.Multiplayer.RegisterSecureMessageHandler(Asking, Asked);
 			if (MyAPIGateway.Utilities.FileExistsInWorldStorage("memory.txt", typeof(FixtureCommands)))
 				using (var file = MyAPIGateway.Utilities.ReadFileInWorldStorage("memory.txt", typeof(FixtureCommands)))
 					memory = file.ReadToEnd();
@@ -36,6 +40,8 @@ namespace SETestKit
 		{
 			if (activeParticle != null) { activeParticle.Stop(); activeParticle = null; }
 			MyAPIGateway.Utilities.MessageEntered -= Heard;
+			if (MyAPIGateway.Multiplayer.IsServer)
+				MyAPIGateway.Multiplayer.UnregisterSecureMessageHandler(Asking, Asked);
 			base.UnloadData();
 		}
 
@@ -45,6 +51,13 @@ namespace SETestKit
 			if (!text.StartsWith("/fixture")) return;
 			sendToOthers = false;
 			MyAPIGateway.Utilities.ShowMessage("Fixture", "understood " + text.Substring(8).Trim());
+			MyAPIGateway.Multiplayer.SendMessageToServer(Asking, Encoding.UTF8.GetBytes(text.Substring(8).Trim()));
+		}
+
+		/// <summary>At the server, as mods check admin-only chat commands: by who sent the message, never by what it says.</summary>
+		void Asked(ushort id, byte[] data, ulong sender, bool fromServer)
+		{
+			asked = (MyAPIGateway.Session.IsUserAdmin(sender) ? "admitted " : "refused ") + Encoding.UTF8.GetString(data);
 		}
 
 		public override void UpdateAfterSimulation() { ticks++; }
@@ -93,6 +106,7 @@ namespace SETestKit
 					file.Write(string.Join(" ", words));
 				return null;
 			});
+			Adds<IMySession>("asked", "the last /fixture chat command the server got: admitted if an admin sent it, else refused", world => asked, (world, text) => asked = text);
 			Adds<IMySession>("memory", "what the mod read from its file when the world loaded", world => memory);
 			On("shipped", "shipped <file>", "the first line of a file in the mod's own folder", words =>
 			{

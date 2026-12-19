@@ -50,7 +50,7 @@ namespace SETestKitBridge
 				foreach (string name in args.Words)
 					Remove(Find(name));
 			});
-			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings and the player back", args =>
+			On("clear", "clear", "deletes every grid, item and creature that was not there when the world loaded, and puts the ground, world settings, promote levels and the player back", args =>
 			{
 				StopPilot();
 				ClearCost();
@@ -66,6 +66,7 @@ namespace SETestKitBridge
 				marks.Clear();
 				RestoreGround();
 				RestoreSettings();
+				RestorePromoteLevels();
 				RestorePlayer(StopNewEffects());
 			});
 

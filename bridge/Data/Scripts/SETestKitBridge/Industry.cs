@@ -448,6 +448,20 @@ namespace SETestKitBridge
 				p.RequestChangeBalance((long)Number(val) - cur);
 				return true;
 			});
+			Adds("promote", "a player's promote level: None, Scripter, Moderator, SpaceMaster, Admin or Owner (setting it at the server: setk sim only, Admin at most)", (item, arg) =>
+			{
+				var ch = item as IMyCharacter;
+				IMyPlayer p = ch == null ? null : PlayerOf(ch);
+				return p == null ? null : MyAPIGateway.Session.GetUserPromoteLevel(p.SteamUserId).ToString();
+			}, (item, arg, val) =>
+			{
+				var ch = item as IMyCharacter;
+				if (ch == null) return false;
+				IMyPlayer p = PlayerOf(ch);
+				if (p == null) throw new Exception("no player is in that body");
+				ChangePromoteLevel(p, Choice<MyPromoteLevel>(val));
+				return true;
+			});
 			Adds("faction", "faction tag of the player, grid or block owner", (item, arg) =>
 			{
 				IMyEntity ent = EntityOf(item);
