@@ -1,0 +1,40 @@
+# dedicated server
+# A joined player is no admin until the server promotes them; a mod's server-side admin check sees each level
+set world asked=none
+client expect client promote=None
+expect client promote=None
+client chat /fixture one
+expect world asked="refused one" within=5
+set client promote=Admin
+expect client promote=Admin
+client expect client promote=Admin within=5
+client chat /fixture two
+expect world asked="admitted two" within=5
+set client promote=Moderator
+client expect client promote=Moderator within=5
+client chat /fixture three
+expect world asked="refused three" within=5
+# Owner comes only with the world, from the server's Administrators
+fails set client promote=Owner
+# A number names no level
+fails set client promote=99
+fails set client promote=-1
+expect client promote=Moderator
+clear
+expect client promote=None
+client expect client promote=None within=5
+# Nothing unsaved outlives a reload, on a dedicated server as in single player
+set client promote=Admin
+client expect client promote=Admin within=5
+reload
+client expect client promote=None within=5
+expect client promote=None
+# A save keeps the level over a reload
+set client promote=SpaceMaster
+client expect client promote=SpaceMaster within=5
+save
+set client promote=Scripter
+client expect client promote=Scripter within=5
+reload
+client expect client promote=SpaceMaster within=5
+expect client promote=SpaceMaster

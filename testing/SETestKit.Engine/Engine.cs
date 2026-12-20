@@ -82,6 +82,7 @@ namespace SETestKit.Testing
                 cfg.ServerName = "SETestKit";
                 cfg.ServerPasswordSalt = Convert.ToBase64String(new byte[16]);
                 cfg.ServerPasswordHash = "";
+                cfg.AutoRestartSave = false;    // else unloading saves the last scenario's world over the one setk has just built, as the other modes never do
                 MySandboxGame.ConfigDedicated = cfg;
             }
             new VRage.UserInterface.MyEngine();
@@ -270,6 +271,7 @@ namespace SETestKit.Testing
             if (step == LoadingProgress.PROGRESS_STEP2_4_POST_LOAD_DEFINITIONS)
             {
                 Profiler.Register();
+                Promote.Register();
                 foreach (var atlas in MyDefinitionManagerBase.Static.GetAllDefinitions<VRage.Game.Definitions.MyGuiTextureAtlasDefinition>())
                     VRage.Game.GUI.MyGuiTextures.Static.AddTextures(atlas);
             }

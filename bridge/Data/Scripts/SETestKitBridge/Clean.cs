@@ -95,6 +95,40 @@ namespace SETestKitBridge
 				settingsWere[name] = was;
 		}
 
+		// Players' promote levels before the first change (setk sim only: the engine does what the game's Players screen does).
+		readonly Dictionary<ulong, MyPromoteLevel> promotedWere = new Dictionary<ulong, MyPromoteLevel>();
+
+		void ChangePromoteLevel(IMyPlayer player, MyPromoteLevel level)
+		{
+			if (level < MyPromoteLevel.None || level > MyPromoteLevel.Owner)     // Choice takes any number too
+				throw new System.Exception("'" + level + "' is none of " + string.Join(", ", System.Enum.GetNames(typeof(MyPromoteLevel))));
+			MyPromoteLevel was = MyAPIGateway.Session.GetUserPromoteLevel(player.SteamUserId);
+			if (level == MyPromoteLevel.Owner)
+				throw new System.Exception("the game makes a player Owner only as the world loads (the dedicated server's Administrators); Admin is the most a running game gives");
+			if (was == MyPromoteLevel.Owner)
+				throw new System.Exception(player.DisplayName + " is Owner, and the game keeps it: offline every player is, and so is the player hosting the game");
+			SendPromote(player.SteamUserId, level);
+			if (!promotedWere.ContainsKey(player.SteamUserId))
+				promotedWere[player.SteamUserId] = was;
+		}
+
+		static void SendPromote(ulong steamId, MyPromoteLevel level)
+		{
+			var ask = new Dictionary<string, string>();
+			ask["steam"] = steamId.ToString();
+			ask["level"] = level.ToString();
+			MyAPIGateway.Utilities.SendModMessage(5354446980, ask);
+			if (!ask.ContainsKey("*"))
+				throw new System.Exception("only setk sim promotes players; in the game the server's admin does, in the Players screen");
+		}
+
+		void RestorePromoteLevels()
+		{
+			foreach (KeyValuePair<ulong, MyPromoteLevel> player in promotedWere)
+				SendPromote(player.Key, player.Value);
+			promotedWere.Clear();
+		}
+
 		int lastFrame, pausedFor;
 
 		/// <summary>

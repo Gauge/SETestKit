@@ -82,7 +82,7 @@ A public method that lost its [Fact] is a build error. Keep rules free of game c
 ## FakeGame | fake, mock, MyAPIGateway, Fake<T>
 FakeGame.Server(), DedicatedServer() or Client() puts fakes behind MyAPIGateway: Utilities (storage, serializers, InvokeOnGameThread until Pump()), Multiplayer (Sent, Deliver), Session, Entities (World), Parallel, Players. What is not set up throws and names the member: game.Utilities.On("Name", ...). Fake<T> does any other interface. ToBinary/FromBinary/ToXml/FromXml use the game's serializers. ModPaths finds the mod's and the game's files.
 
-## joined players | multiplayer, client, server, sync, replication, dedicated server
+## joined players | multiplayer, client, server, sync, replication, dedicated server, admin, promote
 In the engine only: each player is a second engine, joined to the first by the game's own networking. Never start a real server.
     build a LargeBlockBatteryBlock share=All  at the server, shared with the joined player
     client until a/Battery exists             client before a command: on their machine, where the player joins with the first one
@@ -94,6 +94,7 @@ Between two machines a fifth of a second passes, enough for most changes; give a
 Each machine has its own copy of the mod: client with any of its commands and values shows that one. An error there fails the test too. What changes the world (build, damage, save, ...) only the server can do. A comment "# dedicated server" makes it one.
 For a joined player to change a terminal property, give them the block, share it with their faction or use share=All. Older scenarios that relied on everyone having access need one of these changes.
 The first join of a run takes about 10 s, later ones 2, every player 1 GB.
+A joined player is no admin: set client promote=Admin at the server promotes them as the server's Players screen does (None up to Admin), and clear puts them back. Offline and when hosting, the test player is Owner.
 
 ## FakeNetwork | multiplayer unit test, messages, network
 For many cases at once, in a unit test: a server and its players, each with its own copy of the mod's statics, by the game's message rules.
