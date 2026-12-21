@@ -73,6 +73,7 @@ namespace SETestKitBridge
 			public Func<object, string, object> Read;
 			public Func<object, string, string, bool> Write;
 			public bool FromMod;
+			public bool Local;
 		}
 
 		static readonly Dictionary<string, List<Value>> values = new Dictionary<string, List<Value>>(StringComparer.OrdinalIgnoreCase);
@@ -82,12 +83,12 @@ namespace SETestKitBridge
 		/// apply; write(item, argument, new text) returns false there. An item is an IMySlimBlock, an IMyEntity (grid
 		/// or character) or the IMySession. A name ending in ":" takes an argument: "res.in:" answers res.in:hydrogen.
 		/// </summary>
-		void Adds(string name, string explanation, Func<object, string, object> read, Func<object, string, string, bool> write = null)
+		void Adds(string name, string explanation, Func<object, string, object> read, Func<object, string, string, bool> write = null, bool local = false)
 		{
 			List<Value> list;
 			if (!values.TryGetValue(name, out list))
 				values[name] = list = new List<Value>();
-			list.Add(new Value { Read = read, Write = write });
+			list.Add(new Value { Read = read, Write = write, Local = local });
 		}
 
 		static List<Value> Registered(string name, out string argument)
@@ -221,6 +222,9 @@ namespace SETestKitBridge
 					MyAPIGateway.Session.SessionSettings.TrashRemovalEnabled = false;
 				if (playing)
 					startedAt = MyAPIGateway.Session.Player.Character.WorldMatrix;
+				// Only the server clears, and the game keeps the view in the character: a player who joins again starts in first person.
+				if (playing && !server && MyAPIGateway.Session.CameraController != null && !MyAPIGateway.Session.CameraController.IsInFirstPersonView)
+					ChooseView(false);
 				if (server)
 					RememberOriginal();
 				Write(ReadyFile, "ready");
