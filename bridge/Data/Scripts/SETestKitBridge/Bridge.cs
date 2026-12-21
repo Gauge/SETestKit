@@ -222,6 +222,9 @@ namespace SETestKitBridge
 					MyAPIGateway.Session.SessionSettings.TrashRemovalEnabled = false;
 				if (playing)
 					startedAt = MyAPIGateway.Session.Player.Character.WorldMatrix;
+				// Only the server clears, and the game keeps the view in the character: a player who joins again starts in first person.
+				if (playing && !server && MyAPIGateway.Session.CameraController != null && !MyAPIGateway.Session.CameraController.IsInFirstPersonView)
+					ChooseView(false);
 				if (server)
 					RememberOriginal();
 				Write(ReadyFile, "ready");

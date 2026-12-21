@@ -1,9 +1,9 @@
-# A joined player's third-person view is theirs: the server's player keeps theirs, and clear on their machine puts it back
+# A joined player's third-person view is theirs: the server's player keeps theirs, and a player who joins again starts in first person
 client expect world thirdperson=false
 client set player thirdperson=true
 client expect world thirdperson=true
 client until world camera.distance>1.5 within=3
 expect world thirdperson=false
-client clear
-client expect world thirdperson=false
+client leave
+client until world thirdperson=false within=3
 client until world camera.distance<1 within=3
