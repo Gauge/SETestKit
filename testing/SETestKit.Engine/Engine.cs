@@ -33,6 +33,7 @@ namespace SETestKit.Testing
     {
         internal const ulong PlayerId = 76561190000000001;
         internal static string Data;
+        internal static string Clipboard = "";
 
         /// <summary>data: the folder with Saves, Mods and Storage. Without one, a temporary folder.</summary>
         internal static void Start(string data = null, ulong userId = PlayerId, string userName = "Player", bool dedicated = false)
@@ -186,6 +187,7 @@ namespace SETestKit.Testing
         {
             Profiler.Reset();
             Hands.Both.Clear();
+            Clipboard = "";
             if (MySession.Static != null)
                 MySession.Static.Unload();
             MySession.Static = null;
@@ -283,7 +285,10 @@ namespace SETestKit.Testing
         {
             Type dynamicTypeModel = Look.Type("VRage.Platform.Windows.Serialization.DynamicTypeModel, VRage.Platform.Windows");
             object types = dynamicTypeModel != null ? Activator.CreateInstance(dynamicTypeModel, true) : null;
-            var system = Idle.Of<IVRageSystem>(("CreateSharedCriticalSection", a => new MyCriticalSection_Mutex()));
+            var system = Idle.Of<IVRageSystem>(
+                ("CreateSharedCriticalSection", a => new MyCriticalSection_Mutex()),
+                ("get_Clipboard", a => Clipboard),
+                ("set_Clipboard", a => { Clipboard = (string)a[0] ?? ""; return null; }));
             var scripting = new Scripting();
             var window = Idle.Of<IVRageWindow>(("IsActive", a => true), ("ClientSize", a => new VRageMath.Vector2I(Screens.Width, Screens.Height)));
             var windows = Idle.Of<IVRageWindows>(("Window", a => window));

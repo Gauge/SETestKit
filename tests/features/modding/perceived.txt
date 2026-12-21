@@ -12,8 +12,26 @@ chat /fixture status
 expect world chat~"Fixture: understood status"
 briefing Bring the uranium
 until world texts~uranium within=2
-key Escape
+dialog press Ok
 until world texts!~uranium within=3
+expect world briefing=OK
+fails dialog press Ok
+briefing Second briefing
+until world texts~"Second briefing" within=2
+dialog close
+until world texts!~"Second briefing" within=3
+expect world briefing=CANCEL
+copy Reactor coordinates 12,34,56
+expect world clipboard="Reactor coordinates 12,34,56"
+briefing First stacked
+until world texts~"First stacked" within=2
+briefing Second stacked
+until world texts~"Second stacked" within=2
+dialog press Ok
+until world texts!~"Second stacked" within=3
+until world texts~"First stacked" within=3
+dialog press Ok
+until world texts!~"First stacked" within=3
 set g/LCD screen.text="Dock 3 of 5"
 until g/LCD screen.drawn~"3 of 5" within=5
 set g/LCD sketch="Reactor hot"
