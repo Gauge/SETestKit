@@ -70,7 +70,7 @@ namespace SETestKit.Testing
                     found = MyHud.Chat.Messages.Select(m => m.Sender + ": " + m.Message);
                     break;
                 case "texts":
-                    found = MyScreenManager.m_screens.Where(s => s.State == MyGuiScreenState.OPENED && !(s is MyGuiScreenGamePlay) && !(s is MyGuiScreenHudBase)).SelectMany(s => Texts(s.Controls));
+                    found = MyScreenManager.m_screens.Where(IsDialog).SelectMany(s => Texts(s.Controls));
                     break;
                 case "sounds":
                     found = Sounds.Static == null ? Enumerable.Empty<string>() : Sounds.Static.Playing(entity);
@@ -115,9 +115,21 @@ namespace SETestKit.Testing
             }
         }
 
+        /// <summary>
+        /// The one meaning of "a dialog" for texts, press, set, close and clear: a window that is not the game view or the HUD and
+        /// is opening or open. One still opening counts, so close and clear agree about it; one closing or closed does not (it is
+        /// going away, and closing it again does nothing).
+        /// </summary>
+        static bool IsDialog(MyGuiScreenBase screen)
+        {
+            return (screen.State == MyGuiScreenState.OPENING || screen.State == MyGuiScreenState.OPENED)
+                && !(screen is MyGuiScreenGamePlay) && !(screen is MyGuiScreenHudBase);
+        }
+
+        /// <summary>The dialogs, the topmost first.</summary>
         static IEnumerable<MyGuiScreenBase> OpenDialogs()
         {
-            return MyScreenManager.m_screens.Where(s => s.State == MyGuiScreenState.OPENED && !(s is MyGuiScreenGamePlay) && !(s is MyGuiScreenHudBase)).Reverse();
+            return MyScreenManager.m_screens.Where(IsDialog).Reverse();
         }
 
         static IEnumerable<MyGuiControlBase> Walk(MyGuiControls controls, HashSet<MyGuiControlBase> seen)
@@ -179,10 +191,9 @@ namespace SETestKit.Testing
             if (op == "close")
             {
                 bool all = ask.ContainsKey("all") && ask["all"] == "1";
-                var open = MyScreenManager.m_screens.Where(s => s.State != MyGuiScreenState.CLOSED && !(s is MyGuiScreenGamePlay) && !(s is MyGuiScreenHudBase)).Reverse().ToList();
                 if (all)
                 {
-                    foreach (MyGuiScreenBase screen in open)
+                    foreach (MyGuiScreenBase screen in OpenDialogs().ToList())
                         screen.CloseScreenNow();
                     return;
                 }
