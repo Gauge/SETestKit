@@ -54,6 +54,7 @@ fails dialog press "Apply feature"
 fails dialog set "Feature mode" Alpha
 dialog press Dismiss
 until world texts!~"Cover window" within=3
+until world texts~"Apply feature" within=3
 dialog set "Feature mode" Beta
 dialog close
 until world texts!~"Apply feature" within=3
