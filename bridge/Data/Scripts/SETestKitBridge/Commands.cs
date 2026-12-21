@@ -54,6 +54,7 @@ namespace SETestKitBridge
 			{
 				StopPilot();
 				ClearCost();
+				CloseDialogs();
 				StopWatching();
 				watched.Clear();
 				eventRecording.Clear();

@@ -381,6 +381,8 @@ namespace SETestKitBridge
 				(item, arg) => item is IMySession ? Some(new List<string>(Shown("chat").Keys), 40) : null);
 			Adds("texts", "the texts in the open windows, like a mission screen (setk sim only)",
 				(item, arg) => item is IMySession ? Some(new List<string>(Shown("texts").Keys), 60) : null);
+			Adds("clipboard", "the text last copied to the clipboard, or none (setk sim only)",
+				(item, arg) => item is IMySession ? DialogCall("clipboard")["val"] : null);
 			Adds("sounds", "what the player hears now, or heard in the last second; on a block or grid only what comes from there (setk sim only)",
 				(item, arg) =>
 				{
@@ -561,6 +563,39 @@ namespace SETestKitBridge
 				}
 				else
 					throw new Mistake("usage: watch on|off|clear | watch modmsg <id> | watch netmsg <ushortId>");
+			});
+
+			On("dialog", "dialog press <label> | dialog set <label> <value> | dialog plugin [name] | dialog close",
+				"on the topmost open window only: clicks a button, sets the control next to a label (the nearest on its row; two quote marks as the value empty a textbox) or closes it; the label is one argument, in quotes when it has spaces; or opens a loaded client plugin's config dialog (setk sim only)", args =>
+			{
+				args.Need(1);
+				string sub = args[0].ToLowerInvariant();
+				if (sub == "press")
+				{
+					args.Need(2);
+					if (args.Count > 2)
+						throw new Mistake("a label with spaces needs quotes: dialog press \"" + string.Join(" ", args.From(1)) + "\"");
+					DialogCall("press", args[1]);
+					resumeAt = tick + 2;
+				}
+				else if (sub == "set")
+				{
+					args.Need(3);       // "" is a value: dialog set "Name" "" empties a textbox
+					DialogCall("set", args[1], string.Join(" ", args.From(2)));
+					resumeAt = tick + 2;
+				}
+				else if (sub == "plugin")
+				{
+					DialogCall("plugin", args.Count > 1 ? string.Join(" ", args.From(1)) : "");
+					WaitFor(() => DialogReady(), 3, "the plugin config dialog opening");
+				}
+				else if (sub == "close")
+				{
+					DialogCall("close");
+					WaitFor(() => DialogReady(), 3, "the dialog closing");
+				}
+				else
+					throw new Mistake("usage: dialog press <label> | dialog set <label> <value> | dialog plugin [name] | dialog close");
 			});
 
 			On("terminal", "terminal <block>|close", "opens a block's terminal on the screen, or closes it. Controls a mod adds to it work without this", args =>
@@ -1059,6 +1094,40 @@ namespace SETestKitBridge
 				list.Add(pair.Key + "=" + pair.Value);
 			list.Sort();
 			return list;
+		}
+
+		static Dictionary<string, string> DialogCall(string op, string first = "", string second = "")
+		{
+			var ask = new Dictionary<string, string>();
+			ask["op"] = op;
+			if (op == "press" || op == "set") ask["label"] = first;
+			if (op == "set")
+			{
+				ask["val"] = second;
+				try { ask["bool"] = Bool(second) ? "1" : "0"; }     // a checkbox takes the words set takes: the engine has no list of its own
+				catch (Exception) { }
+			}
+			if (op == "plugin") ask["name"] = first;
+			MyAPIGateway.Utilities.SendModMessage(5354446981, ask);
+			if (!ask.Remove("*"))
+				throw new Exception("only setk sim drives dialogs and reads the clipboard; in the game use click or key");
+			string err;
+			if (ask.TryGetValue("err", out err) && !string.IsNullOrEmpty(err))
+				throw new Exception(err);
+			return ask;
+		}
+
+		static bool DialogReady()
+		{
+			return DialogCall("ready")["ready"] == "1";
+		}
+
+		static void CloseDialogs()
+		{
+			var ask = new Dictionary<string, string>();
+			ask["op"] = "close";
+			ask["all"] = "1";
+			MyAPIGateway.Utilities.SendModMessage(5354446981, ask);
 		}
 
 		static Dictionary<string, string> CostCall(string command, string arg = "")
