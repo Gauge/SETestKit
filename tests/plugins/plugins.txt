@@ -53,6 +53,23 @@ expect world events~"note=[]"
 watch off
 watch clear
 
+# A checkbox takes the words set takes for a true/false value (the bridge's own reading), in any case, and refuses others.
+dialog set "Feature enabled" Yes
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"enabled=true"
+watch off
+watch clear
+dialog set "Feature enabled" OFF
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"enabled=false"
+watch off
+watch clear
+fails dialog set "Feature enabled" maybe
+
 # Two labels or buttons with one name are an error, not the first of them.
 fails dialog set Twin true
 fails dialog press Twin

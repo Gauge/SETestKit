@@ -1101,7 +1101,12 @@ namespace SETestKitBridge
 			var ask = new Dictionary<string, string>();
 			ask["op"] = op;
 			if (op == "press" || op == "set") ask["label"] = first;
-			if (op == "set") ask["val"] = second;
+			if (op == "set")
+			{
+				ask["val"] = second;
+				try { ask["bool"] = Bool(second) ? "1" : "0"; }     // a checkbox takes the words set takes: the engine has no list of its own
+				catch (Exception) { }
+			}
 			if (op == "plugin") ask["name"] = first;
 			MyAPIGateway.Utilities.SendModMessage(5354446981, ask);
 			if (!ask.Remove("*"))

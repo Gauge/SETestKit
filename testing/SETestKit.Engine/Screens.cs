@@ -318,10 +318,11 @@ namespace SETestKit.Testing
         {
             if (target is MyGuiControlCheckbox checkbox)
             {
-                string low = value.Trim().ToLowerInvariant();
-                if (low == "true" || low == "on" || low == "yes" || low == "1") checkbox.IsChecked = true;
-                else if (low == "false" || low == "off" || low == "no" || low == "0") checkbox.IsChecked = false;
-                else ask["err"] = "'" + value + "' is not true or false for '" + label + "'";
+                string word;     // the bridge reads true/false words with its own Bool, as set does, and sends the answer
+                if (ask.TryGetValue("bool", out word))
+                    checkbox.IsChecked = word == "1";
+                else
+                    ask["err"] = "'" + value + "' is not true or false for '" + label + "'";
                 return;
             }
             if (target is MyGuiControlCombobox combo)
