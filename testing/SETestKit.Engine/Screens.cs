@@ -296,7 +296,7 @@ namespace SETestKit.Testing
             if (matches.Count == 0)
             {
                 var texts = tags.Select(LabelText).Distinct().ToList();
-                ask["err"] = "no control '" + label + "' in the top dialog" + (texts.Count > 0 ? "; labels: " + string.Join(", ", texts) : "");
+                ask["err"] = "no control '" + label + "' in the top dialog" + (texts.Count > 0 ? "; labels: " + string.Join(", ", texts) : "") + "; a label with spaces needs quotes";
                 return;
             }
             if (matches.Count > 1)

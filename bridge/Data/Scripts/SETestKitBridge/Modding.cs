@@ -566,19 +566,21 @@ namespace SETestKitBridge
 			});
 
 			On("dialog", "dialog press <label> | dialog set <label> <value> | dialog plugin [name] | dialog close",
-				"on the topmost open window only: clicks a button, sets the control next to a label (the nearest on its row) or closes it; or opens a loaded client plugin's config dialog (setk sim only)", args =>
+				"on the topmost open window only: clicks a button, sets the control next to a label (the nearest on its row; two quote marks as the value empty a textbox) or closes it; the label is one argument, in quotes when it has spaces; or opens a loaded client plugin's config dialog (setk sim only)", args =>
 			{
 				args.Need(1);
 				string sub = args[0].ToLowerInvariant();
 				if (sub == "press")
 				{
 					args.Need(2);
-					DialogCall("press", string.Join(" ", args.From(1)));
+					if (args.Count > 2)
+						throw new Mistake("a label with spaces needs quotes: dialog press \"" + string.Join(" ", args.From(1)) + "\"");
+					DialogCall("press", args[1]);
 					resumeAt = tick + 2;
 				}
 				else if (sub == "set")
 				{
-					args.Need(3);
+					args.Need(3);       // "" is a value: dialog set "Name" "" empties a textbox
 					DialogCall("set", args[1], string.Join(" ", args.From(2)));
 					resumeAt = tick + 2;
 				}

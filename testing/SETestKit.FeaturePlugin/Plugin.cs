@@ -25,7 +25,7 @@ namespace SETestKit.FeaturePlugin
         internal static bool FailOpen, Cover, TrailA, TrailB;
         internal static int Twins;
         internal static bool FeatureEnabled = true;
-        internal static string FeatureMode = "Alpha";
+        internal static string FeatureMode = "Alpha", FeatureNote = "draft";
         internal static float FeatureGain = 1f;
         internal static string Game;
 
@@ -129,6 +129,10 @@ namespace SETestKit.FeaturePlugin
                 parent.Controls.Add(locked);
                 parent.Controls.Add(new MyGuiControlButton(new Vector2(-0.1f, 0.72f), text: new StringBuilder("Twin"), onButtonClick: _ => Twins++));
                 parent.Controls.Add(new MyGuiControlButton(new Vector2(0.1f, 0.72f), text: new StringBuilder("Twin"), onButtonClick: _ => Twins++));
+                parent.Controls.Add(new MyGuiControlLabel(new Vector2(-0.18f, 0.8f), text: "Feature note"));
+                var note = new MyGuiControlTextbox(new Vector2(0.1f, 0.8f), defaultText: FeatureNote);
+                note.TextChanged += box => FeatureNote = box.Text;
+                parent.Controls.Add(note);
                 Controls.Add(scroll);
             }
         }
@@ -157,7 +161,7 @@ namespace SETestKit.FeaturePlugin
             string reply = "init=" + Plugin.Inits + " game=" + Plugin.Game + " updates=" + (updates >= 60 ? "60+" : updates.ToString())
                 + " applied=" + Plugin.Applied + " enabled=" + Plugin.FeatureEnabled.ToString().ToLowerInvariant()
                 + " mode=" + Plugin.FeatureMode + " gain=" + Plugin.FeatureGain.ToString("0.#", CultureInfo.InvariantCulture)
-                + " trail=" + (Plugin.TrailA ? "1" : "0") + (Plugin.TrailB ? "1" : "0") + " twin=" + Plugin.Twins;
+                + " trail=" + (Plugin.TrailA ? "1" : "0") + (Plugin.TrailB ? "1" : "0") + " twin=" + Plugin.Twins + " note=[" + Plugin.FeatureNote + "]";
             MyAPIGateway.Utilities.SendModMessage(Answer, reply);
         }
     }

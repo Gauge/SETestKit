@@ -772,6 +772,10 @@ def test_plugins():
     setk('sim', 'down', cwd=folder)
     check(code == 1 and 'config dialog failed on purpose' in out and 'target of an invocation' not in out,
           "what a plugin's OpenConfigDialog() throws is reported as the plugin's own error", out)
+    code, out = setk('sim', 'do', 'dialog plugin FeaturePlugin; dialog press Apply feature', cwd=folder)
+    setk('sim', 'down', cwd=folder)
+    check(code == 1 and 'needs quotes' in out and 'dialog press "Apply feature"' in out,
+          'dialog press with a label of several unquoted words is a usage mistake that says to quote it, as dialog set takes its label', out)
     engine = sim.Engine(Context(folder))
     setk('sim', 'do', 'expect player exists=true', cwd=folder, SIM_IDLE='0.05')
     for _ in range(240):

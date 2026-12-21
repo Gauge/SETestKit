@@ -36,6 +36,23 @@ expect world events~"applied=1 enabled=false mode=Beta gain=4.5 trail=01 twin=0"
 watch off
 watch clear
 
+# press and set take the label alike: one argument, in quotes when it has spaces. A value of "" empties a textbox.
+dialog set "Feature note" "two words"
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"note=[two words]"
+watch off
+watch clear
+fails dialog set Feature note oops
+dialog set "Feature note" ""
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"note=[]"
+watch off
+watch clear
+
 # Two labels or buttons with one name are an error, not the first of them.
 fails dialog set Twin true
 fails dialog press Twin
