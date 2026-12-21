@@ -197,7 +197,7 @@ namespace SETestKitBridge
 			{
 				if (known.Write == null)
 					continue;
-				if (!server && !known.FromMod) { serverOnly = true; continue; }
+				if (!server && !known.FromMod && !known.Local) { serverOnly = true; continue; }
 				if (known.Write(item, argument, value))
 					return;
 			}

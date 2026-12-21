@@ -18,6 +18,7 @@ namespace SETestKitBridge
 		// World settings as they were before the first change.
 		static readonly Dictionary<string, string> settingsWere = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
 		MatrixD startedAt;
+		bool viewChanged;     // a scenario wrote thirdperson here: clear puts the camera back in first person
 
 		// Places a script gave names to.
 		readonly Dictionary<string, MatrixD> marks = new Dictionary<string, MatrixD>(System.StringComparer.OrdinalIgnoreCase);
@@ -212,6 +213,11 @@ namespace SETestKitBridge
 							if (stat != stats.Health)
 								stat.ClearEffects();
 					View("player", "", 0);
+					if (viewChanged)
+					{
+						ChooseView(false);
+						viewChanged = false;
+					}
 					playerRestored = true;
 				}
 				return !AnyEffectActive(stopping);

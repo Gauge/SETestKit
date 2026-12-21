@@ -153,6 +153,10 @@ namespace SETestKitBridge
 			Adds("controlled", "whether a grid, ship controller, turret or camera is currently controlled", ReadControlled);
 			Adds("controlling", "what the local player currently controls (player, or the block or camera name)", ReadControlling);
 			Adds("look", "current view direction vector (x,y,z) of a camera, character, turret or active view", ReadView);
+			Adds("camera.pos", "world position (x,y,z) of the active camera", ReadCameraPos);
+			Adds("camera.up", "up direction vector (x,y,z) of the active camera", ReadCameraUp);
+			Adds("camera.distance", "metres from the active camera to the local player's eyes: about 0 in first person, 2.5 or more in third", ReadCameraDistance);
+			Adds("thirdperson", "whether the active camera is in third-person view (writable on world or player)", ReadThirdPerson, WriteThirdPerson, local: true);
 			Adds("waypoints", "number of waypoints on a remote control, AI flight or AI recorder block", ReadWaypoints);
 			Adds("monitor", "adds target block(s) to an event controller's active event", null, WriteMonitor);
 			Adds("channel", "signal channel on a transponder (writable)", ReadChannel, WriteChannel);
@@ -1533,6 +1537,73 @@ namespace SETestKitBridge
 			if (turret != null)
 				return Text(MatrixD.Invert(turret.GetViewMatrix()).Forward);
 			return null;
+		}
+
+		static object ReadCameraPos(object item, string arg)
+		{
+			if (!(item is IMySession)) return null;
+			return MyAPIGateway.Session.Camera == null ? "none" : Text(MyAPIGateway.Session.Camera.WorldMatrix.Translation);
+		}
+
+		static object ReadCameraUp(object item, string arg)
+		{
+			if (!(item is IMySession)) return null;
+			return MyAPIGateway.Session.Camera == null ? "none" : Text(MyAPIGateway.Session.Camera.WorldMatrix.Up);
+		}
+
+		static object ReadCameraDistance(object item, string arg)
+		{
+			if (!(item is IMySession)) return null;
+			IMyCharacter ch = MyAPIGateway.Session.Player == null ? null : MyAPIGateway.Session.Player.Character;
+			if (MyAPIGateway.Session.Camera == null || ch == null) return "none";
+			return Vector3D.Distance(MyAPIGateway.Session.Camera.WorldMatrix.Translation, ch.GetHeadMatrix(true).Translation);
+		}
+
+		static bool IsCameraTarget(object item)
+		{
+			if (item is IMySession) return true;
+			var ch = item as IMyCharacter;
+			IMyPlayer player = MyAPIGateway.Session.Player;
+			return ch != null && player != null && player.Character == ch;
+		}
+
+		static object ReadThirdPerson(object item, string arg)
+		{
+			if (!IsCameraTarget(item)) return null;
+			IMyCameraController cc = MyAPIGateway.Session.CameraController;
+			return cc != null && !cc.IsInFirstPersonView && MyAPIGateway.Session.IsCameraControlledObject;
+		}
+
+		bool WriteThirdPerson(object item, string arg, string val)
+		{
+			if (!IsCameraTarget(item)) return false;
+			bool on = Bool(val);
+			if (on && !MyAPIGateway.Session.SessionSettings.Enable3rdPersonView)
+				throw new Exception("third-person view is disabled in world settings");
+			if (!ChooseView(on))
+				throw new Exception("there is no controlled entity to switch camera view");
+			viewChanged = true;
+			resumeAt = tick + 2;
+			return true;
+		}
+
+		// Puts the local camera in third or first person on what the player controls; false when there is nothing to look through.
+		static bool ChooseView(bool third)
+		{
+			IMyControllableEntity controlled = MyAPIGateway.Session.ControlledObject;
+			IMyEntity entity = controlled != null ? controlled.Entity
+				: (MyAPIGateway.Session.Player != null ? (IMyEntity)MyAPIGateway.Session.Player.Character : null);
+			if (entity == null)
+				return false;
+			if (third)
+				MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.ThirdPersonSpectator, entity);
+			else
+			{
+				MyAPIGateway.Session.SetCameraController(MyCameraControllerEnum.Entity, entity);
+				if (MyAPIGateway.Session.CameraController != null)
+					MyAPIGateway.Session.CameraController.IsInFirstPersonView = true;
+			}
+			return true;
 		}
 
 		static object ReadWaypoints(object item, string arg)
