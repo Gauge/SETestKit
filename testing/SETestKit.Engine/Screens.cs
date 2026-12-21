@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using HarmonyLib;
 using Sandbox;
@@ -12,8 +13,11 @@ using Sandbox.Game.Gui;
 using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI.Ingame;
+using VRage;
 using VRage.Game.Entity;
 using VRage.Game.GUI.TextPanel;
+using VRage.Plugins;
+using VRage.Utils;
 using VRageMath;
 using VRageRender;
 
@@ -31,6 +35,7 @@ namespace SETestKit.Testing
             MyGuiSandbox.LoadData(false);
             MyGuiSandbox.LoadContent();
             Sandbox.ModAPI.MyAPIUtilities.Static.RegisterMessageHandler(ShownId, o => Shown(((KeyValuePair<string, Dictionary<string, int>>)o).Key, ((KeyValuePair<string, Dictionary<string, int>>)o).Value));
+            Sandbox.ModAPI.MyAPIUtilities.Static.RegisterMessageHandler(DialogId, o => Dialog((Dictionary<string, string>)o));
         }
 
         /// <summary>What the loading screen does once a world is loaded.</summary>
@@ -43,6 +48,7 @@ namespace SETestKit.Testing
         }
 
         const long ShownId = 5354446977;
+        const long DialogId = 5354446981;
 
         /// <summary>For the bridge: what a player would see or hear, and how many of each. The question is "kind" or "kind:entity:number".</summary>
         static void Shown(string what, Dictionary<string, int> counts)
@@ -90,11 +96,11 @@ namespace SETestKit.Testing
         /// <summary>The texts on a window, as far as the player can see them.</summary>
         static IEnumerable<string> Texts(MyGuiControls controls)
         {
-            foreach (MyGuiControlBase control in controls.Where(c => c.Visible))
+            foreach (MyGuiControlBase control in Walk(controls, new HashSet<MyGuiControlBase>()))
             {
                 string text = control is MyGuiControlMultilineText lines ? lines.Text.ToString()
-                    : control is MyGuiControlLabel label ? label.Text ?? label.TextToDraw?.ToString()
-                    : control is MyGuiControlButton button ? button.Text
+                    : control is MyGuiControlLabel label ? LabelText(label)
+                    : control is MyGuiControlButton button ? ButtonText(button)
                     : control is MyGuiControlTextbox box ? box.Text
                     : control is MyGuiControlCombobox choice ? choice.GetSelectedValue()?.ToString()
                     : null;
@@ -106,12 +112,299 @@ namespace SETestKit.Testing
                 if (control is MyGuiControlTable table)
                     foreach (MyGuiControlTable.Row row in table.Rows)
                         yield return string.Join(" ", row.Cells.Select(c => c.Text));
-                foreach (string inner in Texts(control.Elements))
+            }
+        }
+
+        static IEnumerable<MyGuiScreenBase> OpenDialogs()
+        {
+            return MyScreenManager.m_screens.Where(s => s.State == MyGuiScreenState.OPENED && !(s is MyGuiScreenGamePlay) && !(s is MyGuiScreenHudBase)).Reverse();
+        }
+
+        static IEnumerable<MyGuiControlBase> Walk(MyGuiControls controls, HashSet<MyGuiControlBase> seen)
+        {
+            if (controls == null)
+                yield break;
+            foreach (MyGuiControlBase control in controls)
+            {
+                if (control == null || !control.Visible || !seen.Add(control))
+                    continue;
+                yield return control;
+                foreach (MyGuiControlBase inner in Walk(control.Elements, seen))
                     yield return inner;
                 if (control is IMyGuiControlsParent parent)
-                    foreach (string inner in Texts(parent.Controls))
+                    foreach (MyGuiControlBase inner in Walk(parent.Controls, seen))
                         yield return inner;
             }
+        }
+
+        static string ButtonText(MyGuiControlButton button)
+        {
+            string text = !string.IsNullOrEmpty(button.Text) ? button.Text
+                : button.TextEnum != MyStringId.NullOrEmpty ? MyTexts.GetString(button.TextEnum) : null;
+            return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        }
+
+        static string LabelText(MyGuiControlLabel label)
+        {
+            string text = label.Text ?? label.TextToDraw?.ToString();
+            return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        }
+
+        static bool IsEditable(MyGuiControlBase control)
+        {
+            return control is MyGuiControlCheckbox || control is MyGuiControlCombobox || control is MyGuiControlSliderBase || control is MyGuiControlTextbox;
+        }
+
+        /// <summary>For the bridge: presses buttons, sets labeled controls, opens a plugin's config dialog, closes dialogs, or reads the clipboard.</summary>
+        static void Dialog(Dictionary<string, string> ask)
+        {
+            if (ask == null)
+                return;
+            ask["*"] = "";
+            string op;
+            if (!ask.TryGetValue("op", out op))
+                return;
+            if (op == "clipboard")
+            {
+                ask["val"] = string.IsNullOrEmpty(Engine.Clipboard) ? "none" : Engine.Clipboard;
+                return;
+            }
+            if (op == "ready")
+            {
+                bool busy = MyScreenManager.m_screensToAdd.Count > 0 || MyScreenManager.m_screensToRemove.Count > 0
+                    || MyScreenManager.m_screens.Any(s => s.State == MyGuiScreenState.OPENING || s.State == MyGuiScreenState.CLOSING);
+                ask["ready"] = busy ? "0" : "1";
+                return;
+            }
+            if (op == "close")
+            {
+                bool all = ask.ContainsKey("all") && ask["all"] == "1";
+                var open = MyScreenManager.m_screens.Where(s => s.State != MyGuiScreenState.CLOSED && !(s is MyGuiScreenGamePlay) && !(s is MyGuiScreenHudBase)).Reverse().ToList();
+                if (all)
+                {
+                    foreach (MyGuiScreenBase screen in open)
+                        screen.CloseScreenNow();
+                    return;
+                }
+                MyGuiScreenBase top = OpenDialogs().FirstOrDefault();
+                if (top == null)
+                    ask["err"] = "no open dialog";
+                else
+                    top.CloseScreen();
+                return;
+            }
+            if (op == "plugin")
+            {
+                OpenPluginDialog(ask.ContainsKey("name") ? ask["name"] : "", ask);
+                return;
+            }
+            if (op == "press")
+            {
+                PressDialogButton(ask["label"], ask);
+                return;
+            }
+            if (op == "set")
+            {
+                SetDialogControl(ask["label"], ask["val"], ask);
+                return;
+            }
+            ask["err"] = "unknown dialog operation '" + op + "'";
+        }
+
+        static void PressDialogButton(string label, Dictionary<string, string> ask)
+        {
+            var screens = OpenDialogs().ToList();
+            if (screens.Count == 0)
+            {
+                ask["err"] = "no open dialog";
+                return;
+            }
+            var buttons = new List<string>();
+            foreach (MyGuiScreenBase screen in screens)
+            {
+                foreach (MyGuiControlBase control in Walk(screen.Controls, new HashSet<MyGuiControlBase>()))
+                {
+                    var button = control as MyGuiControlButton;
+                    if (button == null)
+                        continue;
+                    string text = ButtonText(button);
+                    if (text == null)
+                        continue;
+                    if (string.Equals(text, label, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!button.Enabled)
+                        {
+                            ask["err"] = "button '" + label + "' is disabled";
+                            return;
+                        }
+                        button.RaiseButtonClicked();
+                        return;
+                    }
+                    if (!buttons.Contains(text))
+                        buttons.Add(text);
+                }
+            }
+            ask["err"] = "no button '" + label + "' in open dialogs" + (buttons.Count > 0 ? "; visible buttons: " + string.Join(", ", buttons) : "; no visible buttons");
+        }
+
+        static void SetDialogControl(string label, string value, Dictionary<string, string> ask)
+        {
+            var screens = OpenDialogs().ToList();
+            if (screens.Count == 0)
+            {
+                ask["err"] = "no open dialog";
+                return;
+            }
+            var labels = new List<string>();
+            foreach (MyGuiScreenBase screen in screens)
+            {
+                var controls = Walk(screen.Controls, new HashSet<MyGuiControlBase>()).ToList();
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    var tag = controls[i] as MyGuiControlLabel;
+                    string text = tag == null ? null : LabelText(tag);
+                    if (text == null)
+                        continue;
+                    MyGuiControlBase target = null;
+                    for (int j = i + 1; j < controls.Count; j++)
+                    {
+                        if (controls[j] is MyGuiControlLabel next && LabelText(next) != null)
+                            break;
+                        if (IsEditable(controls[j]))
+                        {
+                            target = controls[j];
+                            break;
+                        }
+                    }
+                    if (target == null)
+                        continue;
+                    if (!string.Equals(text, label, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!labels.Contains(text))
+                            labels.Add(text);
+                        continue;
+                    }
+                    if (!target.Enabled)
+                    {
+                        ask["err"] = "control '" + label + "' is disabled";
+                        return;
+                    }
+                    ApplyDialogValue(label, target, value, ask);
+                    return;
+                }
+            }
+            ask["err"] = "no control '" + label + "' in open dialogs" + (labels.Count > 0 ? "; controls: " + string.Join(", ", labels) : "");
+        }
+
+        static void ApplyDialogValue(string label, MyGuiControlBase target, string value, Dictionary<string, string> ask)
+        {
+            if (target is MyGuiControlCheckbox checkbox)
+            {
+                string low = value.Trim().ToLowerInvariant();
+                if (low == "true" || low == "on" || low == "yes" || low == "1") checkbox.IsChecked = true;
+                else if (low == "false" || low == "off" || low == "no" || low == "0") checkbox.IsChecked = false;
+                else ask["err"] = "'" + value + "' is not true or false for '" + label + "'";
+                return;
+            }
+            if (target is MyGuiControlCombobox combo)
+            {
+                var options = new List<string>();
+                for (int i = 0; i < combo.Items.Count; i++)
+                {
+                    string itemText = combo.Items[i].Value?.ToString().Trim() ?? "";
+                    options.Add(itemText);
+                    if (string.Equals(itemText, value.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        combo.SelectItemByIndex(i);
+                        return;
+                    }
+                }
+                int index;
+                if (int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out index) && index >= 0 && index < combo.Items.Count)
+                {
+                    combo.SelectItemByIndex(index);
+                    return;
+                }
+                ask["err"] = "no option '" + value + "' for '" + label + "'; options: " + string.Join(", ", options);
+                return;
+            }
+            if (target is MyGuiControlSliderBase slider)
+            {
+                float number;
+                if (!float.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out number))
+                {
+                    ask["err"] = "'" + value + "' is not a number for '" + label + "'";
+                    return;
+                }
+                slider.Value = number;
+                return;
+            }
+            if (target is MyGuiControlTextbox box)
+            {
+                box.Text = value;
+                return;
+            }
+            ask["err"] = "control '" + label + "' (" + target.GetType().Name + ") cannot be set";
+        }
+
+        static void OpenPluginDialog(string wanted, Dictionary<string, string> ask)
+        {
+            var candidates = new List<(IPlugin Plugin, MethodInfo Open, string Display)>();
+            foreach (IPlugin plugin in MyPlugins.Plugins)
+            {
+                MethodInfo open = plugin.GetType().GetMethod("OpenConfigDialog", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
+                if (open == null)
+                    continue;
+                string display = PluginNameOf(plugin);
+                candidates.Add((plugin, open, display));
+            }
+            if (candidates.Count == 0)
+            {
+                ask["err"] = "no loaded client plugin has OpenConfigDialog()";
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(wanted))
+            {
+                if (candidates.Count > 1)
+                {
+                    ask["err"] = "more than one plugin has OpenConfigDialog(): " + string.Join(", ", candidates.Select(c => c.Display));
+                    return;
+                }
+                candidates[0].Open.Invoke(candidates[0].Plugin, null);
+                return;
+            }
+            var matched = candidates.Where(c => PluginMatches(c.Plugin, c.Display, wanted)).ToList();
+            if (matched.Count == 0)
+            {
+                ask["err"] = "no plugin '" + wanted + "' with OpenConfigDialog(); loaded: " + string.Join(", ", candidates.Select(c => c.Display));
+                return;
+            }
+            if (matched.Count > 1)
+            {
+                ask["err"] = "more than one plugin matches '" + wanted + "': " + string.Join(", ", matched.Select(c => c.Display));
+                return;
+            }
+            matched[0].Open.Invoke(matched[0].Plugin, null);
+        }
+
+        static string PluginNameOf(IPlugin plugin)
+        {
+            Type type = plugin.GetType();
+            FieldInfo name = type.GetField("Name", BindingFlags.Static | BindingFlags.Public | BindingFlags.FlattenHierarchy);
+            string constant = name != null && name.FieldType == typeof(string) ? name.GetValue(null) as string : null;
+            return !string.IsNullOrWhiteSpace(constant) ? constant : type.Assembly.GetName().Name;
+        }
+
+        static bool PluginMatches(IPlugin plugin, string display, string wanted)
+        {
+            Type type = plugin.GetType();
+            string asm = type.Assembly.GetName().Name;
+            return string.Equals(display, wanted, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(asm, wanted, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(type.Name, wanted, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(type.FullName, wanted, StringComparison.OrdinalIgnoreCase)
+                || display.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0
+                || asm.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>What was last drawn on an LCD: texts as they are, pictures as name, size and colour.</summary>

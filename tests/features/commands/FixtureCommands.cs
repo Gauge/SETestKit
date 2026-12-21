@@ -19,7 +19,7 @@ namespace SETestKit
 	public class FixtureCommands : ModCommands
 	{
 		int ticks;
-		string memory = "none", asked = "none";
+		string memory = "none", asked = "none", briefingResult = "none";
 		const ushort Asking = 4210;
 		DateTime started;
 		volatile int worked;
@@ -121,7 +121,14 @@ namespace SETestKit
 				return null;
 			});
 			On("notify", "notify <text>", "a notification, as a mod shows it", words => { MyAPIGateway.Utilities.ShowNotification(string.Join(" ", words), 2000); return null; });
-			On("briefing", "briefing <text>", "a window with a text", words => { MyAPIGateway.Utilities.ShowMissionScreen("Briefing", "", "", string.Join(" ", words)); return null; });
+			Adds<IMySession>("briefing", "the last mission screen result (OK, CANCEL or none)", world => briefingResult, (world, text) => briefingResult = text);
+			On("briefing", "briefing <text>", "a window with a text", words =>
+			{
+				briefingResult = "open";
+				MyAPIGateway.Utilities.ShowMissionScreen("Briefing", "", "", string.Join(" ", words), r => briefingResult = r.ToString(), "Ok");
+				return null;
+			});
+			On("copy", "copy <text>", "copies text to the clipboard", words => { MyClipboardHelper.SetClipboard(string.Join(" ", words)); return null; });
 			Adds<IMyTerminalBlock>("plays", "a sound from the block, as a mod plays it", block => null, (block, sound) => new MyEntity3DSoundEmitter((MyEntity)block).PlaySound(new MySoundPair(sound)));
 			Adds<IMyTerminalBlock>("lit", "makes the block's Emissive part green", block => null, (block, part) => block.SetEmissiveParts(part, Color.Lime, 1));
 			Adds<IMyTextPanel>("sketch", "a bar and a text on the LCD, as a script draws them", panel => null, (panel, text) =>

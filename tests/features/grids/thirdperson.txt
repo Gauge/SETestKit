@@ -1,0 +1,26 @@
+# Third-person camera toggle and camera pose on foot and in a cockpit.
+expect world thirdperson=false
+expect player thirdperson=false
+set player thirdperson=true
+expect world thirdperson=true
+expect player thirdperson=true
+expect world camera.pos!=none camera.up!=none
+set player thirdperson=false
+expect world thirdperson=false
+
+build g LargeBlockBatteryBlock@0,0,0 LargeBlockCockpit@1,0,0:Forward,Up at=space ship noplate
+until g/Battery working=true within=5
+set g/Cockpit seated=player
+expect g/Cockpit status=Occupied
+set player thirdperson=false
+expect world thirdperson=false
+set player thirdperson=true
+expect world thirdperson=true
+expect world camera.pos!=none camera.up!=none
+set player thirdperson=false
+expect world thirdperson=false
+set world Enable3rdPersonView=false
+fails set player thirdperson=true
+set world Enable3rdPersonView=true
+pilot exit g/Cockpit
+expect g/Cockpit status=Empty within=2

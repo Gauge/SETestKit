@@ -12,8 +12,45 @@ expect world events~"updates=60+"
 watch off
 watch clear
 
-build probe LargeBlockBatteryBlock
+build probe LargeBlockBatteryBlock@0,0,0 LargeBlockCockpit@1,0,0:Forward,Up at=space ship noplate
 set probe/Battery name="plugin probe"
 expect probe/Battery name="plugin probe, patched"
 set probe/Battery name="plugin probes"
 expect probe/Battery name="plugin probes"
+
+# Third-person camera ticks MyThirdPersonSpectator.Update for client plugins (and not while in first person).
+expect world thirdperson=false
+modmsg 5354446978 ask
+wait 0.2
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"spectator=0"
+set probe/Cockpit seated=player
+set player thirdperson=true
+expect world thirdperson=true
+wait 0.3
+watch clear
+modmsg 5354446978 ask
+expect world events~"spectator=10+"
+watch off
+watch clear
+
+# Plugin config dialog: open, edit controls, click enabled button, refuse disabled button, read clipboard, close.
+dialog plugin FeaturePlugin
+expect world texts~"Apply feature"
+dialog set "Feature enabled" false
+dialog set "Feature mode" Beta
+dialog set "Feature gain" 4.5
+dialog press "Apply feature"
+fails dialog press "Locked action"
+expect world clipboard="applied=1 mode=Beta gain=4.5"
+watch clear
+watch modmsg 5354446979
+modmsg 5354446978 ask
+expect world events~"applied=1 enabled=false mode=Beta gain=4.5"
+watch off
+watch clear
+dialog close
+until world texts!~"Apply feature" within=3
+pilot exit probe/Cockpit
