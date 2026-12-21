@@ -566,7 +566,7 @@ namespace SETestKitBridge
 			});
 
 			On("dialog", "dialog press <label> | dialog set <label> <value> | dialog plugin [name] | dialog close",
-				"clicks a button, sets a labeled control or closes the topmost open window, or opens a loaded client plugin's config dialog (setk sim only)", args =>
+				"on the topmost open window only: clicks a button, sets the control next to a label (the nearest on its row) or closes it; or opens a loaded client plugin's config dialog (setk sim only)", args =>
 			{
 				args.Need(1);
 				string sub = args[0].ToLowerInvariant();

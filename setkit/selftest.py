@@ -768,6 +768,10 @@ def test_plugins():
     code, out = setk('sim', 'test', cwd=folder)
     setk('sim', 'down', cwd=folder)
     check(code == 0 and re.search(r'^(\d+) of \1 scenarios passed', out, re.M), "the kit's test plugin loads, runs every tick and patches the game, for joined players too", out)
+    code, out = setk('sim', 'do', 'modmsg 5354446978 failopen; dialog plugin FeaturePlugin', cwd=folder)
+    setk('sim', 'down', cwd=folder)
+    check(code == 1 and 'config dialog failed on purpose' in out and 'target of an invocation' not in out,
+          "what a plugin's OpenConfigDialog() throws is reported as the plugin's own error", out)
     engine = sim.Engine(Context(folder))
     setk('sim', 'do', 'expect player exists=true', cwd=folder, SIM_IDLE='0.05')
     for _ in range(240):

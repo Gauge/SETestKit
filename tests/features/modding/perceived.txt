@@ -23,6 +23,15 @@ until world texts!~"Second briefing" within=3
 expect world briefing=CANCEL
 copy Reactor coordinates 12,34,56
 expect world clipboard="Reactor coordinates 12,34,56"
+briefing First stacked
+until world texts~"First stacked" within=2
+briefing Second stacked
+until world texts~"Second stacked" within=2
+dialog press Ok
+until world texts!~"Second stacked" within=3
+expect world texts~"First stacked"
+dialog press Ok
+until world texts!~"First stacked" within=3
 set g/LCD screen.text="Dock 3 of 5"
 until g/LCD screen.drawn~"3 of 5" within=5
 set g/LCD sketch="Reactor hot"

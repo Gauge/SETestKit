@@ -213,87 +213,94 @@ namespace SETestKit.Testing
 
         static void PressDialogButton(string label, Dictionary<string, string> ask)
         {
-            var screens = OpenDialogs().ToList();
-            if (screens.Count == 0)
+            MyGuiScreenBase top = OpenDialogs().FirstOrDefault();
+            if (top == null)
             {
                 ask["err"] = "no open dialog";
                 return;
             }
+            var found = new List<MyGuiControlButton>();
             var buttons = new List<string>();
-            foreach (MyGuiScreenBase screen in screens)
+            foreach (MyGuiControlBase control in Walk(top.Controls, new HashSet<MyGuiControlBase>()))
             {
-                foreach (MyGuiControlBase control in Walk(screen.Controls, new HashSet<MyGuiControlBase>()))
-                {
-                    var button = control as MyGuiControlButton;
-                    if (button == null)
-                        continue;
-                    string text = ButtonText(button);
-                    if (text == null)
-                        continue;
-                    if (string.Equals(text, label, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!button.Enabled)
-                        {
-                            ask["err"] = "button '" + label + "' is disabled";
-                            return;
-                        }
-                        button.RaiseButtonClicked();
-                        return;
-                    }
-                    if (!buttons.Contains(text))
-                        buttons.Add(text);
-                }
+                var button = control as MyGuiControlButton;
+                string text = button == null ? null : ButtonText(button);
+                if (text == null)
+                    continue;
+                if (string.Equals(text, label, StringComparison.OrdinalIgnoreCase))
+                    found.Add(button);
+                else if (!buttons.Contains(text))
+                    buttons.Add(text);
             }
-            ask["err"] = "no button '" + label + "' in open dialogs" + (buttons.Count > 0 ? "; visible buttons: " + string.Join(", ", buttons) : "; no visible buttons");
+            if (found.Count > 1)
+                ask["err"] = "more than one button '" + label + "' in the top dialog: " + string.Join("; ", found.Select(Where));
+            else if (found.Count == 0)
+                ask["err"] = "no button '" + label + "' in the top dialog" + (buttons.Count > 0 ? "; visible buttons: " + string.Join(", ", buttons) : "; no visible buttons");
+            else if (!found[0].Enabled)
+                ask["err"] = "button '" + label + "' is disabled";
+            else
+                found[0].RaiseButtonClicked();
+        }
+
+        static string Where(MyGuiControlBase control)
+        {
+            Vector2 at = control.GetPositionAbsoluteTopLeft();
+            return control.GetType().Name + " at " + at.X.ToString("0.###", CultureInfo.InvariantCulture) + "," + at.Y.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// The control a label belongs to: of the controls on the label's row (its centre inside theirs), else of all of them,
+        /// the nearest, whether the label comes before or after it. Two about equally near are not guessed between.
+        /// </summary>
+        static MyGuiControlBase ControlFor(MyGuiControlLabel tag, List<MyGuiControlBase> editable, out string problem)
+        {
+            problem = null;
+            Vector2 top = tag.GetPositionAbsoluteTopLeft(), end = top + tag.Size;
+            float middle = (top.Y + end.Y) / 2;
+            var row = editable.Where(c => { Vector2 t = c.GetPositionAbsoluteTopLeft(); return middle >= t.Y && middle <= t.Y + c.Size.Y; }).ToList();
+            var near = (row.Count > 0 ? row : editable).Select(c =>
+            {
+                Vector2 t = c.GetPositionAbsoluteTopLeft(), e = t + c.Size;
+                float dx = Math.Max(0f, Math.Max(top.X, t.X) - Math.Min(end.X, e.X)), dy = Math.Max(0f, Math.Max(top.Y, t.Y) - Math.Min(end.Y, e.Y));
+                return new KeyValuePair<MyGuiControlBase, float>(c, (float)Math.Sqrt(dx * dx + dy * dy));
+            }).OrderBy(c => c.Value).ToList();
+            if (near.Count == 0)
+                problem = "the top dialog has no checkbox, combobox, slider or textbox";
+            else if (near.Count > 1 && near[1].Value <= near[0].Value * 1.5f + 0.0001f)
+                problem = "it is as near " + Where(near[0].Key) + " as " + Where(near[1].Key);
+            return problem == null ? near[0].Key : null;
         }
 
         static void SetDialogControl(string label, string value, Dictionary<string, string> ask)
         {
-            var screens = OpenDialogs().ToList();
-            if (screens.Count == 0)
+            MyGuiScreenBase top = OpenDialogs().FirstOrDefault();
+            if (top == null)
             {
                 ask["err"] = "no open dialog";
                 return;
             }
-            var labels = new List<string>();
-            foreach (MyGuiScreenBase screen in screens)
+            var controls = Walk(top.Controls, new HashSet<MyGuiControlBase>()).ToList();
+            var tags = controls.OfType<MyGuiControlLabel>().Where(l => LabelText(l) != null).ToList();
+            var matches = tags.Where(l => string.Equals(LabelText(l), label, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 0)
             {
-                var controls = Walk(screen.Controls, new HashSet<MyGuiControlBase>()).ToList();
-                for (int i = 0; i < controls.Count; i++)
-                {
-                    var tag = controls[i] as MyGuiControlLabel;
-                    string text = tag == null ? null : LabelText(tag);
-                    if (text == null)
-                        continue;
-                    MyGuiControlBase target = null;
-                    for (int j = i + 1; j < controls.Count; j++)
-                    {
-                        if (controls[j] is MyGuiControlLabel next && LabelText(next) != null)
-                            break;
-                        if (IsEditable(controls[j]))
-                        {
-                            target = controls[j];
-                            break;
-                        }
-                    }
-                    if (target == null)
-                        continue;
-                    if (!string.Equals(text, label, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!labels.Contains(text))
-                            labels.Add(text);
-                        continue;
-                    }
-                    if (!target.Enabled)
-                    {
-                        ask["err"] = "control '" + label + "' is disabled";
-                        return;
-                    }
-                    ApplyDialogValue(label, target, value, ask);
-                    return;
-                }
+                var texts = tags.Select(LabelText).Distinct().ToList();
+                ask["err"] = "no control '" + label + "' in the top dialog" + (texts.Count > 0 ? "; labels: " + string.Join(", ", texts) : "");
+                return;
             }
-            ask["err"] = "no control '" + label + "' in open dialogs" + (labels.Count > 0 ? "; controls: " + string.Join(", ", labels) : "");
+            if (matches.Count > 1)
+            {
+                ask["err"] = "more than one label '" + label + "' in the top dialog: " + string.Join("; ", matches.Select(Where));
+                return;
+            }
+            string problem;
+            MyGuiControlBase target = ControlFor(matches[0], controls.Where(IsEditable).ToList(), out problem);
+            if (target == null)
+                ask["err"] = "cannot tell which control belongs to '" + label + "': " + problem;
+            else if (!target.Enabled)
+                ask["err"] = "control '" + label + "' is disabled";
+            else
+                ApplyDialogValue(label, target, value, ask);
         }
 
         static void ApplyDialogValue(string label, MyGuiControlBase target, string value, Dictionary<string, string> ask)
@@ -337,6 +344,8 @@ namespace SETestKit.Testing
                     return;
                 }
                 slider.Value = number;
+                if (Math.Abs(slider.Value - number) > 0.001f * Math.Max(1f, Math.Abs(number)))
+                    ask["err"] = "'" + value + "' is out of range or off the steps for '" + label + "': it reads " + slider.Value.ToString("0.###", CultureInfo.InvariantCulture) + " after the set";
                 return;
             }
             if (target is MyGuiControlTextbox box)
@@ -370,7 +379,7 @@ namespace SETestKit.Testing
                     ask["err"] = "more than one plugin has OpenConfigDialog(): " + string.Join(", ", candidates.Select(c => c.Display));
                     return;
                 }
-                candidates[0].Open.Invoke(candidates[0].Plugin, null);
+                OpenConfig(candidates[0].Plugin, candidates[0].Open, candidates[0].Display, ask);
                 return;
             }
             var matched = candidates.Where(c => PluginMatches(c.Plugin, c.Display, wanted)).ToList();
@@ -384,7 +393,20 @@ namespace SETestKit.Testing
                 ask["err"] = "more than one plugin matches '" + wanted + "': " + string.Join(", ", matched.Select(c => c.Display));
                 return;
             }
-            matched[0].Open.Invoke(matched[0].Plugin, null);
+            OpenConfig(matched[0].Plugin, matched[0].Open, matched[0].Display, ask);
+        }
+
+        /// <summary>Calls the plugin's OpenConfigDialog; what it throws is the plugin's own error, not the reflection wrapper's.</summary>
+        static void OpenConfig(IPlugin plugin, MethodInfo open, string display, Dictionary<string, string> ask)
+        {
+            try
+            {
+                open.Invoke(plugin, null);
+            }
+            catch (TargetInvocationException e) when (e.InnerException != null)
+            {
+                ask["err"] = "plugin '" + display + "' threw in OpenConfigDialog(): " + e.InnerException.GetType().Name + ": " + e.InnerException.Message;
+            }
         }
 
         static string PluginNameOf(IPlugin plugin)

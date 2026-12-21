@@ -212,8 +212,6 @@ namespace SETestKitBridge
 							if (stat != stats.Health)
 								stat.ClearEffects();
 					View("player", "", 0);
-					if (MyAPIGateway.Session.CameraController != null)
-						MyAPIGateway.Session.CameraController.IsInFirstPersonView = true;
 					playerRestored = true;
 				}
 				return !AnyEffectActive(stopping);
