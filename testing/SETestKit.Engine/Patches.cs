@@ -46,13 +46,14 @@ namespace SETestKit.Testing
                 catch (Exception e) { Console.WriteLine("SETestKit: the patch " + type.FullName + " does not fit this game: " + (e.InnerException ?? e).Message); }
         }
 
-        // Hosted and joined engines have nobody to choose a spawn in the medical screen.
+        // Hosted and joined engines have nobody to choose a spawn in the medical screen, nor has a world that loads without
+        // the player's body, as a dedicated server saves it: offline that screen pauses the game before the bridge is ready.
         [HarmonyPatch(typeof(MySpaceRespawnComponent), "OnLocalRespawnRequest")]
-        static class AutomaticMultiplayerRespawn
+        static class AutomaticRespawn
         {
             static bool Prefix(string __0, Color __1)
             {
-                if (!Network.Active)
+                if (!Network.Active && !Later.Loading)
                     return true;
                 MyPlayerCollection.RespawnRequest(MySession.Static.LocalHumanPlayer == null, false, 0L, null, 0, __0, __1);
                 return false;

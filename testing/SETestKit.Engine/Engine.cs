@@ -158,6 +158,8 @@ namespace SETestKit.Testing
                 if (checkpoint.Settings.MaxPlayers < 8)
                     checkpoint.Settings.MaxPlayers = 8;
             }
+            else
+                checkpoint.Settings.OnlineMode = MyOnlineModeEnum.OFFLINE;     // a world saved while players could join says PUBLIC, which the game refuses to load offline
             if (Network.Dedicated)
             {
                 MyMultiplayer.Static = new MyDedicatedServer(new IPEndPoint(IPAddress.Loopback, 27016), s => s);
