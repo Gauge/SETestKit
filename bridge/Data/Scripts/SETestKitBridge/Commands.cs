@@ -6,6 +6,7 @@ using Sandbox.ModAPI;
 using Sandbox.ModAPI.Interfaces;
 using VRage;
 using VRage.Game;
+using VRage.Game.Entity;
 using VRage.Game.ModAPI;
 using VRage.Game.ModAPI.Interfaces;
 using VRage.ModAPI;
@@ -68,7 +69,7 @@ namespace SETestKitBridge
 				RestoreGround();
 				RestoreSettings();
 				RestorePromoteLevels();
-				RestorePlayer(StopNewEffects());
+				RestorePlayer();
 			});
 
 			Adds("owner", "who owns a grid or block: player, client, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
@@ -463,19 +464,68 @@ namespace SETestKitBridge
 			playedEffects.Clear();
 		}
 
+		/// <summary>
+		/// Stops the effects started since the world loaded, but not those on something still in it: what holds one
+		/// stops it itself, and reads it again meanwhile (an exhaust its name), while a stopped one goes back to the
+		/// game's pool emptied.
+		/// </summary>
 		HashSet<uint> StopNewEffects()
 		{
 			var stopping = new HashSet<uint>();
+			HashSet<uint> kept = null;
 			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
 			{
 				if (originalEffects.Contains(fx.Id) || !fx.Autodelete)
 					continue;
+				if (!fx.IsStopped && fx.ParentID != uint.MaxValue)
+				{
+					if (kept == null)
+						kept = RenderParents();
+					if (kept.Contains(fx.ParentID))
+						continue;
+				}
 				if (!fx.IsStopped)
 					fx.Stop(true);
 				stopping.Add(fx.Id);
 			}
 			playedEffects.Clear();
 			return stopping;
+		}
+
+		/// <summary>What an effect can be attached to: the render objects of everything in the world, its blocks and their subparts.</summary>
+		static HashSet<uint> RenderParents()
+		{
+			var ids = new HashSet<uint>();
+			var all = new HashSet<IMyEntity>();
+			MyAPIGateway.Entities.GetEntities(all);
+			var blocks = new List<IMySlimBlock>();
+			foreach (IMyEntity entity in all)
+			{
+				AddRenderParents(entity, ids);
+				var grid = entity as IMyCubeGrid;
+				if (grid == null)
+					continue;
+				blocks.Clear();
+				grid.GetBlocks(blocks, b => b.FatBlock != null);
+				foreach (IMySlimBlock block in blocks)
+					AddRenderParents(block.FatBlock, ids);
+			}
+			return ids;
+		}
+
+		static void AddRenderParents(IMyEntity entity, HashSet<uint> ids)
+		{
+			if (entity.Render != null)
+			{
+				foreach (uint id in entity.Render.RenderObjectIDs)
+					ids.Add(id);
+				foreach (uint id in entity.Render.ParentIDs)
+					ids.Add(id);
+			}
+			var me = entity as MyEntity;
+			if (me != null && me.Subparts != null)
+				foreach (MyEntitySubpart part in me.Subparts.Values)
+					AddRenderParents(part, ids);
 		}
 
 		static bool AnyEffectActive(HashSet<uint> ids)

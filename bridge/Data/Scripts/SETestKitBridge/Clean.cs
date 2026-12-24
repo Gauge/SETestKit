@@ -183,17 +183,23 @@ namespace SETestKitBridge
 			settingsWere.Clear();
 		}
 
-		/// <summary>Alive and well, where the player was when the world loaded, seen through their own eyes; also waits for stopped particle effects to finish tearing down.</summary>
-		void RestorePlayer(HashSet<uint> stopping)
+		/// <summary>Alive and well, where the player was when the world loaded, seen through their own eyes; also stops new particle effects once the closed grids are gone, and waits for them to finish tearing down.</summary>
+		void RestorePlayer()
 		{
 			IMyPlayer player = MyAPIGateway.Session.Player;
 			bool playerRestored = player == null;
 			if (!playerRestored)
 				ReleaseActiveControl();
-			if (playerRestored && (stopping == null || stopping.Count == 0))
-				return;
+			// A closed grid's blocks update once more in the next tick, before the game deletes it, and an exhaust reads its
+			// effect then: stopped now, that effect would be back in the pool, emptied. Its blocks stop their own as it goes.
+			int gridsGone = tick + 2;
+			HashSet<uint> stopping = null;
 			WaitFor(() => // a dead one comes back by themselves: see Paused
 			{
+				if (tick < gridsGone)
+					return false;
+				if (stopping == null)
+					stopping = StopNewEffects();
 				if (!playerRestored)
 				{
 					IMyCharacter character = player.Character;

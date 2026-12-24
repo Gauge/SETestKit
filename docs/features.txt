@@ -65,7 +65,7 @@ paint, colour, skin | grids/ownership_pcu_paint_groups grids/skins | Saturation 
 block group | grids/ownership_pcu_paint_groups | No script can add one to a living grid.
 subgrids, grid groups, same construct | grids/connector grids/piston grids/rotor_hinge | Mechanical: pistons, rotors, hinges, wheels. Logical adds connectors.
 upgrade module, refinery upgrade | grids/upgrades_misc resources/upgrades | Must touch an upgrade port, turned the right way. What it adds up to: upgrade:Productivity.
-parachute, sound block, emotion, exhaust, heat vent | grids/upgrades_misc resources/heat_vent | Heat vents are only decoration.
+parachute, sound block, emotion, exhaust, heat vent | grids/upgrades_misc grids/exhaust_clear resources/heat_vent | Heat vents are only decoration. An exhaust smokes (world particles) only while it works, and never on a dedicated server.
 
 # ---- resources
 power, electricity, overload, priority | resources/power | Recomputed on the next tick.
