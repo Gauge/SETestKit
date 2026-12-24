@@ -1,16 +1,23 @@
-# clear while an exhaust smokes: its block updates once more before the game deletes the grid, and one clear keeps reads its effect every tick
+# clear with smoking exhausts, which read their effect every tick: on a grid it deletes, then on one it keeps
 build smoky LargeBlockBatteryBlock@0,0,0 LargeExhaustPipe@0,1,0
 until smoky/Exhaust working=true within=5
 expect world particles.count>0 within=2
 clear
 expect world particles.count=0
-build smoky LargeBlockBatteryBlock@0,0,0 LargeExhaustPipe@0,1,0
-until smoky/Exhaust working=true within=5
+build kept LargeBlockBatteryBlock@0,0,0 LargeExhaustPipe@0,1,0 LargeBlockArmorBlock@1,0,0 noplate
+until kept/Exhaust working=true within=5
 save
 reload
-set smoky/Exhaust enabled=false
-set smoky/Exhaust enabled=true
-expect world particles.count>0 within=2
+set kept/Exhaust enabled=false
+set kept/Exhaust enabled=true
+expect world particles.count=1 within=2
+# merged into the kept grid, an exhaust's effect still hangs on the ship that is gone
+build ship LargeBlockBatteryBlock@0,0,0 LargeExhaustPipe@0,1,0 noplate
+until ship/Exhaust working=true within=5
+expect world particles.count=2 within=2
+gridop kept merge ship 2,0,0
+expect ship exists=false within=2
 clear
-expect smoky/Exhaust working=true
-expect world particles.count>0
+wait 0.5
+expect kept/Exhaust[1] working=true
+expect world particles.count=2

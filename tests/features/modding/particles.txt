@@ -18,3 +18,10 @@ expect world particles~Smoke_Missile
 particle stop
 expect world particles!~Smoke_Missile within=1
 view player
+# a looping effect belongs to the mod that started it, which reads it again after clear
+particle ExhaustFire
+expect world particle=ExhaustFire
+clear
+expect world particle=ExhaustFire particles~ExhaustFire
+particle stop
+expect world particle=none particles.count=0 within=1

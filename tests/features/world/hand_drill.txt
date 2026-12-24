@@ -1,0 +1,13 @@
+# A hand drill raises dust while it drills, also when clear runs meanwhile
+voxel fill player+0,1,-6 radius=5 mat=Iron_01
+save
+reload
+set world GameMode=Survival
+char player equip HandDrillItem
+wait 1
+hold mouse1
+expect world particles~HandDrill within=3
+clear
+expect world particles~HandDrill within=3
+release
+expect world particles!~HandDrill within=2

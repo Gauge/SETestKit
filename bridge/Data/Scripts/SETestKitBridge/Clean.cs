@@ -190,9 +190,7 @@ namespace SETestKitBridge
 			bool playerRestored = player == null;
 			if (!playerRestored)
 				ReleaseActiveControl();
-			// A closed grid's blocks update once more in the next tick, before the game deletes it, and an exhaust reads its
-			// effect then: stopped now, that effect would be back in the pool, emptied. Its blocks stop their own as it goes.
-			int gridsGone = tick + 2;
+			int gridsGone = tick + 2;     // the game deletes them in the next tick, and only then do their blocks stop their effects
 			HashSet<uint> stopping = null;
 			WaitFor(() => // a dead one comes back by themselves: see Paused
 			{
