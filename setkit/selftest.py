@@ -154,6 +154,8 @@ def test_basics(work):
     check(code == 0 and out.strip() == '42', 'commands: python in setk.ini is this Python', out)
     code, out = run_configured('python -c "print(\'naïve (ok)\')"', work)
     check(code == 0 and out.strip() == 'naïve (ok)', 'commands: quotes, parens and non-ASCII survive', out)
+    loaded = hidden_run([sys.executable, '-c', 'import runpy, sys; runpy.run_path(sys.argv[1], run_name="__mp_main__")', str(KIT / 'setk')], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    check(loaded.returncode == 0 and not loaded.stdout, 'commands: a helper process that loads setk does not run it again', loaded.stdout.decode('utf-8', 'replace'))
     check(load_average() >= 0, 'load: measured')
 
     size = png.shrink(4, 2, bytes([10, 20, 30] * 4 + [30, 40, 50] * 4), .5)

@@ -8,4 +8,5 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from setkit.main import main  # noqa: E402
 
-sys.exit(main(sys.argv[1:]))
+if __name__ == '__main__':  # not in the helper processes it starts: on Windows each one loads this file
+    sys.exit(main(sys.argv[1:]))
