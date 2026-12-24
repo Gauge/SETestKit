@@ -68,7 +68,7 @@ namespace SETestKitBridge
 				RestoreGround();
 				RestoreSettings();
 				RestorePromoteLevels();
-				RestorePlayer(StopNewEffects());
+				RestorePlayer();
 			});
 
 			Adds("owner", "who owns a grid or block: player, client, nobody, pirate, a faction tag, a player's name or an id; add ,All ,Faction or ,None to share it", null, WriteOwner);
@@ -463,12 +463,21 @@ namespace SETestKitBridge
 			playedEffects.Clear();
 		}
 
+		/// <summary>
+		/// Stops the effects started since the world loaded that end by themselves, those of play, and the last smoke of a
+		/// grid that is gone. Any other looping one belongs to what started it (an exhaust, a drill, a mod), which stops it
+		/// itself and may read its name until then, while a stopped one goes back to the game's pool emptied.
+		/// </summary>
 		HashSet<uint> StopNewEffects()
 		{
 			var stopping = new HashSet<uint>();
 			foreach (MyParticleEffect fx in MyParticlesManager.Effects)
 			{
 				if (originalEffects.Contains(fx.Id) || !fx.Autodelete)
+					continue;
+				bool over = fx.IsStopped || fx.IsEmittingStopped && fx.ParentID != uint.MaxValue
+					&& MyEntities.GetEntityFromRenderObjectID(fx.ParentID) == null;
+				if (fx.Loop && !over && !playedEffects.Contains(fx.Id))
 					continue;
 				if (!fx.IsStopped)
 					fx.Stop(true);

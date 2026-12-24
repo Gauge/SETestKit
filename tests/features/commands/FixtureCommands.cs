@@ -169,6 +169,7 @@ namespace SETestKit
 				return null;
 			});
 			On("shout", "shout <word>", "prints it in capitals", words => words[0].ToUpper());
+			Adds<IMySession>("particle", "the name of the effect the fixture holds, or none", world => activeParticle == null ? "none" : activeParticle.GetName());
 			On("particle", "particle <name|stop>", "starts a particle effect at the camera or stops it", words =>
 			{
 				if (activeParticle != null) { activeParticle.Stop(); activeParticle = null; }
