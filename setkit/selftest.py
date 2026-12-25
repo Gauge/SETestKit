@@ -4,7 +4,7 @@
            planted mistake in a broken mod and nothing else; setk do's script handling, log faults, scenario names;
            taking turns; nothing left in the Mods folder; every command, value and setting has a scenario or a text
            Workshop comments and discussions are tested offline.
-  default  also: game code search; the test library's own tests; every scenario of tests/features in the engine, some on a game that changed; setk new scaffolds a mod into
+  default  also: game code search; the test library's own tests; every scenario of tests/features in the engine, some on a game that changed; tests/plugins, and tests/torch when SIM_TORCH is set; setk new scaffolds a mod into
            out/selftest, whose tests, lint, check and scenario pass, and fail when it throws; init reads it back; check catches a
            whitelist violation; mutate kills a mutant
   --quick  skip those (no dotnet builds)
@@ -788,6 +788,27 @@ def test_plugins():
     check(not engine.running() and re.search(r'SETestKit plugin: Dispose after [1-9]', log), 'a plugin gets Dispose when the engine stops by itself', log[-1500:])
 
 
+def test_torch():
+    print('Torch server plugins (tests/torch, with Torch\'s own DLLs from SIM_TORCH)')
+    if not os.environ.get('SIM_TORCH'):
+        print('  NOT RUN: set SIM_TORCH to a copy of the Torch folder (Torch.dll, Torch.API.dll, NLog.dll)', flush=True)
+        return
+    folder = KIT / 'tests/torch'
+    code, out = setk('sim', 'test', cwd=folder)
+    setk('sim', 'down', cwd=folder)
+    check(code == 0 and re.search(r'^(\d+) of \1 scenarios passed', out, re.M),
+          "the kit's test Torch plugin gets Init, Loaded and Updates, patches the game through PatchManager, and answers ! commands by promote level", out)
+    engine = sim.Engine(Context(folder))
+    setk('sim', 'do', 'expect player exists=true', cwd=folder, SIM_IDLE='0.05')
+    for _ in range(240):
+        if not engine.running():
+            break
+        time.sleep(.25)
+    log = read_text(engine.roaming / 'game.log') if (engine.roaming / 'game.log').is_file() else ''
+    check(not engine.running() and re.search(r'Torch Info SETestKit\.TorchPlugin\.Plugin: SETestKit Torch plugin: Dispose after [1-9]', log),
+          "a Torch plugin's NLog lines reach the game log, and it gets Dispose when the engine stops", log[-1500:])
+
+
 def test_update(work):
     print('a game update (builds a made-up next version of the game)')
     real, game, features = Path(Context(KIT).bin64), work / 'game/Bin64', KIT / 'tests/features'
@@ -964,6 +985,7 @@ def main(argv):
         test_library()
         test_engine()
         test_plugins()
+        test_torch()
         test_plain_mod(work)
         test_scaffold(work, '--live' in argv)
         test_update(work)

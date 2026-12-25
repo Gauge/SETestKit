@@ -1,0 +1,22 @@
+# dedicated server
+# needs the engine: Torch plugins run in setk sim only
+# A Torch server plugin (SIM_TORCH): the kit's test Torch plugin (testing/SETestKit.TorchPlugin) runs as Torch runs it. It got
+# Init once and the session's Loaded, Updates every tick, and answers chat commands that start with ! as Torch's own
+# CommandManager does, with the player's promote level.
+client expect client promote=None
+client chat !setk ping
+client expect world chat~"pong init=1 loaded=1 updates=60+ session=Loaded" within=5
+client chat !setk admin
+client expect world chat~"You need to be a Admin or higher to use that command." within=5
+client expect world chat!~admitted
+set client promote=Admin
+client expect client promote=Admin within=5
+client chat !setk admin
+client expect world chat~"admitted Player1" within=5
+
+# Its PatchManager prefix (a patch shim) renames a block called "torch probe", and leaves other names alone.
+build probe LargeBlockBatteryBlock@0,0,0 at=space ship noplate
+set probe/Battery name="torch probe"
+expect probe/Battery name="torch probe, patched"
+set probe/Battery name="torch probes"
+expect probe/Battery name="torch probes"
