@@ -25,7 +25,10 @@ Init at start, Update every tick, Dispose when it stops by itself (setk sim down
 them too. A new list or a rebuilt plugin starts a new engine at setk test and reload; setk sim up and do keep the running
 one, so setk sim down first. The engine holds the files open while it runs: stop it before Pulsar rebuilds them.
 The kit's own scenarios (tests/features) load none; its plugin scenarios (tests/plugins) load only its test plugin
-(testing/SETestKit.FeaturePlugin). Neither reads SIM_PLUGINS.
+(testing/SETestKit.FeaturePlugin), and its Torch scenarios (tests/torch) only its test Torch plugin (testing/SETestKit.TorchPlugin,
+built against SIM_TORCH). None reads SIM_PLUGINS.
+SIM_TORCH: the Torch folder (Torch.dll, Torch.API.dll, NLog.dll) for Torch server plugins in SIM_PLUGINS, which run as Torch
+runs them: setk how torch.
 """
 import functools
 import hashlib
@@ -52,6 +55,12 @@ def plugins(ctx, bin64, build=False):
         return ''
     if ctx.root == update.PLUGINS:
         return _test_plugin(bin64) if build else str(update.plugin(bin64).program)
+    if ctx.root == update.TORCH:
+        missing = [f for f in update.TORCH_FILES if not env('SIM_TORCH') or not (Path(env('SIM_TORCH')) / f).is_file()]
+        if missing:
+            raise Fail("tests/torch runs the kit's test Torch plugin: SIM_TORCH (%s) has no %s; set it to a copy of the Torch folder"
+                       % (env('SIM_TORCH') or 'not set', ', '.join(missing)))
+        return _test_plugin(bin64, env('SIM_TORCH')) if build else str(update.plugin(bin64, env('SIM_TORCH')).program)
     files = [Path(f.strip()).resolve() for f in env('SIM_PLUGINS').split(os.pathsep) if f.strip()]
     missing = [str(f) for f in files if not f.is_file()]
     if missing:
@@ -60,9 +69,9 @@ def plugins(ctx, bin64, build=False):
 
 
 @functools.lru_cache(maxsize=None)
-def _test_plugin(bin64):
+def _test_plugin(bin64, torch=None):
     """Built once per command. If it does not build, the engine goes on without it and the plugins scenario fails."""
-    plugin = update.plugin(bin64)
+    plugin = update.plugin(bin64, torch)
     try:
         plugin.ensure()
         return str(plugin.program)
@@ -73,7 +82,8 @@ def _test_plugin(bin64):
 
 def plugins_stamp(loaded):
     """For the engine's stamp: another list, or a rebuilt plugin, starts a new engine."""
-    return ' plugins=%s %s' % (loaded, update.stamp([Path(f) for f in loaded.split(os.pathsep) if Path(f).is_file()])) if loaded else ''
+    torch = update.torch_files(env('SIM_TORCH')) if env('SIM_TORCH') else []     # Torch updated in place starts a new one too
+    return ' plugins=%s %s' % (loaded, update.stamp([Path(f) for f in loaded.split(os.pathsep) if Path(f).is_file()] + torch)) if loaded else ''
 
 
 class Engine(Game):

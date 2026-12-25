@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The kit's test Torch plugin: setk sim loads it for tests/torch as SIM_PLUGINS loads a server's (see Plugin.cs). Built
+       like Torch's plugins, for .NET Framework, against Torch's own Torch.dll, Torch.API.dll and NLog.dll from SIM_TORCH. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <SetkCopyGame>false</SetkCopyGame>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SetkTorch>$(SIM_TORCH)</SetkTorch>
+  </PropertyGroup>
+  <Import Project="../SETestKit.props" />
+  <ItemGroup>
+    <Reference Include="Torch.API" HintPath="$(SetkTorch)/Torch.API.dll" Private="false" />
+    <Reference Include="Torch" HintPath="$(SetkTorch)/Torch.dll" Private="false" />
+    <Reference Include="NLog" HintPath="$(SetkTorch)/NLog.dll" Private="false" />
+    <ProjectReference Include="../SETestKit.TorchPlugin.Library/SETestKit.TorchPlugin.Library.csproj" />
+  </ItemGroup>
+  <Target Name="SetkNeedsTorch" BeforeTargets="ResolveAssemblyReferences"
+          Condition="!Exists('$(SetkTorch)/Torch.dll') Or !Exists('$(SetkTorch)/Torch.API.dll') Or !Exists('$(SetkTorch)/NLog.dll')">
+    <Error Text="SIM_TORCH names no folder with Torch.dll, Torch.API.dll and NLog.dll ($(SetkTorch)): set it to a copy of Torch's DLLs" />
+  </Target>
+</Project>

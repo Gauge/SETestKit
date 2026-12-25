@@ -9,6 +9,7 @@ Test changes with:
     cd tests/features && ../../setk test [name]     engine scenarios (~2 min)
     cd tests/features && ../../setk live test [name]  real game scenarios (~4 min; must pass in both)
     cd tests/plugins && ../../setk test             client plugins (SIM_PLUGINS), with the kit's test plugin
+    cd tests/torch && SIM_TORCH=<Torch DLLs> ../../setk test   Torch server plugins, with the kit's test Torch plugin
     cd bridge && ../setk check                      compile the bridge against the whitelist
 
 ## How it should work

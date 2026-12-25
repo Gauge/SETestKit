@@ -10,9 +10,9 @@ import re
 ENTRY = re.compile(r'^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ - Thread: *\d+ -> *')
 FRAME = re.compile(r'^\s*at ([\w.<>`+\[\],]+)\(')
 GAME = re.compile(r'^(Sandbox|VRage\w*|SpaceEngineers|System|Microsoft|Havok|HarmonyLib|SharpDX|ParallelTasks|SETestKit\.Testing|ProtoBuf|Steam\w*|Pulsar|'
-                  r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse|Bepu\w+|Mono|MonoMod)\b')
+                  r'DynamicClass|Epic|EOS|RecastDetour|KeenSoftwareHouse|Bepu\w+|Mono|MonoMod|Torch|NLog)\b')
 PATTERNS = (r'Compilation of .* failed|error CS\d+|-> +Exception: System\.|MyInitializer\.OnCrash|Script.*has thrown'
-            r'|ModCrashedException|Exception in render!')
+            r'|ModCrashedException|Exception in render!|-> +Torch \w+ .* \[exception\]$')     # a Torch plugin's NLog line with an exception (Torch.cs)
 REJECTED = re.compile(r'MOD_(?:CRITICAL_)?ERROR: (.*)')
 WIDTH = 240
 

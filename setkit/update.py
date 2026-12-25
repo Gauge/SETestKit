@@ -39,6 +39,7 @@ from .common import APP, KIT, WINDOWS, Context, Fail, alone, build_errors, dotne
 PROGRAM = KIT / 'testing' / 'SETestKit.Sim'
 FEATURES = KIT / 'tests' / 'features'
 PLUGINS = KIT / 'tests' / 'plugins'     # client plugins, apart: tests/features runs with none
+TORCH = KIT / 'tests' / 'torch'         # Torch server plugins, apart too: they need Torch's own DLLs (SIM_TORCH)
 HOME = kit_out() / 'game'
 FITTED = HOME / 'fitted'    # the code of the last game that all scenarios passed on: to build and compare with, never to run
 NEWS_URL = 'https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=%s&feeds=steam_community_announcements&count=20' % APP
@@ -68,15 +69,29 @@ def build(bin64):
     return Build('engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), sources())), make)
 
 
-def plugin(bin64):
-    """The kit's test plugin, which the engine loads for tests/plugins as SIM_PLUGINS loads a player's."""
-    project = KIT / 'testing' / 'SETestKit.FeaturePlugin'
+TORCH_FILES = ('Torch.dll', 'Torch.API.dll', 'NLog.dll')
+
+
+def torch_files(torch):
+    """The files of the SIM_TORCH folder the engine loads, those there."""
+    return [Path(torch) / f for f in TORCH_FILES if (Path(torch) / f).is_file()]
+
+
+def plugin(bin64, torch=None):
+    """The kit's test plugin, which the engine loads for tests/plugins as SIM_PLUGINS loads a player's; with torch (the
+    SIM_TORCH folder) its test Torch plugin, for tests/torch, built against that Torch."""
+    name = 'SETestKit.TorchPlugin' if torch else 'SETestKit.FeaturePlugin'
+    project = KIT / 'testing' / name
+    more = {'SIM_TORCH': str(torch)} if torch else {}
 
     def make(to):
-        code, out = dotnet_build(project / 'SETestKit.FeaturePlugin.csproj', '-t:Rebuild', '-o', to, env={'SETK_BIN64': str(bin64)})
+        code, out = dotnet_build(project / (name + '.csproj'), '-t:Rebuild', '-o', to, env=dict(more, SETK_BIN64=str(bin64)))
         if code:
             raise Fail('the test plugin did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
-    return Build('plugin', 'SETestKit.FeaturePlugin.dll', '-'.join((game(bin64), stamp([*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props']))), make)
+    files = [*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props']
+    if torch:   # and the library it ships beside itself
+        files += [*(KIT / 'testing' / (name + '.Library')).glob('*.cs*'), *torch_files(torch)]
+    return Build('torchplugin' if torch else 'plugin', name + '.dll', '-'.join((game(bin64), stamp(files))), make)
 
 
 def adapt(bin64):
