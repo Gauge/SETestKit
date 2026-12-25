@@ -278,6 +278,7 @@ namespace SETestKit.Testing
             Type decorated = T("Torch.Managers.PatchManager.DecoratedMethod");
             hooks.Patch(decorated.GetMethod("Commit", BindingFlags.Instance | BindingFlags.NonPublic), new HarmonyMethod(typeof(Torch), nameof(Commit)));
             hooks.Patch(decorated.GetMethod("Revert", BindingFlags.Instance | BindingFlags.NonPublic), new HarmonyMethod(typeof(Torch), nameof(Revert)));
+            hooks.Patch(AccessTools.Method("HarmonyLib.InjectedParameter:CalculateRealName"), postfix: new HarmonyMethod(typeof(Torch), nameof(Renamed)));
             MethodInfo heard = Look.Method(typeof(MyMultiplayerBase), "OnChatMessageReceived_Server", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             if (heard != null)
                 hooks.Patch(heard, new HarmonyMethod(typeof(Torch), nameof(Heard)));
@@ -461,7 +462,15 @@ namespace SETestKit.Testing
 
         // ---- PatchManager, by Harmony, with Torch's own checks first: nothing changes when one fails
 
-        static readonly string[] TorchOnly = { "__prefixSkipped", "__original", "__local", "__field_" };
+        static readonly string[] TorchOnly = { "__prefixSkipped", "__original", "__local" };
+        const string Field = "__field_";
+
+        // Torch's __field_<name> is Harmony's ___<name>: the same field, by value or by ref. Only in Torch's plugins.
+        static void Renamed(MethodInfo method, ref string __result)
+        {
+            if (__result.StartsWith(Field, StringComparison.Ordinal) && AssemblyLoadContext.GetLoadContext(method.Module.Assembly) is Context)
+                __result = "___" + __result.Substring(Field.Length);
+        }
 
         static bool Commit(object __instance)
         {
@@ -502,6 +511,18 @@ namespace SETestKit.Testing
                 string torchOnly = TorchOnly.FirstOrDefault(parameter.Name.StartsWith);
                 if (torchOnly != null)
                     throw new NotSupportedException("setk applies Torch patches with Harmony, which has no parameter " + parameter.Name + ": " + name);
+                if (parameter.Name.StartsWith(Field, StringComparison.Ordinal))
+                {
+                    // The fields Torch looks in: the type's own, and those of its base types it inherits, so none that is private there.
+                    FieldInfo field = method.DeclaringType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+                        .FirstOrDefault(f => f.Name == parameter.Name.Substring(Field.Length));
+                    if (field == null)
+                        throw new Exception("Could not find field " + parameter.Name.Substring(Field.Length) + ": " + name);
+                    // Torch does not check this one: it would read the field off the method's first argument.
+                    if (!field.IsStatic && method.IsStatic)
+                        throw new Exception("Can't use the instance field " + field.Name + " for a static method: " + name);
+                    continue;
+                }
                 if (parameter.Name == "__instance" && method.IsStatic)
                     throw new Exception("Can't use an instance parameter for a static method: " + name);
                 if (parameter.Name == "__result")
