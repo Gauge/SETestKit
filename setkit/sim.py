@@ -26,6 +26,8 @@ them too. A new list or a rebuilt plugin starts a new engine at setk test and re
 one, so setk sim down first. The engine holds the files open while it runs: stop it before Pulsar rebuilds them.
 The kit's own scenarios (tests/features) load none; its plugin scenarios (tests/plugins) load only its test plugin
 (testing/SETestKit.FeaturePlugin). Neither reads SIM_PLUGINS.
+SIM_TORCH: the Torch folder (Torch.dll, Torch.API.dll, NLog.dll) for Torch server plugins in SIM_PLUGINS, which run as Torch
+runs them: setk how torch.
 """
 import functools
 import hashlib
@@ -73,7 +75,9 @@ def _test_plugin(bin64):
 
 def plugins_stamp(loaded):
     """For the engine's stamp: another list, or a rebuilt plugin, starts a new engine."""
-    return ' plugins=%s %s' % (loaded, update.stamp([Path(f) for f in loaded.split(os.pathsep) if Path(f).is_file()])) if loaded else ''
+    torch = env('SIM_TORCH')
+    return ' plugins=%s %s%s' % (loaded, update.stamp([Path(f) for f in loaded.split(os.pathsep) if Path(f).is_file()]),
+                                 ' torch=' + torch if torch else '') if loaded else ''
 
 
 class Engine(Game):

@@ -133,12 +133,14 @@ namespace SETestKit.Testing
                 MyLog.Default.WriteLine("Plugin Init: " + plugin.GetType());
                 plugin.Init(game);
             }
+            Torch.Start();
             MyScreenManager.UpdateThread = screens;
         }
 
         /// <summary>What the game does at exit: each plugin's Dispose.</summary>
         internal static void Stop()
         {
+            Torch.Stop();
             if (MyPlugins.Loaded)
                 MyPlugins.Unload();
         }
@@ -246,6 +248,7 @@ namespace SETestKit.Testing
                     MyGuiSandbox.HandleInputAfterSimulation();
                 foreach (IPlugin plugin in MyPlugins.Plugins)
                     plugin.Update();
+                Torch.Update();
                 if (!Network.Dedicated)
                 {
                     Screens.Draw();
@@ -304,10 +307,14 @@ namespace SETestKit.Testing
             foreach (var part in new[] { ("m_gamePluginAssembly", "SpaceEngineers.Game"), ("m_gameObjBuildersPlugin", "SpaceEngineers.ObjectBuilders"), ("m_sandboxAssembly", "Sandbox.Common"), ("m_sandboxGameAssembly", "Sandbox.Game") })
                 Look.Field(typeof(MyPlugins), part.Item1, BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, Assembly.Load(part.Item2));
             // Client plugins (SIM_PLUGINS), loaded as the dedicated server loads its plugins: their types join the game's (session components, blocks), their IPlugin runs.
+            // Torch plugins among them run as Torch runs them (Torch.cs).
             string plugins = Environment.GetEnvironmentVariable("SIM_PLUGINS");
             if (string.IsNullOrWhiteSpace(plugins))
                 return;
-            MyPlugins.RegisterUserAssemblyFiles(plugins.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Path.GetFullPath).ToList());
+            List<string> client = Torch.Take(plugins.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Path.GetFullPath).ToList());
+            if (client.Count == 0)
+                return;
+            MyPlugins.RegisterUserAssemblyFiles(client);
             MyPlugins.Load();
         }
     }
