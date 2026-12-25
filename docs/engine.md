@@ -24,6 +24,7 @@ The engine uses the game's private members, so a game update can break it. Run `
 
 - `Changes.cs` finds what is gone or new and writes an engine that does without it. `Changes.cs` and `Program.cs` may not reference the game's types.
 - A patch that no longer fits is skipped, and so is a bridge command that no longer compiles: both are named in `output.txt`. Do not make one depend on another.
+- The precompiled copies of the game (`Natives.cs`) have small methods inlined in their callers, which a patch of such a method misses. Patch what it calls instead, as `Patches.NamesAddedTwice` does.
 - Tests run on the newest game only: players have no other. `out/game/fitted` holds the assemblies of the last game all scenarios passed on, to build and compare with, never to run.
 - `Next.cs` fabricates a game update for `setk selftest`. When a real update breaks something in a new way, add that case there.
 - New code: prefer members that mods may use, then public ones. Nothing the engine can do without may stop it: use `?.` after reflection, and `Idle.Of<T>` to fit any version of an interface.

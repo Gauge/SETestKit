@@ -22,6 +22,7 @@ using Sandbox.Game.World;
 using Sandbox.ModAPI;
 using SpaceEngineers.Game.World;
 using VRage;
+using VRage.Collections;
 using VRage.FileSystem;
 using VRage.Game;
 using VRage.GameServices;
@@ -171,6 +172,23 @@ namespace SETestKit.Testing
                     return true;
                 }
                 __result = __instance.GetValueForPositionCacheless(face, ref texcoord, out localNormal) + __instance.Radius;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Two threads that load entities can both miss a definition's name in the game's cache and both add it. The second add throws
+        /// inside the cache's lock, and .NET, unlike the .NET Framework, asks the key for its name to say which it was: that waits for
+        /// the same lock forever. Not a patch of ToString, because the precompiled game has copies of it inlined elsewhere.
+        /// </summary>
+        [HarmonyPatch(typeof(MyConcurrentDictionary<MyDefinitionId, string>), "Add")]
+        static class NamesAddedTwice
+        {
+            static bool Prefix(MyConcurrentDictionary<MyDefinitionId, string> __instance, MyDefinitionId key, string value)
+            {
+                if (!ReferenceEquals(__instance, MyDefinitionId.m_cacheRwLocked))      // .NET shares this code with dictionaries of other classes
+                    return true;
+                __instance[key] = value;
                 return false;
             }
         }

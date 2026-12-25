@@ -743,6 +743,8 @@ def test_library():
     env = {'SETK_BIN64': bin64} if bin64 and not os.environ.get('SETK_BIN64') else None
     code, out = heavy(['dotnet', 'test', str(KIT / 'testing/SETestKit.Testing.Tests'), '-m:1', '-nr:false', '--nologo', '-v', 'q'], env=env)
     check(code == 0 and 'Passed!' in out, 'the test library passes its own tests', out[-1500:])
+    code, out = update.build(Path(bin64)).run('--names')
+    check(code == 0 and 'names: ' in out, 'threads that name the same definition at once do not wait forever', out[-1500:])
 
 
 def test_engine():
