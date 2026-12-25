@@ -181,14 +181,15 @@ namespace SETestKit.Testing
         /// inside the cache's lock, and .NET, unlike the .NET Framework, asks the key for its name to say which it was: that waits for
         /// the same lock forever. Not a patch of ToString, because the precompiled game has copies of it inlined elsewhere.
         /// </summary>
-        [HarmonyPatch(typeof(MyConcurrentDictionary<MyDefinitionId, string>), "Add")]
+        [HarmonyPatch(typeof(MyConcurrentDictionary<MyDefinitionId, string>), "Add", typeof(MyDefinitionId), typeof(string))]
         static class NamesAddedTwice
         {
-            static bool Prefix(MyConcurrentDictionary<MyDefinitionId, string> __instance, MyDefinitionId key, string value)
+            // .NET runs dictionaries with values of any class through this code, so neither has to be what the game's method says.
+            static bool Prefix(object __instance, MyDefinitionId key, object value)
             {
-                if (!ReferenceEquals(__instance, MyDefinitionId.m_cacheRwLocked))      // .NET shares this code with dictionaries of other classes
+                if (!ReferenceEquals(__instance, MyDefinitionId.m_cacheRwLocked))
                     return true;
-                __instance[key] = value;
+                MyDefinitionId.m_cacheRwLocked[key] = (string)value;
                 return false;
             }
         }

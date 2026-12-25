@@ -12,7 +12,6 @@
   </PropertyGroup>
   <Import Project="../SETestKit.props" />
   <ItemGroup>
-    <InternalsVisibleTo Include="SETestKit.Sim" />
     <Reference Include="HavokWrapper" HintPath="$(GameBin)/HavokWrapper.dll" Private="false" />
     <Reference Include="VRage.NativeWrapper" HintPath="$(GameBin)/VRage.NativeWrapper.dll" Private="false" />
     <Reference Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;VRage.Audio;VRage.Network;VRage.UserInterface;EmptyKeysUserInterface" HintPath="$(GameBin)/%(Identity).dll" Private="$(SetkCopyGame)" />

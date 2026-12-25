@@ -347,7 +347,8 @@ namespace SETestKit.Testing
                         continue;
                     name = constructor ? ".ctor" : getter ? "get_" + name : name;
                     var wanted = (arguments.Select(a => a.Value as CustomAttributeArgument[]).FirstOrDefault(v => v != null))?.Select(a => ((TypeReference)a.Value).FullName).ToList();
-                    MethodDefinition Method(Game game) => game.Type(target)?.Methods.FirstOrDefault(m => m.Name == name && (wanted == null || wanted.SequenceEqual(m.Parameters.Select(p => p.ParameterType.FullName))));
+                    TypeReference Real(TypeReference type) => type is GenericParameter p && p.Type == GenericParameterType.Type && target is GenericInstanceType made ? made.GenericArguments[p.Position] : type;
+                    MethodDefinition Method(Game game) => game.Type(target)?.Methods.FirstOrDefault(m => m.Name == name && (wanted == null || wanted.SequenceEqual(m.Parameters.Select(p => Real(p.ParameterType).FullName))));
                     var before = Method(old);
                     var after = Method(now);
                     if (after == null)
