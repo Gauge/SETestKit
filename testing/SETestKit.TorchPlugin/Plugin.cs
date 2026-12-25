@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using HarmonyLib;
 using NLog;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Game.Entities.Cube;
@@ -92,6 +93,7 @@ namespace SETestKit.TorchPlugin
             var read = context.GetPattern(typeof(Fielded).GetMethod(nameof(Fielded.Read)));
             read.Prefixes.Add(typeof(Fields).GetMethod(nameof(Fields.Before), BindingFlags.Static | BindingFlags.NonPublic));
             read.Suffixes.Add(typeof(Fields).GetMethod(nameof(Fields.After), BindingFlags.Static | BindingFlags.NonPublic));
+            context.GetPattern(typeof(Fielded).GetMethod(nameof(Fielded.Shared))).Suffixes.Add(typeof(Fields).GetMethod(nameof(Fields.Static), BindingFlags.Static | BindingFlags.NonPublic));
         }
 
         static void Named(ref string text)
@@ -106,6 +108,7 @@ namespace SETestKit.TorchPlugin
     public class FieldedBase
     {
         protected int inherited = 3;
+        protected static int common = 5;    // static in a base type: Torch does not find it either
         int hidden = 4;     // private in a base type: Torch does not find it
 
         public int Hidden => hidden;
@@ -115,13 +118,22 @@ namespace SETestKit.TorchPlugin
     public class Fielded : FieldedBase
     {
         int own = 1;
-        static int shared = 2;
+        internal static int shared = 2;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public string Read() => own + "," + shared + "," + inherited;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int Shared() => shared;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int Of(Fielded fielded) => fielded.own;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int Same(int number) => number;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public int Own() => own;
 
         public string Now => own + "," + shared + "," + inherited;
     }
@@ -149,9 +161,18 @@ namespace SETestKit.TorchPlugin
         internal static void Game(MyTerminalBlock __instance, StringBuilder __field_m_customName) =>
             GameRead = ReferenceEquals(__field_m_customName, __instance.CustomName) ? __field_m_customName.ToString() : "another";
 
+        internal static void Static(ref int __result, int __field_shared) => __result += __field_shared * 100;
+
+        internal static void Own(ref int __result, int __field_own) => __result += __field_own * 100;
+
+        // Never given to PatchManager.
+        internal static void Harmonys(ref int __result, int __field_own) => __result += __field_own * 100;
+
         internal static void Missing(int __field_nope) { }
 
         internal static void Private(int __field_hidden) { }
+
+        internal static void Common(int __field_common) { }
 
         internal static void Instance(int __field_own) { }
     }
@@ -175,28 +196,56 @@ namespace SETestKit.TorchPlugin
         [Permission(MyPromoteLevel.None)]
         public void FieldParameters()
         {
+            Fielded.shared = 2;
             var fielded = new Fielded();
-            Context.Respond("fields: game " + Fields.GameRead + "; method " + fielded.Read() + "; prefix read " + Fields.Read + "; now " + fielded.Now);
-            Context.Respond("refused: " + Refused(nameof(Fielded.Read), nameof(Fields.Missing)) + "; " + Refused(nameof(Fielded.Read), nameof(Fields.Private))
-                + "; " + Refused(nameof(Fielded.Shared), nameof(Fields.Instance)) + "; method still " + new Fielded().Read());
+            string shared = "static method " + Fielded.Shared();
+            Context.Respond("fields: game " + Fields.GameRead + "; method " + fielded.Read() + "; prefix read " + Fields.Read + "; now " + fielded.Now + "; " + shared);
+
+            // A library the plugin loads itself is loaded apart from the plugin and what it references.
+            MethodInfo library = Assembly.LoadFrom(typeof(Library.Beside).Assembly.Location).GetType(typeof(Library.Beside).FullName).GetMethod(nameof(Library.Beside.Suffix));
+            Context.Respond("first argument " + Patched(nameof(Fielded.Of), Patch(nameof(Fields.Own)), () => Fielded.Of(new Fielded()))
+                + "; loaded library " + Patched(nameof(Fielded.Own), library, () => new Fielded().Own()) + "; Harmony " + Harmonys());
+
+            Func<object> read = () => new Fielded().Read();
+            Context.Respond("refused: " + Patched(nameof(Fielded.Read), Patch(nameof(Fields.Missing)), read));
+            Context.Respond("refused: " + Patched(nameof(Fielded.Read), Patch(nameof(Fields.Private)), read));
+            Context.Respond("refused: " + Patched(nameof(Fielded.Read), Patch(nameof(Fields.Common)), read));
+            Context.Respond("refused: " + Patched(nameof(Fielded.Shared), Patch(nameof(Fields.Instance)), read));
+            Context.Respond("refused: " + Patched(nameof(Fielded.Same), Patch(nameof(Fields.Instance)), read));
         }
 
-        string Refused(string method, string prefix)
+        static MethodInfo Patch(string name) => typeof(Fields).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic);
+
+        /// <summary>What read answers while the suffix is on the method, after why the commit failed if it did.</summary>
+        string Patched(string method, MethodInfo suffix, Func<object> read)
         {
             var manager = Context.Torch.Managers.GetManager<PatchManager>();
             PatchContext context = manager.AcquireContext();
-            context.GetPattern(typeof(Fielded).GetMethod(method)).Prefixes.Add(typeof(Fields).GetMethod(prefix, BindingFlags.Static | BindingFlags.NonPublic));
+            context.GetPattern(typeof(Fielded).GetMethod(method)).Suffixes.Add(suffix);
             try
             {
                 manager.Commit();
-                return "nothing";
+                return "" + read();
             }
-            catch (Exception e) { return e.Message; }
+            catch (Exception e) { return e.Message + ", then " + read(); }
             finally
             {
                 manager.FreeContext(context);
                 manager.Commit();
             }
+        }
+
+        /// <summary>What a patch with a __field_ parameter does when the plugin gives it to Harmony, not to PatchManager.</summary>
+        static string Harmonys()
+        {
+            var harmony = new Harmony("SETestKit.TorchPlugin");
+            try
+            {
+                harmony.Patch(typeof(Fielded).GetMethod(nameof(Fielded.Own)), postfix: new HarmonyMethod(Patch(nameof(Fields.Harmonys))));
+                return "" + new Fielded().Own();
+            }
+            catch (Exception e) { return e.Message; }
+            finally { harmony.UnpatchAll(harmony.Id); }
         }
 
         [Command("admin", "Admins only")]

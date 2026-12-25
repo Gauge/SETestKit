@@ -13,6 +13,7 @@
     <Reference Include="Torch.API" HintPath="$(SetkTorch)/Torch.API.dll" Private="false" />
     <Reference Include="Torch" HintPath="$(SetkTorch)/Torch.dll" Private="false" />
     <Reference Include="NLog" HintPath="$(SetkTorch)/NLog.dll" Private="false" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
     <ProjectReference Include="../SETestKit.TorchPlugin.Library/SETestKit.TorchPlugin.Library.csproj" />
   </ItemGroup>
   <Target Name="SetkNeedsTorch" BeforeTargets="ResolveAssemblyReferences"

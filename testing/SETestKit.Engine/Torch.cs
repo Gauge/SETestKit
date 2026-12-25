@@ -465,10 +465,15 @@ namespace SETestKit.Testing
         static readonly string[] TorchOnly = { "__prefixSkipped", "__original", "__local" };
         const string Field = "__field_";
 
-        // Torch's __field_<name> is Harmony's ___<name>: the same field, by value or by ref. Only in Torch's plugins.
+        // The patches PatchManager was given, known as Harmony knows them: it finds them again whenever anyone patches the same method.
+        static readonly HashSet<(Guid, int)> given = new HashSet<(Guid, int)>();
+
+        static (Guid, int) Id(MethodInfo patch) => (patch.Module.ModuleVersionId, patch.MetadataToken);
+
+        // Torch's __field_<name> is Harmony's ___<name>: the same field, by value or by ref. Only in PatchManager's patches.
         static void Renamed(MethodInfo method, ref string __result)
         {
-            if (__result.StartsWith(Field, StringComparison.Ordinal) && AssemblyLoadContext.GetLoadContext(method.Module.Assembly) is Context)
+            if (__result != null && __result.StartsWith(Field, StringComparison.Ordinal) && given.Contains(Id(method)))
                 __result = "___" + __result.Substring(Field.Length);
         }
 
@@ -488,6 +493,7 @@ namespace SETestKit.Testing
             foreach (object list in lists)
                 changes.Invoke(list, new object[] { true });
             patches.Unpatch(method, HarmonyPatchType.All, patches.Id);
+            given.UnionWith(all[0].Concat(all[1]).Select(Id));
             foreach (MethodInfo prefix in all[0])
                 patches.Patch(method, prefix: new HarmonyMethod(prefix));
             foreach (MethodInfo suffix in all[1])
@@ -518,8 +524,8 @@ namespace SETestKit.Testing
                         .FirstOrDefault(f => f.Name == parameter.Name.Substring(Field.Length));
                     if (field == null)
                         throw new Exception("Could not find field " + parameter.Name.Substring(Field.Length) + ": " + name);
-                    // Torch does not check this one: it would read the field off the method's first argument.
-                    if (!field.IsStatic && method.IsStatic)
+                    // Torch reads it off a static method's first argument and does not check that this is one of the type.
+                    if (!field.IsStatic && method.IsStatic && !method.DeclaringType.IsAssignableFrom(method.GetParameters().FirstOrDefault()?.ParameterType))
                         throw new Exception("Can't use the instance field " + field.Name + " for a static method: " + name);
                     continue;
                 }
