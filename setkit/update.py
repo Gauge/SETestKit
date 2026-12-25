@@ -69,6 +69,14 @@ def build(bin64):
     return Build('engine', 'SETestKit.Sim.dll', '-'.join((game(bin64), sources())), make)
 
 
+TORCH_FILES = ('Torch.dll', 'Torch.API.dll', 'NLog.dll')
+
+
+def torch_files(torch):
+    """The files of the SIM_TORCH folder the engine loads, those there."""
+    return [Path(torch) / f for f in TORCH_FILES if (Path(torch) / f).is_file()]
+
+
 def plugin(bin64, torch=None):
     """The kit's test plugin, which the engine loads for tests/plugins as SIM_PLUGINS loads a player's; with torch (the
     SIM_TORCH folder) its test Torch plugin, for tests/torch, built against that Torch."""
@@ -80,7 +88,9 @@ def plugin(bin64, torch=None):
         code, out = dotnet_build(project / (name + '.csproj'), '-t:Rebuild', '-o', to, env=dict(more, SETK_BIN64=str(bin64)))
         if code:
             raise Fail('the test plugin did not build\n' + '\n'.join(build_errors(out, KIT)[:20] or [out[-2000:]]))
-    files = [*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props'] + ([Path(torch) / f for f in ('Torch.dll', 'Torch.API.dll') if (Path(torch) / f).is_file()] if torch else [])
+    files = [*project.glob('*.cs*'), KIT / 'testing' / 'SETestKit.props']
+    if torch:   # and the library it ships beside itself
+        files += [*(KIT / 'testing' / (name + '.Library')).glob('*.cs*'), *torch_files(torch)]
     return Build('torchplugin' if torch else 'plugin', name + '.dll', '-'.join((game(bin64), stamp(files))), make)
 
 

@@ -2,10 +2,15 @@
 # needs the engine: Torch plugins run in setk sim only
 # A Torch server plugin (SIM_TORCH): the kit's test Torch plugin (testing/SETestKit.TorchPlugin) runs as Torch runs it. It got
 # Init once and the session's Loaded, Updates every tick, and answers chat commands that start with ! as Torch's own
-# CommandManager does, with the player's promote level.
+# CommandManager does, with the player's promote level, though its own PatchManager prefix is on the same chat method.
 client expect client promote=None
 client chat !setk ping
 client expect world chat~"pong init=1 loaded=1 updates=60+ session=Loaded" within=5
+# Torch.Invoke runs the work at the next tick, never at once
+client expect world chat~"invoke=next tick"
+# Session managers as Torch makes them: from factories once the session has loaded (also one added while it loaded),
+# with their [Dependency] filled before Attach; none while it loads. A library beside the plugin loads.
+client expect world chat~"managers: probe with chat at Loading, detached at never; chat while loading False; late 1; library beside; heard chat"
 client chat !setk admin
 client expect world chat~"You need to be a Admin or higher to use that command." within=5
 client expect world chat!~admitted
@@ -20,3 +25,10 @@ set probe/Battery name="torch probe"
 expect probe/Battery name="torch probe, patched"
 set probe/Battery name="torch probes"
 expect probe/Battery name="torch probes"
+
+# A reload unloads the session: its managers are detached while it unloads, and the next one loads as the first did.
+reload
+client expect client promote=None within=5
+client chat !setk ping
+client expect world chat~"pong init=1 loaded=2" within=5
+client expect world chat~"detached at Unloading"

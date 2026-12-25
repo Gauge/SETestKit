@@ -13,8 +13,10 @@
     <Reference Include="Torch.API" HintPath="$(SetkTorch)/Torch.API.dll" Private="false" />
     <Reference Include="Torch" HintPath="$(SetkTorch)/Torch.dll" Private="false" />
     <Reference Include="NLog" HintPath="$(SetkTorch)/NLog.dll" Private="false" />
+    <ProjectReference Include="../SETestKit.TorchPlugin.Library/SETestKit.TorchPlugin.Library.csproj" />
   </ItemGroup>
-  <Target Name="SetkNeedsTorch" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(SetkTorch)/Torch.dll')">
-    <Error Text="SIM_TORCH names no folder with Torch.dll ($(SetkTorch)): set it to a copy of Torch's DLLs" />
+  <Target Name="SetkNeedsTorch" BeforeTargets="ResolveAssemblyReferences"
+          Condition="!Exists('$(SetkTorch)/Torch.dll') Or !Exists('$(SetkTorch)/Torch.API.dll') Or !Exists('$(SetkTorch)/NLog.dll')">
+    <Error Text="SIM_TORCH names no folder with Torch.dll, Torch.API.dll and NLog.dll ($(SetkTorch)): set it to a copy of Torch's DLLs" />
   </Target>
 </Project>

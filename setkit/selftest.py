@@ -805,8 +805,8 @@ def test_torch():
             break
         time.sleep(.25)
     log = read_text(engine.roaming / 'game.log') if (engine.roaming / 'game.log').is_file() else ''
-    check(not engine.running() and re.search(r'Torch Info SETestKit\.TorchPlugin\.Plugin: SETestKit Torch plugin: Dispose after [1-9]', log),
-          "a Torch plugin's NLog lines reach the game log, and it gets Dispose when the engine stops", log[-1500:])
+    check(not engine.running() and re.search(r'Torch Info SETestKit\.TorchPlugin\.Plugin: SETestKit Torch plugin: Dispose after [1-9]\d* updates, session gone, probe detached at Unloading', log),
+          "a Torch plugin's NLog lines reach the game log, and when the engine stops by itself the session unloads before its Dispose", log[-1500:])
 
 
 def test_update(work):
