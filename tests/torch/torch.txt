@@ -26,6 +26,22 @@ expect probe/Battery name="torch probe, patched"
 set probe/Battery name="torch probes"
 expect probe/Battery name="torch probes"
 
+# Torch's __field_<name> patch parameters: a private field of a game type, and on its own type a private, a static and an
+# inherited field; by value the patch gets a copy, by ref it writes the field, before or after the method runs.
+client chat !setk fields
+client expect world chat~"fields: game torch probes; method 1,20,30 then 20; prefix read 1,2,3; now 10,20,30; static method 202" within=5
+# An instance field on a static method is read off its first argument, as Torch does; a patch may be in a library the plugin
+# loads itself; a patch given to Harmony itself has no such parameter.
+client expect world chat~"first argument 101; loaded library 101; Harmony Parameter __field_own does not contain a valid index" within=5
+# A field Torch does not find (none, or private or static in a base type) stops the commit; so does an instance field on a
+# static method whose first argument is none of the type, which Torch does not check. The stand-in checks before it changes
+# anything, so the method's earlier patches stay (Torch takes them off).
+client expect world chat~"refused: Could not find field nope: SETestKit.TorchPlugin.Fields.Missing on SETestKit.TorchPlugin.Fielded.Read, then 1,20,30 then 20" within=5
+client expect world chat~"refused: Could not find field hidden: SETestKit.TorchPlugin.Fields.Private on SETestKit.TorchPlugin.Fielded.Read, then 1,20,30 then 20"
+client expect world chat~"refused: Could not find field common: SETestKit.TorchPlugin.Fields.Common on SETestKit.TorchPlugin.Fielded.Read, then 1,20,30 then 20"
+client expect world chat~"refused: Can't use the instance field own for a static method: SETestKit.TorchPlugin.Fields.Instance on SETestKit.TorchPlugin.Fielded.Shared, then 1,20,30 then 20"
+client expect world chat~"refused: Can't use the instance field own for a static method: SETestKit.TorchPlugin.Fields.Instance on SETestKit.TorchPlugin.Fielded.Same, then 1,20,30 then 20"
+
 # A reload unloads the session: its managers are detached while it unloads, and the next one loads as the first did.
 reload
 client expect client promote=None within=5

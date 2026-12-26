@@ -278,6 +278,7 @@ namespace SETestKit.Testing
             Type decorated = T("Torch.Managers.PatchManager.DecoratedMethod");
             hooks.Patch(decorated.GetMethod("Commit", BindingFlags.Instance | BindingFlags.NonPublic), new HarmonyMethod(typeof(Torch), nameof(Commit)));
             hooks.Patch(decorated.GetMethod("Revert", BindingFlags.Instance | BindingFlags.NonPublic), new HarmonyMethod(typeof(Torch), nameof(Revert)));
+            hooks.Patch(AccessTools.Method("HarmonyLib.InjectedParameter:CalculateRealName"), postfix: new HarmonyMethod(typeof(Torch), nameof(Renamed)));
             MethodInfo heard = Look.Method(typeof(MyMultiplayerBase), "OnChatMessageReceived_Server", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             if (heard != null)
                 hooks.Patch(heard, new HarmonyMethod(typeof(Torch), nameof(Heard)));
@@ -461,7 +462,20 @@ namespace SETestKit.Testing
 
         // ---- PatchManager, by Harmony, with Torch's own checks first: nothing changes when one fails
 
-        static readonly string[] TorchOnly = { "__prefixSkipped", "__original", "__local", "__field_" };
+        static readonly string[] TorchOnly = { "__prefixSkipped", "__original", "__local" };
+        const string Field = "__field_";
+
+        // The patches PatchManager was given, known as Harmony knows them: it finds them again whenever anyone patches the same method.
+        static readonly HashSet<(Guid, int)> given = new HashSet<(Guid, int)>();
+
+        static (Guid, int) Id(MethodInfo patch) => (patch.Module.ModuleVersionId, patch.MetadataToken);
+
+        // Torch's __field_<name> is Harmony's ___<name>: the same field, by value or by ref. Only in PatchManager's patches.
+        static void Renamed(MethodInfo method, ref string __result)
+        {
+            if (__result != null && __result.StartsWith(Field, StringComparison.Ordinal) && given.Contains(Id(method)))
+                __result = "___" + __result.Substring(Field.Length);
+        }
 
         static bool Commit(object __instance)
         {
@@ -479,6 +493,7 @@ namespace SETestKit.Testing
             foreach (object list in lists)
                 changes.Invoke(list, new object[] { true });
             patches.Unpatch(method, HarmonyPatchType.All, patches.Id);
+            given.UnionWith(all[0].Concat(all[1]).Select(Id));
             foreach (MethodInfo prefix in all[0])
                 patches.Patch(method, prefix: new HarmonyMethod(prefix));
             foreach (MethodInfo suffix in all[1])
@@ -502,6 +517,18 @@ namespace SETestKit.Testing
                 string torchOnly = TorchOnly.FirstOrDefault(parameter.Name.StartsWith);
                 if (torchOnly != null)
                     throw new NotSupportedException("setk applies Torch patches with Harmony, which has no parameter " + parameter.Name + ": " + name);
+                if (parameter.Name.StartsWith(Field, StringComparison.Ordinal))
+                {
+                    // The fields Torch looks in: the type's own, and those of its base types it inherits, so none that is private there.
+                    FieldInfo field = method.DeclaringType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+                        .FirstOrDefault(f => f.Name == parameter.Name.Substring(Field.Length));
+                    if (field == null)
+                        throw new Exception("Could not find field " + parameter.Name.Substring(Field.Length) + ": " + name);
+                    // Torch reads it off a static method's first argument and does not check that this is one of the type.
+                    if (!field.IsStatic && method.IsStatic && !method.DeclaringType.IsAssignableFrom(method.GetParameters().FirstOrDefault()?.ParameterType))
+                        throw new Exception("Can't use the instance field " + field.Name + " for a static method: " + name);
+                    continue;
+                }
                 if (parameter.Name == "__instance" && method.IsStatic)
                     throw new Exception("Can't use an instance parameter for a static method: " + name);
                 if (parameter.Name == "__result")
